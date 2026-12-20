@@ -4,6 +4,7 @@ import os
 import hashlib
 import smtplib
 from email.message import EmailMessage
+from urllib.parse import urlencode
 from datetime import datetime, timezone, timedelta
 from typing import Literal
 import secrets
@@ -74,6 +75,13 @@ def current_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(b
         raise HTTPException(status_code=403, detail="Verify your email before using this account")
     return user
 
+def _frontend_link(**params):
+    base = os.getenv("ENVFIX_WEB_URL", "http://localhost:5173").rstrip("/")
+    api_url = os.getenv("ENVFIX_API_URL")
+    if api_url:
+        params["api"] = api_url
+    return f"{base}/?{urlencode(params)}"
+
 def _send_email(recipient: str, subject: str, body: str):
     host = os.getenv("SMTP_HOST")
     sender = os.getenv("SMTP_FROM")
@@ -140,7 +148,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     db.refresh(user)
     if require_verification:
         raw_token = _create_email_token(db, user, "verify_email")
-        verify_url = f"{os.getenv('ENVFIX_WEB_URL', 'http://localhost:5173').rstrip('/')}/?verify={raw_token}"
+        verify_url = _frontend_link(verify=raw_token)
         try:
             _send_email(user.email, "Verify your EnvFix email", f"Verify your email: {verify_url}")
         except Exception:
@@ -172,7 +180,7 @@ def resend_verification(payload: PasswordResetRequest, db: Session = Depends(get
                                         models.User.email_verified.is_(False)).first()
     if user and os.getenv("SMTP_HOST") and os.getenv("SMTP_FROM"):
         raw_token = _create_email_token(db, user, "verify_email")
-        verify_url = f"{os.getenv('ENVFIX_WEB_URL', 'http://localhost:5173').rstrip('/')}/?verify={raw_token}"
+        verify_url = _frontend_link(verify=raw_token)
         try:
             _send_email(user.email, "Verify your EnvFix email", f"Verify your email: {verify_url}")
         except Exception:
@@ -202,7 +210,7 @@ def forgot_password(payload: PasswordResetRequest, db: Session = Depends(get_db)
     user = db.query(models.User).filter(models.User.email == email, models.User.is_active.is_(True)).first()
     if user and os.getenv("SMTP_HOST") and os.getenv("SMTP_FROM"):
         raw_token = _create_email_token(db, user, "password_reset", hours=1)
-        reset_url = f"{os.getenv('ENVFIX_WEB_URL', 'http://localhost:5173').rstrip('/')}/?reset={raw_token}"
+        reset_url = _frontend_link(reset=raw_token)
         try:
             _send_email(user.email, "Reset your EnvFix password", f"Reset your password within one hour: {reset_url}")
         except Exception:
@@ -327,7 +335,7 @@ def create_workspace_invitation(
         "email": email,
         "role": payload.role,
         "expires_at": invitation.expires_at,
-        "invitation_url": f"{web_url}/?invite={token}",
+        "invitation_url": _frontend_link(invite=token),
         "delivery": "copy_link",
     }
 
