@@ -25,6 +25,8 @@ class TaskCreate(BaseModel):
     title: str = Field(min_length=3, max_length=160)
     goal: str = Field(min_length=10, max_length=20000)
     context: dict[str, Any] = Field(default_factory=dict)
+    provider_connection_id: Optional[str] = None
+    skill_package_id: Optional[str] = None
     budget_limit_usd: Optional[float] = Field(default=None, gt=0, le=1000)
     max_steps: int = Field(default=25, ge=1, le=100)
 
@@ -61,6 +63,8 @@ class TaskResponse(BaseModel):
     id: str
     workspace_id: int
     created_by_user_id: int
+    provider_connection_id: Optional[str]
+    skill_package_id: Optional[str]
     title: str
     goal: str
     status: str
@@ -106,6 +110,8 @@ def _task_response(task, include_events=False):
         "id": task.id,
         "workspace_id": task.workspace_id,
         "created_by_user_id": task.created_by_user_id,
+        "provider_connection_id": task.provider_connection_id,
+        "skill_package_id": task.skill_package_id,
         "title": task.title,
         "goal": task.goal,
         "status": task.status,
@@ -161,10 +167,29 @@ def create_task(
         if existing:
             return _task_response(existing, include_events=True)
 
+    if payload.provider_connection_id:
+        connection = db.query(models.ProviderConnection).filter(
+            models.ProviderConnection.id == payload.provider_connection_id,
+            models.ProviderConnection.workspace_id == workspace_id,
+            models.ProviderConnection.is_enabled.is_(True),
+        ).first()
+        if not connection:
+            raise HTTPException(status_code=404, detail="Enabled provider connection not found")
+    if payload.skill_package_id:
+        skill = db.query(models.SkillPackage).filter(
+            models.SkillPackage.id == payload.skill_package_id,
+            models.SkillPackage.workspace_id == workspace_id,
+            models.SkillPackage.enabled.is_(True),
+        ).first()
+        if not skill:
+            raise HTTPException(status_code=404, detail="Enabled workspace skill not found")
+
     task = models.AgentTask(
         id=str(uuid.uuid4()),
         workspace_id=workspace_id,
         created_by_user_id=user.id,
+        provider_connection_id=payload.provider_connection_id,
+        skill_package_id=payload.skill_package_id,
         title=payload.title.strip(),
         goal=payload.goal.strip(),
         status="queued",
