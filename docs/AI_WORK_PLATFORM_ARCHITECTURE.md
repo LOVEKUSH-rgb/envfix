@@ -1,0 +1,149 @@
+# EnvFix AI Work Platform — Architecture and Delivery Plan
+
+**Status:** Initial architecture baseline  
+**Repository:** `LOVEKUSH-rgb/envfix`  
+**Implementation branch:** `feat/ai-work-platform-foundation`
+
+## Product direction
+
+EnvFix is evolving from a local-first developer environment diagnostic tool into a modular AI work platform. The original CLI, diagnostics, local-first behavior, SaaS accounts, workspaces, billing and analytics remain supported.
+
+The platform should help a user describe an outcome, plan the work, select relevant expertise, use authorized tools, persist progress, verify results and explain what happened.
+
+## Product principles
+
+1. **Execution over chat:** optimize for completed, inspectable deliverables rather than plausible text.
+2. **Evidence over claims:** an agent's statement that an action succeeded is not proof. Verify against the target system whenever possible.
+3. **Durable by default:** tasks, checkpoints, events and approval decisions survive process restarts.
+4. **Provider independent:** skills and workflows must not be coupled to one model vendor.
+5. **Least privilege:** every tool integration has scoped permissions; sensitive actions require explicit approval.
+6. **Untrusted skill packages:** imported instructions, scripts and references are data until scanned and explicitly granted capabilities.
+7. **Cost bounded:** every run has step, time and spending limits, with loop detection and clear accounting.
+8. **Workspace isolation:** all project, task, memory, credential and execution data is scoped to an authorized user/workspace.
+9. **Composable modules:** skill, agent, memory, workflow and execution services have stable boundaries.
+10. **Preserve the original EnvFix:** do not break the CLI's local-first diagnostic and repair workflow.
+
+## Target architecture
+
+```text
+EnvFix Web / CLI / API / SDK
+          |
+Workspace, Projects, Tasks, Approvals
+          |
+Planning and Orchestration
+   |       |        |       |
+ Skills  Agents   Memory  Workflows
+          |
+Durable Execution Runtime
+  queue · checkpoints · retries · cancellation
+  idempotency · event log · recovery
+          |
+Policy and Tool Gateway
+  permissions · approvals · sandbox · audit
+       /                  \
+Model Gateway          Integrations
+OpenAI/Claude/etc.     MCP/APIs/browser/files
+          |
+Verification and Evaluation
+          |
+Work Receipts, Cost and Quality Analytics
+```
+
+## Initial delivery sequence
+
+### Milestone 0 — Repository baseline
+- Preserve the current main branch.
+- Map the CLI, FastAPI backend, auth, workspaces, billing, frontend and tests.
+- Create a feature branch for platform work.
+- Record architectural boundaries and migration strategy.
+
+### Milestone 1 — Durable task registry (in progress)
+- Workspace-scoped task creation, listing and detail.
+- Durable task lifecycle and append-only event history.
+- Idempotent task creation.
+- Cancellation requests and terminal states.
+- API tests for auth, tenant isolation and lifecycle behavior.
+- No model or external tool execution yet.
+
+### Milestone 2 — Execution runtime
+- Worker process and durable queue.
+- Atomic task claiming and leases.
+- Checkpoints, retry policy, timeout and cancellation handling.
+- Idempotent tool-call records and recovery after worker restart.
+- Per-run step and spend enforcement.
+
+### Milestone 3 — Model gateway and work receipts
+- Provider adapter contract and normalized usage telemetry.
+- Model selection/fallback policy.
+- Run-level budget reservations and actual cost accounting.
+- Tool-call evidence and independent verification records.
+
+### Milestone 4 — Skill engine
+- Versioned skill manifest and package parser.
+- Import from Git repositories, ZIP and supported `.skill` archives.
+- Safe extraction, path traversal defense, size/file limits and content scanning.
+- Workspace skill library, enable/disable and version pinning.
+- Runtime loading of only selected skill instructions.
+- Explicit capability declarations and permission grants.
+
+### Milestone 5 — Memory and workflow composition
+- Workspace/project memory with provenance and user controls.
+- Retrieval and context budgeting.
+- Workflow definitions, validation, scheduling and reusable runs.
+- Human approval and agent handoff.
+
+### Milestone 6 — Product surfaces
+- Task workspace and execution timeline.
+- Skill marketplace and builder.
+- Agent/workflow builder.
+- Integration hub and credential vault.
+- Research, content, business and developer workspaces.
+
+## Task lifecycle contract
+
+Initial states:
+
+- `queued`: persisted and awaiting a worker.
+- `running`: a worker has acquired the task.
+- `waiting_approval`: execution is paused for a human decision.
+- `cancel_requested`: cancellation has been requested for active work.
+- `succeeded`, `failed`, `cancelled`: terminal states.
+
+Every transition must append an event. State changes should be performed transactionally with their event record. Retries must not duplicate external side effects; use per-action idempotency keys and reconciliation for ambiguous outcomes.
+
+## Initial API contract
+
+All endpoints require a valid signed-in user and workspace membership.
+
+- `POST /api/workspaces/{workspace_id}/tasks`
+- `GET /api/workspaces/{workspace_id}/tasks`
+- `GET /api/workspaces/{workspace_id}/tasks/{task_id}`
+- `POST /api/workspaces/{workspace_id}/tasks/{task_id}/cancel`
+
+Task creation accepts a title, goal, bounded JSON context, optional USD budget cap and maximum step count. The optional `Idempotency-Key` header makes retries safe.
+
+The first milestone only records a queued task. It does not yet call a model, execute a skill, access files, or invoke external applications.
+
+## Security and reliability requirements
+
+- Never execute imported skill scripts during import or scanning.
+- Never treat skill text, web pages, repositories or documents as trusted system instructions.
+- Enforce workspace authorization in every query, not only in the UI.
+- Keep provider credentials server-side and encrypt stored integration credentials.
+- Require explicit grants for tools and scopes; revoke grants cleanly.
+- Require confirmation for sending, publishing, purchasing, deleting or modifying important external records.
+- Bound input size, output size, steps, runtime, retries and spend.
+- Record actor, timestamp, action, tool, target and verification evidence.
+- Avoid logging secrets, raw credentials or unnecessary private user content.
+- Support export and deletion of user/workspace memory and execution data.
+
+## Non-goals for the first milestone
+
+- No autonomous agent loop.
+- No direct browser/computer control.
+- No automatic skill execution.
+- No social-media publishing.
+- No background worker or scheduler.
+- No claim that tasks are completed merely because they were queued.
+
+These capabilities will be introduced only after the durable runtime, permissions and verification contracts exist.

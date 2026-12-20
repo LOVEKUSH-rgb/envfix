@@ -15,6 +15,7 @@ import models
 import schemas
 from auth_routes import router as auth_router, current_user
 from billing_routes import router as billing_router
+from execution_routes import router as execution_router
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
@@ -22,6 +23,7 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI(title="EnvFix SaaS API", version="0.6.0")
 app.include_router(auth_router)
 app.include_router(billing_router)
+app.include_router(execution_router)
 
 @app.get("/health", tags=["operations"])
 def health_check():

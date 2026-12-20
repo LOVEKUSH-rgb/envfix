@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, JSON, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, JSON, UniqueConstraint, Float, Text
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from database import Base
@@ -120,3 +120,45 @@ class EmailActionToken(Base):
     used_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     user = relationship("User")
+
+
+class AgentTask(Base):
+    """Durable workspace-scoped request for work performed by an agent runtime."""
+    __tablename__ = "agent_tasks"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "idempotency_key", name="uq_agent_task_workspace_idempotency"),
+    )
+
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(160), nullable=False)
+    goal = Column(Text, nullable=False)
+    status = Column(String(32), nullable=False, default="queued", index=True)
+    context_json = Column(JSON, nullable=False, default=dict)
+    budget_limit_usd = Column(Float, nullable=True)
+    max_steps = Column(Integer, nullable=False, default=25)
+    result_json = Column(JSON, nullable=True)
+    error_summary = Column(Text, nullable=True)
+    idempotency_key = Column(String(128), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+    events = relationship("AgentTaskEvent", back_populates="task", cascade="all, delete-orphan", order_by="AgentTaskEvent.id")
+
+
+class AgentTaskEvent(Base):
+    """Append-only audit event associated with a durable agent task."""
+    __tablename__ = "agent_task_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    task_id = Column(String(36), ForeignKey("agent_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    actor_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    event_type = Column(String(64), nullable=False)
+    message = Column(String(500), nullable=False)
+    payload = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+
+    task = relationship("AgentTask", back_populates="events")
