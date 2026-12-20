@@ -1,3 +1,4 @@
+import os
 import uuid
 from typing import List
 from fastapi import FastAPI, Depends, HTTPException, Security
