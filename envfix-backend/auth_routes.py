@@ -110,7 +110,7 @@ def _create_email_token(db, user, purpose: str, hours: int = 24):
 
 def _user_data(user):
     return {"id": user.id, "email": user.email, "full_name": user.full_name,
-            "created_at": user.created_at}
+            "created_at": user.created_at, "email_verified": user.email_verified}
 
 def _memberships(user, db):
     rows = db.query(models.OrganizationMembership).filter(
@@ -139,7 +139,10 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     if require_verification:
         raw_token = _create_email_token(db, user, "verify_email")
         verify_url = f"{os.getenv('ENVFIX_WEB_URL', 'http://localhost:5173').rstrip('/')}/?verify={raw_token}"
-        _send_email(user.email, "Verify your EnvFix email", f"Verify your email: {verify_url}")
+        try:
+            _send_email(user.email, "Verify your EnvFix email", f"Verify your email: {verify_url}")
+        except Exception:
+            pass
         return {"verification_required": True, "message": "Check your email to verify your account.",
                 "user": _user_data(user)}
     expires = 86400
@@ -159,6 +162,20 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     expires = 86400
     return {"access_token": create_access_token(user.id, expires), "token_type": "bearer",
             "expires_in": expires, "user": _user_data(user), "workspaces": _memberships(user, db)}
+
+@router.post("/auth/verification/resend")
+def resend_verification(payload: PasswordResetRequest, db: Session = Depends(get_db)):
+    email = str(payload.email).strip().lower()
+    user = db.query(models.User).filter(models.User.email == email, models.User.is_active.is_(True),
+                                        models.User.email_verified.is_(False)).first()
+    if user and os.getenv("SMTP_HOST") and os.getenv("SMTP_FROM"):
+        raw_token = _create_email_token(db, user, "verify_email")
+        verify_url = f"{os.getenv('ENVFIX_WEB_URL', 'http://localhost:5173').rstrip('/')}/?verify={raw_token}"
+        try:
+            _send_email(user.email, "Verify your EnvFix email", f"Verify your email: {verify_url}")
+        except Exception:
+            pass
+    return {"message": "If the account needs verification and email delivery is configured, a new link will be sent."}
 
 @router.get("/auth/verify-email")
 def verify_email(token: str, db: Session = Depends(get_db)):
