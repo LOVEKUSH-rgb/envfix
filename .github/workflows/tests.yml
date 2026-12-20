@@ -31,6 +31,10 @@ jobs:
         pip install -e .[dev]
         pip install -r envfix-backend/requirements.txt
         
+    - name: Validate database migrations
+      working-directory: envfix-backend
+      run: alembic upgrade head
+
     - name: Validate frontend JavaScript syntax
       run: |
         python - <<'PY'
