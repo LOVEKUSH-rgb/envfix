@@ -1,0 +1,454 @@
+"""Workspace-scoped skill library APIs.
+
+Imported packages are parsed as inert UTF-8 files. This module never executes
+package scripts or treats package instructions as trusted system policy.
+"""
+import hashlib
+import re
+import uuid
+from urllib.parse import quote
+from typing import Optional
+
+import httpx
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from pydantic import BaseModel, field_validator
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+import models
+from auth_routes import current_user
+from database import get_db
+from builtin_skills import BUILTIN_SKILLS, catalog_summary, find_builtin_skill
+from skill_packages import (
+    MAX_ARCHIVE_BYTES,
+    SkillPackageError,
+    parse_skill_archive,
+    select_skill_from_repository_archive,
+)
+
+router = APIRouter(prefix="/api/workspaces/{workspace_id}/skills", tags=["skills"])
+catalog_router = APIRouter(prefix="/api/skills", tags=["skills catalog"])
+
+
+@catalog_router.get("/catalog")
+def list_builtin_catalog(
+    q: Optional[str] = Query(default=None, max_length=100),
+    category: Optional[str] = Query(default=None, max_length=80),
+):
+    skills = BUILTIN_SKILLS
+    if q:
+        term = q.strip().lower()
+        skills = [
+            skill for skill in skills
+            if term in skill["name"].lower()
+            or term in skill["description"].lower()
+            or term in skill["slug"]
+            or any(term in tag.lower() for tag in skill["tags"])
+        ]
+    if category:
+        skills = [skill for skill in skills if skill["category"].lower() == category.strip().lower()]
+    return [catalog_summary(skill) for skill in skills]
+
+
+@catalog_router.get("/catalog/{slug}")
+def get_builtin_catalog_skill(slug: str):
+    skill = find_builtin_skill(slug)
+    if not skill:
+        raise HTTPException(status_code=404, detail="Catalog skill not found")
+    return {**catalog_summary(skill), "files": skill["files"]}
+
+
+
+class SkillEnableRequest(BaseModel):
+    acknowledge_untrusted: bool = False
+
+
+class GitHubSkillImportRequest(BaseModel):
+    repository: str
+    ref: str = "main"
+    skill_path: Optional[str] = None
+
+    @field_validator("repository")
+    @classmethod
+    def validate_repository(cls, value):
+        if (
+            not isinstance(value, str)
+            or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", value)
+            or any(part in {".", ".."} for part in value.split("/"))
+        ):
+            raise ValueError("repository must be a public GitHub owner/repository path")
+        return value
+
+    @field_validator("ref")
+    @classmethod
+    def validate_ref(cls, value):
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,128}", value) or ".." in value:
+            raise ValueError("ref contains unsupported characters")
+        return value
+
+
+def _require_workspace_member(db: Session, workspace_id: int, user: models.User) -> None:
+    member = db.query(models.OrganizationMembership.id).filter(
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.user_id == user.id,
+    ).first()
+    if not member:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+
+
+def _require_workspace_admin(db: Session, workspace_id: int, user: models.User) -> None:
+    membership = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.user_id == user.id,
+    ).first()
+    if not membership:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    if membership.role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Workspace owner or admin role required")
+
+
+def _get_skill(db: Session, workspace_id: int, skill_id: str) -> models.SkillPackage:
+    skill = db.query(models.SkillPackage).filter(
+        models.SkillPackage.id == skill_id,
+        models.SkillPackage.workspace_id == workspace_id,
+    ).first()
+    if not skill:
+        raise HTTPException(status_code=404, detail="Skill not found")
+    return skill
+
+
+def _skill_summary(skill: models.SkillPackage, include_files: bool = False) -> dict:
+    result = {
+        "id": skill.id,
+        "workspace_id": skill.workspace_id,
+        "created_by_user_id": skill.created_by_user_id,
+        "slug": skill.slug,
+        "name": skill.name,
+        "description": skill.description,
+        "version": skill.version,
+        "source_filename": skill.source_filename,
+        "source_type": skill.source_type,
+        "source_url": skill.source_url,
+        "sha256_digest": skill.sha256_digest,
+        "risk_flags": skill.risk_flags_json or [],
+        "review_status": skill.review_status,
+        "enabled": skill.enabled,
+        "created_at": skill.created_at,
+        "updated_at": skill.updated_at,
+    }
+    if include_files:
+        result["manifest"] = skill.manifest_json
+        result["files"] = skill.files_json
+    return result
+
+
+
+@router.post("/install/{slug}", status_code=status.HTTP_201_CREATED)
+def install_builtin_skill(
+    workspace_id: int,
+    slug: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    """Copy a curated built-in skill into a workspace, disabled by default."""
+    _require_workspace_member(db, workspace_id, user)
+    builtin = find_builtin_skill(slug)
+    if not builtin:
+        raise HTTPException(status_code=404, detail="Catalog skill not found")
+
+    files = builtin["files"]
+    digest = hashlib.sha256()
+    for path, text in sorted(files.items()):
+        digest.update(path.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(text.encode("utf-8"))
+        digest.update(b"\0")
+
+    manifest = {
+        "name": builtin["slug"],
+        "description": builtin["description"],
+        "metadata": {
+            "version": builtin["version"],
+            "category": builtin["category"],
+            "tags": builtin["tags"],
+        },
+    }
+    skill = models.SkillPackage(
+        id=str(uuid.uuid4()),
+        workspace_id=workspace_id,
+        created_by_user_id=user.id,
+        slug=builtin["slug"],
+        name=builtin["name"],
+        description=builtin["description"],
+        version=builtin["version"],
+        source_filename=f"envfix-builtin-{builtin['slug']}.skill",
+        source_type="builtin",
+        source_url=None,
+        sha256_digest=digest.hexdigest(),
+        manifest_json=manifest,
+        files_json=files,
+        risk_flags_json=[],
+        review_status="pending_review",
+        enabled=False,
+    )
+    try:
+        db.add(skill)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This built-in skill is already installed") from exc
+    db.refresh(skill)
+    return _skill_summary(skill)
+
+
+@router.post("/import", status_code=status.HTTP_201_CREATED)
+async def import_skill(
+    workspace_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    """Import a ZIP or .skill archive into the workspace library."""
+    _require_workspace_member(db, workspace_id, user)
+    filename = (file.filename or "skill.zip").replace("\\", "/").split("/")[-1][:255]
+    if not filename.lower().endswith((".zip", ".skill")):
+        raise HTTPException(status_code=415, detail="Upload a .zip or .skill package")
+
+    try:
+        archive_bytes = await file.read(MAX_ARCHIVE_BYTES + 1)
+        if len(archive_bytes) > MAX_ARCHIVE_BYTES:
+            raise HTTPException(status_code=413, detail="Skill archive exceeds the 5 MB upload limit")
+        parsed = parse_skill_archive(archive_bytes)
+    except SkillPackageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    finally:
+        await file.close()
+
+    skill = models.SkillPackage(
+        id=str(uuid.uuid4()),
+        workspace_id=workspace_id,
+        created_by_user_id=user.id,
+        slug=parsed.slug,
+        name=parsed.slug.replace("-", " ").title(),
+        description=parsed.description,
+        version=parsed.version,
+        source_filename=filename,
+        source_type="upload",
+        source_url=None,
+        sha256_digest=parsed.sha256_digest,
+        manifest_json=parsed.manifest,
+        files_json=parsed.files,
+        risk_flags_json=parsed.risk_flags,
+        review_status="pending_review",
+        enabled=False,
+    )
+    try:
+        db.add(skill)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This skill name and version already exist in the workspace",
+        ) from exc
+    db.refresh(skill)
+    return _skill_summary(skill)
+
+
+
+@router.post("/import/github", status_code=status.HTTP_201_CREATED)
+async def import_skill_from_github(
+    workspace_id: int,
+    payload: GitHubSkillImportRequest,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    """Import one skill directory from a public GitHub repository."""
+    _require_workspace_member(db, workspace_id, user)
+    owner, repository_name = payload.repository.split("/", 1)
+    archive_url = f"https://api.github.com/repos/{owner}/{repository_name}/zipball/{payload.ref}"
+    archive_buffer = bytearray()
+    allowed_hosts = {"api.github.com", "codeload.github.com", "github.com"}
+    current_url = archive_url
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(20.0),
+            follow_redirects=False,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "EnvFix-Skill-Importer",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        ) as client:
+            for redirect_number in range(4):
+                async with client.stream("GET", current_url) as response:
+                    if response.is_redirect:
+                        location = response.headers.get("location")
+                        if not location or redirect_number == 3:
+                            raise HTTPException(status_code=502, detail="GitHub returned an invalid archive redirect")
+                        next_url = response.url.join(location)
+                        if next_url.scheme != "https" or next_url.host not in allowed_hosts:
+                            raise HTTPException(status_code=502, detail="GitHub archive redirected to an unsupported host")
+                        current_url = str(next_url)
+                        continue
+                    if response.status_code == 404:
+                        raise HTTPException(status_code=404, detail="Public GitHub repository or ref not found")
+                    if response.status_code == 403:
+                        raise HTTPException(status_code=429, detail="GitHub rate limit or access restriction reached")
+                    if response.status_code >= 400:
+                        raise HTTPException(status_code=502, detail="GitHub could not provide the repository archive")
+                    if response.url.host not in allowed_hosts:
+                        raise HTTPException(status_code=502, detail="GitHub archive came from an unsupported host")
+                    content_length = response.headers.get("content-length")
+                    if content_length:
+                        try:
+                            if int(content_length) > MAX_ARCHIVE_BYTES:
+                                raise HTTPException(status_code=413, detail="GitHub repository archive exceeds the 5 MB limit")
+                        except ValueError:
+                            raise HTTPException(status_code=502, detail="GitHub returned an invalid content length")
+                    async for chunk in response.aiter_bytes():
+                        archive_buffer.extend(chunk)
+                        if len(archive_buffer) > MAX_ARCHIVE_BYTES:
+                            raise HTTPException(status_code=413, detail="GitHub repository archive exceeds the 5 MB limit")
+                    break
+            else:
+                raise HTTPException(status_code=502, detail="Too many GitHub archive redirects")
+    except HTTPException:
+        raise
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Could not reach GitHub to import this skill") from exc
+
+    try:
+        selected_archive = select_skill_from_repository_archive(
+            bytes(archive_buffer),
+            payload.skill_path,
+        )
+        parsed = parse_skill_archive(selected_archive)
+    except SkillPackageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    skill = models.SkillPackage(
+        id=str(uuid.uuid4()),
+        workspace_id=workspace_id,
+        created_by_user_id=user.id,
+        slug=parsed.slug,
+        name=parsed.slug.replace("-", " ").title(),
+        description=parsed.description,
+        version=parsed.version,
+        source_filename=f"{owner}-{repository_name}-{parsed.slug}.skill",
+        source_type="github",
+        source_url=(
+            f"https://github.com/{owner}/{repository_name}/tree/{quote(payload.ref, safe='/')}"
+            + (f"/{quote(payload.skill_path.strip('/'), safe='/')}" if payload.skill_path else "")
+        ),
+        sha256_digest=parsed.sha256_digest,
+        manifest_json=parsed.manifest,
+        files_json=parsed.files,
+        risk_flags_json=parsed.risk_flags,
+        review_status="pending_review",
+        enabled=False,
+    )
+    try:
+        db.add(skill)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This skill name and version already exist in the workspace",
+        ) from exc
+    db.refresh(skill)
+    return _skill_summary(skill)
+
+
+@router.get("")
+def list_skills(
+    workspace_id: int,
+    q: Optional[str] = Query(default=None, max_length=100),
+    enabled: Optional[bool] = None,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    _require_workspace_member(db, workspace_id, user)
+    query = db.query(models.SkillPackage).filter(models.SkillPackage.workspace_id == workspace_id)
+    if q:
+        pattern = f"%{q.strip()}%"
+        query = query.filter(
+            models.SkillPackage.name.ilike(pattern)
+            | models.SkillPackage.description.ilike(pattern)
+            | models.SkillPackage.slug.ilike(pattern)
+        )
+    if enabled is not None:
+        query = query.filter(models.SkillPackage.enabled == enabled)
+    skills = query.order_by(models.SkillPackage.created_at.desc()).offset(offset).limit(limit).all()
+    return [_skill_summary(skill) for skill in skills]
+
+
+@router.get("/{skill_id}")
+def get_skill(
+    workspace_id: int,
+    skill_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    _require_workspace_member(db, workspace_id, user)
+    return _skill_summary(_get_skill(db, workspace_id, skill_id), include_files=True)
+
+
+@router.post("/{skill_id}/enable")
+def enable_skill(
+    workspace_id: int,
+    skill_id: str,
+    payload: SkillEnableRequest,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    _require_workspace_admin(db, workspace_id, user)
+    if not payload.acknowledge_untrusted:
+        raise HTTPException(
+            status_code=400,
+            detail="Explicitly acknowledge that imported skill instructions and files are untrusted",
+        )
+    skill = _get_skill(db, workspace_id, skill_id)
+    if skill.risk_flags_json:
+        raise HTTPException(
+            status_code=409,
+            detail="This package contains high-risk instruction indicators. Remove or revise the flagged content and re-import it before enabling.",
+        )
+    skill.enabled = True
+    skill.review_status = "acknowledged_untrusted"
+    db.commit()
+    db.refresh(skill)
+    return _skill_summary(skill)
+
+
+@router.post("/{skill_id}/disable")
+def disable_skill(
+    workspace_id: int,
+    skill_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    _require_workspace_admin(db, workspace_id, user)
+    skill = _get_skill(db, workspace_id, skill_id)
+    skill.enabled = False
+    skill.review_status = "disabled"
+    db.commit()
+    db.refresh(skill)
+    return _skill_summary(skill)
+
+
+@router.delete("/{skill_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_skill(
+    workspace_id: int,
+    skill_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    _require_workspace_admin(db, workspace_id, user)
+    skill = _get_skill(db, workspace_id, skill_id)
+    db.delete(skill)
+    db.commit()
+    return None

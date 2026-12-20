@@ -1,0 +1,291 @@
+"""Provider-neutral, bounded model gateway for workspace connections.
+
+Only fixed provider API hosts are contacted. Credentials are decrypted just in
+time and are never returned, logged or placed in URLs.
+"""
+import uuid
+from typing import Any, Optional
+from urllib.parse import quote
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.orm import Session
+
+import models
+from auth_routes import current_user
+from credential_vault import decrypt_provider_secret
+from database import get_db
+
+router = APIRouter(prefix="/api/workspaces/{workspace_id}/models", tags=["model gateway"])
+
+
+class ModelGenerateRequest(BaseModel):
+    connection_id: str
+    prompt: str = Field(min_length=1, max_length=40000)
+    model: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    max_output_tokens: int = Field(default=1024, ge=1, le=8192)
+    temperature: float = Field(default=0.2, ge=0, le=2)
+    preflight_cost_limit_usd: Optional[float] = Field(default=None, gt=0, le=100)
+
+    @field_validator("prompt")
+    @classmethod
+    def prompt_must_not_be_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("prompt cannot be blank")
+        return value
+
+
+def _require_workspace_member(db: Session, workspace_id: int, user: models.User):
+    member = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.user_id == user.id,
+    ).first()
+    if not member:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return member
+
+
+def _require_workspace_admin(db: Session, workspace_id: int, user: models.User):
+    member = _require_workspace_member(db, workspace_id, user)
+    if member.role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Workspace owner or admin role required for paid model calls")
+
+
+def _usage_values(provider: str, payload: dict[str, Any]) -> tuple[str, int, int]:
+    if provider in {"openai", "groq"}:
+        choices = payload.get("choices") or []
+        if not choices:
+            raise ValueError("Provider returned no completion choices")
+        message = choices[0].get("message") or {}
+        text = message.get("content")
+        if not isinstance(text, str):
+            raise ValueError("Provider returned an unsupported content format")
+        usage = payload.get("usage") or {}
+        return text, int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)
+
+    if provider == "anthropic":
+        text = "\n".join(
+            item.get("text", "") for item in payload.get("content", [])
+            if item.get("type") == "text" and isinstance(item.get("text"), str)
+        )
+        usage = payload.get("usage") or {}
+        return text, int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)
+
+    if provider == "gemini":
+        candidates = payload.get("candidates") or []
+        parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+        text = "\n".join(item.get("text", "") for item in parts if isinstance(item.get("text"), str))
+        usage = payload.get("usageMetadata") or {}
+        return text, int(usage.get("promptTokenCount") or 0), int(usage.get("candidatesTokenCount") or 0)
+
+    raise ValueError("Unsupported provider")
+
+
+async def _call_provider(
+    provider: str,
+    api_key: str,
+    model: str,
+    prompt: str,
+    max_output_tokens: int,
+    temperature: float,
+    system_prompt: Optional[str] = None,
+) -> tuple[str, int, int]:
+    if provider in {"openai", "groq"}:
+        url = (
+            "https://api.openai.com/v1/chat/completions"
+            if provider == "openai"
+            else "https://api.groq.com/openai/v1/chat/completions"
+        )
+        headers = {"Authorization": f"Bearer {api_key}"}
+        body = {
+            "model": model,
+            "messages": ([{"role": "system", "content": system_prompt}] if system_prompt else [])
+                        + [{"role": "user", "content": prompt}],
+            "max_tokens": max_output_tokens,
+            "temperature": temperature,
+        }
+    elif provider == "anthropic":
+        url = "https://api.anthropic.com/v1/messages"
+        headers = {
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+        }
+        body = {
+            "model": model,
+            "max_tokens": max_output_tokens,
+            "temperature": temperature,
+            "messages": [{"role": "user", "content": prompt}],
+        }
+        if system_prompt:
+            body["system"] = system_prompt
+    elif provider == "gemini":
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            + quote(model, safe="")
+            + ":generateContent"
+        )
+        headers = {"x-goog-api-key": api_key}
+        body = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "maxOutputTokens": max_output_tokens,
+                "temperature": temperature,
+            },
+        }
+        if system_prompt:
+            body["systemInstruction"] = {"parts": [{"text": system_prompt}]}
+    else:
+        raise HTTPException(status_code=400, detail="Unsupported model provider")
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0), follow_redirects=False) as client:
+            response = await client.post(url, headers=headers, json=body)
+    except httpx.TimeoutException as exc:
+        raise HTTPException(status_code=504, detail="Model provider request timed out") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Could not reach the model provider") from exc
+
+    if response.status_code in {401, 403}:
+        raise HTTPException(status_code=502, detail="Provider rejected the saved credential; check the connection")
+    if response.status_code == 429:
+        raise HTTPException(status_code=429, detail="Provider rate limit reached; retry later")
+    if response.status_code >= 400:
+        raise HTTPException(status_code=502, detail=f"Provider request failed with HTTP {response.status_code}")
+
+    try:
+        payload = response.json()
+        text, prompt_tokens, completion_tokens = _usage_values(provider, payload)
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+        raise HTTPException(status_code=502, detail="Provider returned an unsupported response") from exc
+    if not text.strip():
+        raise HTTPException(status_code=502, detail="Provider returned an empty response")
+    return text.strip(), prompt_tokens, completion_tokens
+
+
+@router.post("/generate")
+async def generate(
+    workspace_id: int,
+    payload: ModelGenerateRequest,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    _require_workspace_admin(db, workspace_id, user)
+    connection = db.query(models.ProviderConnection).filter(
+        models.ProviderConnection.id == payload.connection_id,
+        models.ProviderConnection.workspace_id == workspace_id,
+        models.ProviderConnection.is_enabled.is_(True),
+    ).first()
+    if not connection:
+        raise HTTPException(status_code=404, detail="Enabled provider connection not found")
+
+    input_rate = connection.input_cost_per_million_usd
+    output_rate = connection.output_cost_per_million_usd
+    preflight_estimate = None
+    if payload.preflight_cost_limit_usd is not None:
+        if input_rate is None or output_rate is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Configure both input and output token prices on this provider connection before using a cost limit",
+            )
+        estimated_input_tokens = max(1, len(payload.prompt.encode("utf-8")))
+        preflight_estimate = (
+            estimated_input_tokens * input_rate
+            + payload.max_output_tokens * output_rate
+        ) / 1_000_000
+        if preflight_estimate > payload.preflight_cost_limit_usd:
+            raise HTTPException(
+                status_code=400,
+                detail="The conservative preflight estimate exceeds preflight_cost_limit_usd; reduce prompt/output tokens or increase the limit",
+            )
+
+    try:
+        api_key = decrypt_provider_secret(connection.encrypted_api_key)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    model_name = payload.model or connection.default_model
+    result_text, prompt_tokens, completion_tokens = await _call_provider(
+        connection.provider,
+        api_key,
+        model_name,
+        payload.prompt,
+        payload.max_output_tokens,
+        payload.temperature,
+    )
+
+    total_tokens = prompt_tokens + completion_tokens
+    actual_cost = None
+    if input_rate is not None and output_rate is not None and (prompt_tokens or completion_tokens):
+        actual_cost = (
+            prompt_tokens * input_rate + completion_tokens * output_rate
+        ) / 1_000_000
+
+    request_id = str(uuid.uuid4())
+    usage = models.ModelUsage(
+        id=str(uuid.uuid4()),
+        request_id=request_id,
+        workspace_id=workspace_id,
+        created_by_user_id=user.id,
+        provider_connection_id=connection.id,
+        provider=connection.provider,
+        model=model_name,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        total_tokens=total_tokens,
+        estimated_cost_usd=actual_cost,
+    )
+    db.add(usage)
+    db.commit()
+
+    return {
+        "request_id": request_id,
+        "provider": connection.provider,
+        "model": model_name,
+        "content": result_text,
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": total_tokens,
+            "estimated_cost_usd": actual_cost,
+            "preflight_estimate_usd": preflight_estimate,
+            "cost_is_estimated": actual_cost is not None,
+        },
+    }
+
+
+@router.get("/usage")
+def list_model_usage(
+    workspace_id: int,
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    _require_workspace_member(db, workspace_id, user)
+    rows = db.query(models.ModelUsage).filter(
+        models.ModelUsage.workspace_id == workspace_id
+    ).order_by(models.ModelUsage.created_at.desc()).limit(limit).all()
+    return {
+        "items": [
+            {
+                "request_id": row.request_id,
+                "provider": row.provider,
+                "model": row.model,
+                "prompt_tokens": row.prompt_tokens,
+                "completion_tokens": row.completion_tokens,
+                "total_tokens": row.total_tokens,
+                "estimated_cost_usd": row.estimated_cost_usd,
+                "created_at": row.created_at,
+            }
+            for row in rows
+        ],
+        "total_tokens": sum(row.total_tokens for row in rows),
+        "estimated_cost_usd": (
+            sum(row.estimated_cost_usd for row in rows if row.estimated_cost_usd is not None)
+            if any(row.estimated_cost_usd is not None for row in rows)
+            else None
+        ),
+        "cost_estimates_complete": all(row.estimated_cost_usd is not None for row in rows),
+        "returned": len(rows),
+    }

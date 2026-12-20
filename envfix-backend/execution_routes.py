@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -25,22 +25,25 @@ class TaskCreate(BaseModel):
     title: str = Field(min_length=3, max_length=160)
     goal: str = Field(min_length=10, max_length=20000)
     context: dict[str, Any] = Field(default_factory=dict)
+    provider_connection_id: Optional[str] = Field(default=None, max_length=36)
+    skill_package_id: Optional[str] = Field(default=None, max_length=36)
     budget_limit_usd: Optional[float] = Field(default=None, gt=0, le=1000)
     max_steps: int = Field(default=25, ge=1, le=100)
 
     @field_validator("title", "goal")
     @classmethod
-    def text_fields_must_not_be_blank(cls, value: str) -> str:
+    def text_fields_must_not_be_blank(cls, value: str, info: ValidationInfo) -> str:
         value = value.strip()
-        if not value:
-            raise ValueError("value must not be blank")
+        minimum = 3 if info.field_name == "title" else 10
+        if len(value) < minimum:
+            raise ValueError(f"{info.field_name} must contain at least {minimum} non-space characters")
         return value
 
     @field_validator("context")
     @classmethod
     def context_must_be_bounded_json(cls, value: dict[str, Any]) -> dict[str, Any]:
         try:
-            encoded = json.dumps(value, ensure_ascii=False)
+            encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
         except (TypeError, ValueError) as exc:
             raise ValueError("context must contain JSON-compatible values") from exc
         if len(encoded.encode("utf-8")) > 32768:
@@ -61,12 +64,20 @@ class TaskResponse(BaseModel):
     id: str
     workspace_id: int
     created_by_user_id: int
+    provider_connection_id: Optional[str]
+    skill_package_id: Optional[str]
     title: str
     goal: str
     status: str
     context: dict[str, Any]
     budget_limit_usd: Optional[float]
     max_steps: int
+    max_attempts: int
+    attempt_count: int
+    worker_id: Optional[str]
+    lease_expires_at: Optional[datetime]
+    heartbeat_at: Optional[datetime]
+    next_attempt_at: Optional[datetime]
     result: Optional[dict[str, Any]]
     error_summary: Optional[str]
     created_at: datetime
@@ -77,12 +88,13 @@ class TaskResponse(BaseModel):
 
 
 def _require_workspace_member(db: Session, workspace_id: int, user: models.User) -> None:
-    membership = db.query(models.OrganizationMembership.id).filter(
+    membership = db.query(models.OrganizationMembership).filter(
         models.OrganizationMembership.org_id == workspace_id,
         models.OrganizationMembership.user_id == user.id,
     ).first()
     if not membership:
         raise HTTPException(status_code=404, detail="Workspace not found")
+    return membership
 
 
 def _append_event(db, task, event_type, message, actor_user_id=None, payload=None):
@@ -100,12 +112,20 @@ def _task_response(task, include_events=False):
         "id": task.id,
         "workspace_id": task.workspace_id,
         "created_by_user_id": task.created_by_user_id,
+        "provider_connection_id": task.provider_connection_id,
+        "skill_package_id": task.skill_package_id,
         "title": task.title,
         "goal": task.goal,
         "status": task.status,
         "context": task.context_json or {},
         "budget_limit_usd": task.budget_limit_usd,
         "max_steps": task.max_steps,
+        "max_attempts": task.max_attempts,
+        "attempt_count": task.attempt_count,
+        "worker_id": task.worker_id,
+        "lease_expires_at": task.lease_expires_at,
+        "heartbeat_at": task.heartbeat_at,
+        "next_attempt_at": task.next_attempt_at,
         "result": task.result_json,
         "error_summary": task.error_summary,
         "created_at": task.created_at,
@@ -135,8 +155,8 @@ def create_task(
     db: Session = Depends(get_db),
     user: models.User = Depends(current_user),
 ):
-    """Create a durable queued task; a future worker will execute it."""
-    _require_workspace_member(db, workspace_id, user)
+    """Create a durable queued task for the configured execution worker."""
+    membership = _require_workspace_member(db, workspace_id, user)
 
     if idempotency_key is not None:
         idempotency_key = idempotency_key.strip()
@@ -149,16 +169,47 @@ def create_task(
         if existing:
             return _task_response(existing, include_events=True)
 
+    if payload.budget_limit_usd is not None and not payload.provider_connection_id:
+        raise HTTPException(status_code=400, detail="Select a provider connection when setting a task budget")
+    if payload.skill_package_id and not payload.provider_connection_id:
+        raise HTTPException(status_code=400, detail="Select a provider connection when selecting a skill")
+    if payload.provider_connection_id:
+        if membership.role not in {"owner", "admin"}:
+            raise HTTPException(status_code=403, detail="Workspace owner or admin role required to queue paid model tasks")
+        connection = db.query(models.ProviderConnection).filter(
+            models.ProviderConnection.id == payload.provider_connection_id,
+            models.ProviderConnection.workspace_id == workspace_id,
+            models.ProviderConnection.is_enabled.is_(True),
+        ).first()
+        if not connection:
+            raise HTTPException(status_code=404, detail="Enabled provider connection not found")
+        if payload.budget_limit_usd is not None and (
+            connection.input_cost_per_million_usd is None
+            or connection.output_cost_per_million_usd is None
+        ):
+            raise HTTPException(status_code=400, detail="Configure provider token prices before setting a task budget")
+    if payload.skill_package_id:
+        skill = db.query(models.SkillPackage).filter(
+            models.SkillPackage.id == payload.skill_package_id,
+            models.SkillPackage.workspace_id == workspace_id,
+            models.SkillPackage.enabled.is_(True),
+        ).first()
+        if not skill:
+            raise HTTPException(status_code=404, detail="Enabled workspace skill not found")
+
     task = models.AgentTask(
         id=str(uuid.uuid4()),
         workspace_id=workspace_id,
         created_by_user_id=user.id,
+        provider_connection_id=payload.provider_connection_id,
+        skill_package_id=payload.skill_package_id,
         title=payload.title.strip(),
         goal=payload.goal.strip(),
         status="queued",
         context_json=payload.context,
         budget_limit_usd=payload.budget_limit_usd,
         max_steps=payload.max_steps,
+        max_attempts=1 if payload.provider_connection_id else 3,
         idempotency_key=idempotency_key,
     )
     try:

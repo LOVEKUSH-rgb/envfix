@@ -1,0 +1,170 @@
+"""Tests for worker leases, retries and task recovery."""
+from datetime import timedelta
+import sys
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+BACKEND_DIR = Path(__file__).resolve().parents[1] / "envfix-backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+import models
+from database import Base
+from execution_runtime import (
+    claim_next_task,
+    complete_task,
+    fail_task,
+    heartbeat_task,
+    recover_expired_leases,
+    _safe_error_summary,
+    utcnow,
+)
+
+
+@pytest.fixture()
+def runtime_task():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    db = TestingSession()
+    user = models.User(
+        email="runtime@example.com",
+        full_name="Runtime Test",
+        password_hash="not-a-real-password-hash",
+    )
+    org = models.Organization(name="Runtime Workspace", admin_api_key="runtime-test-key")
+    db.add_all([user, org])
+    db.flush()
+    task = models.AgentTask(
+        id="runtime-task-0001",
+        workspace_id=org.id,
+        created_by_user_id=user.id,
+        title="Run a task",
+        goal="Run a test task using a test executor",
+        status="queued",
+        context_json={},
+        max_steps=5,
+        max_attempts=2,
+        attempt_count=0,
+    )
+    db.add(task)
+    db.commit()
+    yield db, task.id
+    db.close()
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+
+def test_claim_heartbeat_and_complete(runtime_task):
+    db, task_id = runtime_task
+    task = claim_next_task(db, "worker-a", lease_seconds=30)
+    assert task.id == task_id
+    assert task.status == "running"
+    assert task.worker_id == "worker-a"
+    assert task.attempt_count == 1
+
+    assert heartbeat_task(db, task_id, "worker-a", lease_seconds=45) is True
+    assert complete_task(db, task_id, "worker-a", {"verified": True}) is True
+
+    refreshed = db.query(models.AgentTask).filter_by(id=task_id).one()
+    assert refreshed.status == "succeeded"
+    assert refreshed.result_json == {"verified": True}
+    assert refreshed.worker_id is None
+    assert [event.event_type for event in refreshed.events] == [
+        "task.claimed", "task.succeeded"
+    ]
+
+
+def test_worker_ownership_is_required(runtime_task):
+    db, task_id = runtime_task
+    claim_next_task(db, "worker-a")
+    assert heartbeat_task(db, task_id, "worker-b") is False
+    assert complete_task(db, task_id, "worker-b", {"ok": True}) is False
+
+
+def test_failed_task_retries_then_becomes_terminal(runtime_task):
+    db, task_id = runtime_task
+    first = claim_next_task(db, "worker-a")
+    assert first.attempt_count == 1
+    assert fail_task(db, task_id, "worker-a", "temporary error", retry_delay_seconds=1)
+
+    task = db.query(models.AgentTask).filter_by(id=task_id).one()
+    assert task.status == "queued"
+    task.next_attempt_at = utcnow() - timedelta(seconds=1)
+    db.commit()
+
+    second = claim_next_task(db, "worker-b")
+    assert second.attempt_count == 2
+    assert fail_task(db, task_id, "worker-b", "permanent error")
+
+    task = db.query(models.AgentTask).filter_by(id=task_id).one()
+    assert task.status == "failed"
+    assert task.completed_at is not None
+    assert task.error_summary == "permanent error"
+
+
+def test_expired_worker_lease_recovers_task(runtime_task):
+    db, task_id = runtime_task
+    claim_next_task(db, "worker-crashed")
+    task = db.query(models.AgentTask).filter_by(id=task_id).one()
+    task.lease_expires_at = utcnow() - timedelta(seconds=1)
+    db.commit()
+
+    counts = recover_expired_leases(db)
+    db.refresh(task)
+    assert counts == {"recovered": 1, "failed": 0, "cancelled": 0}
+    assert task.status == "queued"
+    assert task.worker_id is None
+    assert any(event.event_type == "task.lease_expired" for event in task.events)
+
+
+def test_expired_lease_after_final_attempt_fails_task(runtime_task):
+    db, task_id = runtime_task
+    task = db.query(models.AgentTask).filter_by(id=task_id).one()
+    task.attempt_count = task.max_attempts
+    task.status = "running"
+    task.worker_id = "lost-worker"
+    task.lease_expires_at = utcnow() - timedelta(seconds=1)
+    db.commit()
+
+    counts = recover_expired_leases(db)
+    db.refresh(task)
+    assert counts == {"recovered": 0, "failed": 1, "cancelled": 0}
+    assert task.status == "failed"
+
+
+
+def test_error_summary_redacts_common_api_credentials():
+    message = "Request failed: Bearer abc.def.ghi api_key=secret-value sk-abcdefghijklmnop"
+    safe = _safe_error_summary(message)
+    assert "abc.def.ghi" not in safe
+    assert "secret-value" not in safe
+    assert "sk-abcdefghijklmnop" not in safe
+
+
+def test_complete_task_rejects_oversized_result(runtime_task):
+    db, task_id = runtime_task
+    claim_next_task(db, "worker-a")
+    with pytest.raises(ValueError):
+        complete_task(db, task_id, "worker-a", {"large": "x" * 70000})
+
+
+
+def test_worker_can_skip_tasks_without_provider_configuration(runtime_task):
+    db, task_id = runtime_task
+    claimed = claim_next_task(
+        db,
+        "model-worker",
+        require_provider_connection=True,
+    )
+    assert claimed is None
+    task = db.query(models.AgentTask).filter_by(id=task_id).one()
+    assert task.status == "queued"

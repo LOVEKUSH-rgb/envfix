@@ -1,0 +1,203 @@
+"""Tests for provider-neutral model generation and token accounting."""
+import sys
+from pathlib import Path
+
+import pytest
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+BACKEND_DIR = Path(__file__).resolve().parents[1] / "envfix-backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+import auth_routes  # noqa: E402
+import model_gateway  # noqa: E402
+from database import Base, get_db  # noqa: E402
+from main import app  # noqa: E402
+
+
+@pytest.fixture()
+def client(monkeypatch):
+    monkeypatch.setenv("ENVFIX_CREDENTIAL_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
+    auth_routes._login_failure_buckets.clear()
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    testing_session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    def override_get_db():
+        db = testing_session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+    auth_routes._login_failure_buckets.clear()
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+
+def register(client, email):
+    response = client.post("/auth/register", json={
+        "full_name": "Model Tester",
+        "email": email,
+        "password": "a-strong-test-password-123",
+        "workspace_name": "Model Workspace",
+    })
+    assert response.status_code == 201, response.text
+    account = response.json()
+    return account, {"Authorization": f"Bearer {account['access_token']}"}
+
+
+def create_connection(client, workspace_id, headers, pricing=True):
+    payload = {
+        "provider": "openai",
+        "label": "Test OpenAI",
+        "default_model": "test-model",
+        "api_key": "sk-fake-model-key-123456789",
+    }
+    if pricing:
+        payload["input_cost_per_million_usd"] = 2.0
+        payload["output_cost_per_million_usd"] = 8.0
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/providers",
+        headers=headers,
+        json=payload,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_generate_logs_usage_and_estimated_cost(client, monkeypatch):
+    account, headers = register(client, "model-usage@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = create_connection(client, workspace_id, headers)
+
+    async def fake_call(provider, api_key, model, prompt, max_output_tokens, temperature):
+        assert provider == "openai"
+        assert api_key == "sk-fake-model-key-123456789"
+        assert model == "test-model"
+        return "A test answer", 20, 10
+
+    monkeypatch.setattr(model_gateway, "_call_provider", fake_call)
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/models/generate",
+        headers=headers,
+        json={
+            "connection_id": connection["id"],
+            "prompt": "Hello model",
+            "max_output_tokens": 10,
+            "preflight_cost_limit_usd": 0.01,
+        },
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["content"] == "A test answer"
+    assert data["usage"]["prompt_tokens"] == 20
+    assert data["usage"]["completion_tokens"] == 10
+    assert data["usage"]["estimated_cost_usd"] == pytest.approx(0.00012)
+
+    usage = client.get(
+        f"/api/workspaces/{workspace_id}/models/usage",
+        headers=headers,
+    )
+    assert usage.status_code == 200
+    assert usage.json()["total_tokens"] == 30
+    assert usage.json()["items"][0]["request_id"] == data["request_id"]
+
+
+def test_preflight_cost_guard_blocks_before_provider_call(client, monkeypatch):
+    account, headers = register(client, "model-budget@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = create_connection(client, workspace_id, headers)
+
+    async def unexpected_call(*args, **kwargs):
+        raise AssertionError("Provider must not be called when preflight estimate exceeds the limit")
+
+    monkeypatch.setattr(model_gateway, "_call_provider", unexpected_call)
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/models/generate",
+        headers=headers,
+        json={
+            "connection_id": connection["id"],
+            "prompt": "A longer prompt that should exceed this tiny preflight limit",
+            "max_output_tokens": 100,
+            "preflight_cost_limit_usd": 0.000001,
+        },
+    )
+    assert response.status_code == 400
+    assert "preflight estimate" in response.json()["detail"]
+
+
+def test_cost_guard_requires_configured_provider_prices(client, monkeypatch):
+    account, headers = register(client, "model-no-pricing@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = create_connection(client, workspace_id, headers, pricing=False)
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/models/generate",
+        headers=headers,
+        json={
+            "connection_id": connection["id"],
+            "prompt": "Hello",
+            "preflight_cost_limit_usd": 0.1,
+        },
+    )
+    assert response.status_code == 400
+    assert "Configure both input and output token prices" in response.json()["detail"]
+
+
+def test_disabled_connection_cannot_generate(client, monkeypatch):
+    account, headers = register(client, "model-disabled@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = create_connection(client, workspace_id, headers)
+    disabled = client.post(
+        f"/api/workspaces/{workspace_id}/providers/{connection['id']}/disable",
+        headers=headers,
+    )
+    assert disabled.status_code == 200
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/models/generate",
+        headers=headers,
+        json={"connection_id": connection["id"], "prompt": "Hello"},
+    )
+    assert response.status_code == 404
+
+
+def test_model_gateway_enforces_workspace_isolation(client):
+    owner, owner_headers = register(client, "model-owner@example.com")
+    _, outsider_headers = register(client, "model-outsider@example.com")
+    workspace_id = owner["workspace"]["id"]
+    response = client.get(
+        f"/api/workspaces/{workspace_id}/models/usage",
+        headers=outsider_headers,
+    )
+    assert response.status_code == 404
+
+
+def test_provider_usage_parser_supports_each_provider():
+    openai = {
+        "choices": [{"message": {"content": "OpenAI answer"}}],
+        "usage": {"prompt_tokens": 11, "completion_tokens": 7},
+    }
+    anthropic = {
+        "content": [{"type": "text", "text": "Claude answer"}],
+        "usage": {"input_tokens": 12, "output_tokens": 8},
+    }
+    gemini = {
+        "candidates": [{"content": {"parts": [{"text": "Gemini answer"}]}}],
+        "usageMetadata": {"promptTokenCount": 13, "candidatesTokenCount": 9},
+    }
+    assert model_gateway._usage_values("openai", openai) == ("OpenAI answer", 11, 7)
+    assert model_gateway._usage_values("groq", openai) == ("OpenAI answer", 11, 7)
+    assert model_gateway._usage_values("anthropic", anthropic) == ("Claude answer", 12, 8)
+    assert model_gateway._usage_values("gemini", gemini) == ("Gemini answer", 13, 9)

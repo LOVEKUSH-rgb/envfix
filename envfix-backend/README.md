@@ -77,6 +77,119 @@ Example task body:
 
 This milestone is a durable task registry, **not yet an autonomous agent runner**. Tasks remain queued until a worker runtime is introduced. It does not call model providers, execute skills, or access external tools. The task and its creation/cancellation events are persisted in the database. Apply schema changes with `alembic upgrade head`.
 
+## Direct model gateway and usage history
+
+The workspace model gateway uses the encrypted provider connections:
+
+- `POST /api/workspaces/{workspace_id}/models/generate`: send one prompt to an enabled connection.
+- `GET /api/workspaces/{workspace_id}/models/usage`: inspect recent prompt/completion token usage and optional cost estimates.
+
+The gateway currently supports OpenAI Chat Completions, Anthropic Messages, Google Gemini generateContent and Groq's OpenAI-compatible endpoint. A request can choose the saved connection's default model or override it, and can bound output with `max_output_tokens` (1-8192). Provider-reported token usage is persisted per request.
+
+Optional input/output prices can be saved on a provider connection in USD per million tokens. These prices are supplied by the workspace administrator and must be kept current. When prices are configured, the gateway calculates an estimated cost from provider-reported token usage. The optional `preflight_cost_limit_usd` rejects requests whose conservative byte-based preflight estimate exceeds the limit; it is **not a guaranteed billing cap**. Provider tokenization, pricing changes, taxes and provider-side charges can differ. Without configured prices, token counts are still recorded but cost remains unavailable.
+
+The initial gateway is a direct single-model request API. Automatic model routing, fallback, streaming, multi-step agent runs, skill execution and hard workspace spending quotas are not implemented yet.
+
+## Workspace model-provider credential vault
+
+Workspace owners and admins can register their own cloud-provider API keys. Supported providers in this initial vault are OpenAI, Anthropic, Google Gemini and Groq.
+
+- `GET /api/workspaces/{workspace_id}/providers`: list safe connection metadata only.
+- `POST /api/workspaces/{workspace_id}/providers`: save an encrypted provider key, label and default model.
+- `POST /api/workspaces/{workspace_id}/providers/{connection_id}/enable`: enable a connection.
+- `POST /api/workspaces/{workspace_id}/providers/{connection_id}/disable`: disable a connection.
+- `DELETE /api/workspaces/{workspace_id}/providers/{connection_id}`: delete a connection.
+
+Before accepting keys, configure a stable Fernet encryption key in the backend deployment environment. Generate one locally:
+
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Set the generated value as `ENVFIX_CREDENTIAL_ENCRYPTION_KEY` in your hosting provider's secret manager. Never commit it to Git, send it in chat, or put it in frontend code. Back it up securely: changing or losing this key makes existing encrypted provider credentials unreadable. The API returns only a masked key hint and never returns the raw or encrypted key.
+
+This milestone stores and manages credentials; it does **not yet call model APIs**. The model gateway, usage accounting, model routing and budget enforcement are follow-up work.
+
+## Built-in skill catalog
+
+EnvFix ships a small provider-neutral starter catalog across research, software development, education, business, writing, data analysis, travel and consumer negotiation.
+
+- `GET /api/skills/catalog`: list built-in skills.
+- `GET /api/skills/catalog/{slug}`: inspect a built-in skill package.
+- `GET /api/skills/catalog?q=python`: search by name, description or tags.
+- `GET /api/skills/catalog?category=Education%20%26%20Learning`: filter by category.
+- `POST /api/workspaces/{workspace_id}/skills/install/{slug}`: copy a built-in skill into a workspace.
+
+Built-in and imported skills are stored as workspace packages and remain disabled until explicitly acknowledged. These starter skills are instruction packages only; they do not carry model credentials, tool permissions or autonomous execution rights.
+
+## Workspace skill library (initial package-ingestion milestone)
+
+All endpoints require a signed-in user who belongs to the target workspace.
+
+- `POST /api/workspaces/{workspace_id}/skills/import`: multipart upload of a ZIP or `.skill` archive.
+- `POST /api/workspaces/{workspace_id}/skills/import/github`: import one skill from a public GitHub repository using `repository`, optional `ref` and optional `skill_path`.
+- `GET /api/workspaces/{workspace_id}/skills`: list/search workspace skills; supports `q`, `enabled`, `limit` and `offset`.
+- `GET /api/workspaces/{workspace_id}/skills/{skill_id}`: inspect manifest and package files.
+- `POST /api/workspaces/{workspace_id}/skills/{skill_id}/enable`: requires `{"acknowledge_untrusted": true}`.
+- `POST /api/workspaces/{workspace_id}/skills/{skill_id}/disable`: disable a workspace skill.
+- `DELETE /api/workspaces/{workspace_id}/skills/{skill_id}`: remove a workspace skill.
+
+GitHub import example:
+
+```json
+{
+  "repository": "IdentityCop/car-negotiation-skill",
+  "ref": "main",
+  "skill_path": ""
+}
+```
+
+If a repository contains multiple skills, set `skill_path` to the selected skill directory, such as `skills/car-negotiation`. Only public GitHub repositories are supported by this initial importer.
+
+**Safety boundary:** package files are stored as inert UTF-8 text. The importer does not run scripts, install dependencies, or grant tools. It rejects unsafe archive paths, symlinks, encrypted entries, oversized/compression-bomb files, common credential files and detected hard-coded keys. Text is scanned for risky instruction patterns. Imported packages start disabled; enabling requires explicit acknowledgement that their content is untrusted. Packages with detected high-risk indicators cannot be enabled or executed until the content is revised and re-imported. This library is not yet connected to an agent runtime.
+
+## Durable AI task execution
+
+Tasks can now be associated with a workspace provider connection and an optional enabled skill package when created:
+
+```json
+{
+  "title": "Prepare a competitor research brief",
+  "goal": "Compare three competitors and explain the evidence and limitations.",
+  "provider_connection_id": "WORKSPACE_PROVIDER_CONNECTION_UUID",
+  "skill_package_id": "OPTIONAL_ENABLED_SKILL_UUID",
+  "context": {"market": "developer tools"},
+  "budget_limit_usd": 0.25,
+  "max_steps": 1
+}
+```
+
+The task API validates that selected provider connections and skills belong to the same workspace and are enabled. Only workspace owners/admins can queue paid model tasks or call the direct model-generation endpoint; ordinary members can inspect workspace usage and task history. Paid model tasks are configured for one attempt to avoid automatic duplicate provider charges after ambiguous worker failures.
+
+Run the worker as a separate process from the backend directory:
+
+```bash
+cd envfix-backend
+python -m execution_worker
+```
+
+The worker must use the same `DATABASE_URL` and `ENVFIX_CREDENTIAL_ENCRYPTION_KEY` as the API service. Optional settings are `ENVFIX_WORKER_ID`, `ENVFIX_WORKER_POLL_SECONDS` and `ENVFIX_WORKER_LEASE_SECONDS`.
+
+The current executor performs one model call per task and can include one explicitly selected enabled skill's `SKILL.md` guidance. It has no browser, shell, filesystem, MCP or external application tools. It does not autonomously perform multi-step actions. Tasks without a provider connection remain queued for later configuration. A task budget is checked using the configured token prices and a conservative preflight estimate; this is not a guaranteed provider billing cap.
+
+### Worker runtime primitives
+
+The backend also includes `execution_runtime.py`, which provides trusted worker code with:
+
+- Atomic task claiming (PostgreSQL `FOR UPDATE SKIP LOCKED` plus conditional-update guard).
+- Worker-owned leases and heartbeats.
+- Bounded retry attempts and delayed retry scheduling.
+- Recovery of expired leases after a worker process disappears.
+- Worker ownership checks before completing or failing a task.
+- Bounded result payloads and basic credential redaction in error summaries.
+
+These are runtime primitives, not a deployed worker service. An application must supply a trusted executor to `run_task_once()`. No model or skill code is loaded automatically. A supervisor, periodic heartbeat loop, provider gateway, permission checks and end-to-end execution tests remain follow-up work.
+
 ## Stripe setup (optional)
 Create recurring products/prices in Stripe, then configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID_PRO`, `STRIPE_PRICE_ID_TEAM`, `STRIPE_PRICE_ID_BUSINESS`, and `ENVFIX_WEB_URL`. Configure a Stripe webhook endpoint at `/billing/webhook` for `checkout.session.completed`, `customer.subscription.updated`, and `customer.subscription.deleted`. Checkout stays disabled until the secret key and webhook signing secret are present; each paid plan also needs its Price ID. Never expose Stripe secrets in the browser.
 

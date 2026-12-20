@@ -132,15 +132,23 @@ class AgentTask(Base):
     id = Column(String(36), primary_key=True)
     workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    provider_connection_id = Column(String(36), ForeignKey("provider_connections.id", ondelete="SET NULL"), nullable=True, index=True)
+    skill_package_id = Column(String(36), ForeignKey("skill_packages.id", ondelete="SET NULL"), nullable=True, index=True)
     title = Column(String(160), nullable=False)
     goal = Column(Text, nullable=False)
     status = Column(String(32), nullable=False, default="queued", index=True)
     context_json = Column(JSON, nullable=False, default=dict)
     budget_limit_usd = Column(Float, nullable=True)
     max_steps = Column(Integer, nullable=False, default=25)
+    max_attempts = Column(Integer, nullable=False, default=3)
+    attempt_count = Column(Integer, nullable=False, default=0)
     result_json = Column(JSON, nullable=True)
     error_summary = Column(Text, nullable=True)
     idempotency_key = Column(String(128), nullable=True)
+    worker_id = Column(String(128), nullable=True, index=True)
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    heartbeat_at = Column(DateTime(timezone=True), nullable=True)
+    next_attempt_at = Column(DateTime(timezone=True), nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
     started_at = Column(DateTime(timezone=True), nullable=True)
@@ -162,3 +170,73 @@ class AgentTaskEvent(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
 
     task = relationship("AgentTask", back_populates="events")
+
+
+
+class SkillPackage(Base):
+    """Imported skill package stored as inert, inspectable text in a workspace."""
+    __tablename__ = "skill_packages"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "slug", "version", name="uq_skill_workspace_slug_version"),
+    )
+
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    slug = Column(String(64), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    description = Column(Text, nullable=False)
+    version = Column(String(64), nullable=False)
+    source_filename = Column(String(255), nullable=False)
+    source_type = Column(String(20), nullable=False, default="upload")
+    source_url = Column(String(500), nullable=True)
+    sha256_digest = Column(String(64), nullable=False)
+    manifest_json = Column(JSON, nullable=False)
+    files_json = Column(JSON, nullable=False)
+    risk_flags_json = Column(JSON, nullable=False, default=list)
+    review_status = Column(String(32), nullable=False, default="pending_review")
+    enabled = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+
+class ProviderConnection(Base):
+    """Encrypted workspace-scoped connection to a cloud model provider."""
+    __tablename__ = "provider_connections"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "provider", "label", name="uq_provider_workspace_provider_label"),
+    )
+
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    provider = Column(String(32), nullable=False)
+    label = Column(String(80), nullable=False)
+    default_model = Column(String(120), nullable=False)
+    input_cost_per_million_usd = Column(Float, nullable=True)
+    output_cost_per_million_usd = Column(Float, nullable=True)
+    encrypted_api_key = Column(Text, nullable=False)
+    key_hint = Column(String(16), nullable=False)
+    is_enabled = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+
+class ModelUsage(Base):
+    """Per-request token usage and optional price estimate for a workspace."""
+    __tablename__ = "model_usage"
+
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    provider_connection_id = Column(String(36), ForeignKey("provider_connections.id", ondelete="SET NULL"), nullable=True, index=True)
+    provider = Column(String(32), nullable=False)
+    model = Column(String(120), nullable=False)
+    prompt_tokens = Column(Integer, nullable=False, default=0)
+    completion_tokens = Column(Integer, nullable=False, default=0)
+    total_tokens = Column(Integer, nullable=False, default=0)
+    estimated_cost_usd = Column(Float, nullable=True)
+    request_id = Column(String(36), nullable=False, unique=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)

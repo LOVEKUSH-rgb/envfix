@@ -31,15 +31,36 @@ def upgrade():
             sa.Column("context_json", sa.JSON(), nullable=False),
             sa.Column("budget_limit_usd", sa.Float(), nullable=True),
             sa.Column("max_steps", sa.Integer(), nullable=False, server_default="25"),
+            sa.Column("max_attempts", sa.Integer(), nullable=False, server_default="3"),
+            sa.Column("attempt_count", sa.Integer(), nullable=False, server_default="0"),
             sa.Column("result_json", sa.JSON(), nullable=True),
             sa.Column("error_summary", sa.Text(), nullable=True),
             sa.Column("idempotency_key", sa.String(length=128), nullable=True),
+            sa.Column("worker_id", sa.String(length=128), nullable=True),
+            sa.Column("lease_expires_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("heartbeat_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("next_attempt_at", sa.DateTime(timezone=True), nullable=True),
             sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
             sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
             sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
             sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
             sa.UniqueConstraint("workspace_id", "idempotency_key", name="uq_agent_task_workspace_idempotency"),
         )
+
+    # Add newly introduced lease/retry columns when upgrading a database
+    # where the task table was created by an earlier application revision.
+    task_columns = {item["name"] for item in inspect(bind).get_columns("agent_tasks")}
+    task_additions = (
+        sa.Column("max_attempts", sa.Integer(), nullable=False, server_default="3"),
+        sa.Column("attempt_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("worker_id", sa.String(length=128), nullable=True),
+        sa.Column("lease_expires_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("heartbeat_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("next_attempt_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    for column in task_additions:
+        if column.name not in task_columns:
+            op.add_column("agent_tasks", column)
 
     inspector = inspect(bind)
     task_indexes = {item["name"] for item in inspector.get_indexes("agent_tasks")}
@@ -48,6 +69,9 @@ def upgrade():
         ("ix_agent_tasks_created_by_user_id", ["created_by_user_id"]),
         ("ix_agent_tasks_status", ["status"]),
         ("ix_agent_tasks_created_at", ["created_at"]),
+        ("ix_agent_tasks_worker_id", ["worker_id"]),
+        ("ix_agent_tasks_lease_expires_at", ["lease_expires_at"]),
+        ("ix_agent_tasks_next_attempt_at", ["next_attempt_at"]),
     ):
         if name not in task_indexes:
             op.create_index(name, "agent_tasks", columns)
@@ -90,6 +114,9 @@ def downgrade():
         indexes = {item["name"] for item in inspector.get_indexes("agent_tasks")}
         for name in (
             "ix_agent_tasks_created_at",
+            "ix_agent_tasks_next_attempt_at",
+            "ix_agent_tasks_lease_expires_at",
+            "ix_agent_tasks_worker_id",
             "ix_agent_tasks_status",
             "ix_agent_tasks_created_by_user_id",
             "ix_agent_tasks_workspace_id",

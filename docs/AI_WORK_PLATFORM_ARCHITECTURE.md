@@ -65,26 +65,54 @@ Work Receipts, Cost and Quality Analytics
 - API tests for auth, tenant isolation and lifecycle behavior.
 - No model or external tool execution yet.
 
-### Milestone 2 — Execution runtime
-- Worker process and durable queue.
-- Atomic task claiming and leases.
-- Checkpoints, retry policy, timeout and cancellation handling.
-- Idempotent tool-call records and recovery after worker restart.
-- Per-run step and spend enforcement.
+### Milestone 2 — Execution runtime (lease primitives implemented)
+- [x] Atomic task claiming with PostgreSQL row locks and compare-and-set update.
+- [x] Worker identity, expiring leases and heartbeats.
+- [x] Retry scheduling with bounded attempt count.
+- [x] Recovery of expired worker leases after process crashes.
+- [x] Worker ownership checks for heartbeat and terminal transitions.
+- [x] Bounded result payloads and common API-key redaction in error summaries.
+- [x] Separate polling worker process with configurable identity, polling interval and lease.
+- [x] One-step model executor for tasks with an explicitly selected provider and optional enabled skill.
+- [x] Workspace-scoped task configuration and validation for provider/skill selection.
+- [x] Paid model tasks use one attempt to avoid automatic duplicate charges after ambiguous failures.
+- [ ] Graceful shutdown and worker supervision by the deployment platform.
+- [ ] Periodic heartbeat during longer-running execution.
+- [ ] Multi-step checkpoints and per-action idempotency records.
+- [ ] Tool permissions, sandboxing and per-run hard spend enforcement.
 
-### Milestone 3 — Model gateway and work receipts
-- Provider adapter contract and normalized usage telemetry.
-- Model selection/fallback policy.
-- Run-level budget reservations and actual cost accounting.
-- Tool-call evidence and independent verification records.
+### Milestone 3 — Model gateway and work receipts (credential vault implemented)
+- [x] Encrypted workspace-scoped provider connection records.
+- [x] Safe list/create/enable/disable/delete APIs for OpenAI, Anthropic, Gemini and Groq credentials.
+- [x] Fernet encryption at rest with an externally configured stable key.
+- [x] Native dashboard UI for connecting providers without displaying saved keys.
+- [x] Provider adapters for OpenAI, Anthropic, Gemini and Groq with normalized text/token usage.
+- [x] Direct workspace model-generation API with output-token bounds.
+- [x] Per-request token usage persistence and usage history endpoint.
+- [x] Optional administrator-supplied input/output prices and estimated cost accounting.
+- [x] Conservative preflight estimate guard (not a guaranteed billing cap).
+- [ ] Model selection, fallback and capability-aware automatic routing.
+- [ ] Provider pricing refresh and model capability catalog.
+- [ ] Hard workspace budget reservations and enforcement.
+- [ ] Work receipts, tool-call evidence and independent verification records.
 
-### Milestone 4 — Skill engine
-- Versioned skill manifest and package parser.
-- Import from Git repositories, ZIP and supported `.skill` archives.
-- Safe extraction, path traversal defense, size/file limits and content scanning.
-- Workspace skill library, enable/disable and version pinning.
-- Runtime loading of only selected skill instructions.
-- Explicit capability declarations and permission grants.
+### Milestone 4 — Skill engine (package ingestion and workspace library implemented)
+- [x] Parse `SKILL.md` YAML frontmatter and validate portable skill metadata.
+- [x] Import ZIP and `.skill` archives without extracting files to disk.
+- [x] Import one skill from a public GitHub repository ZIP archive.
+- [x] Select a skill subdirectory when a repository contains multiple skills.
+- [x] Defend against path traversal, symlinks, encrypted entries, duplicate paths, ZIP bombs, oversized files and unsupported binary content.
+- [x] Reject common credential files and hard-coded API/private-key patterns.
+- [x] Scan package text for prompt override, secret access, shell execution, destructive command and exfiltration indicators.
+- [x] Ship an original starter catalog across research, software, education, business, writing, data, travel and consumer domains.
+- [x] Search and inspect built-in catalog entries and install them into a workspace.
+- [x] Store package manifests and UTF-8 files in a workspace-scoped library.
+- [x] List, inspect, enable, disable and delete imported packages.
+- [x] Require explicit acknowledgement that imported package content is untrusted before enabling.
+- [ ] Add package editing, version updates and audit/review history.
+- [ ] Add a curated marketplace catalog and search across approved sources.
+- [ ] Add runtime skill selection, capability manifests and scoped tool grants.
+- [ ] Add sandboxed execution and skill evaluation before publication.
 
 ### Milestone 5 — Memory and workflow composition
 - Workspace/project memory with provenance and user controls.
@@ -122,7 +150,7 @@ All endpoints require a valid signed-in user and workspace membership.
 
 Task creation accepts a title, goal, bounded JSON context, optional USD budget cap and maximum step count. The optional `Idempotency-Key` header makes retries safe.
 
-The first milestone only records a queued task. It does not yet call a model, execute a skill, access files, or invoke external applications.
+The task registry persists requests. The execution runtime now provides lease/claim/retry/recovery primitives and a `run_task_once` function that accepts an explicitly supplied trusted executor. No model provider, skill package, file access or external application is wired as an executor yet.
 
 ## Security and reliability requirements
 
