@@ -38,12 +38,19 @@ class ModelGenerateRequest(BaseModel):
 
 
 def _require_workspace_member(db: Session, workspace_id: int, user: models.User):
-    member = db.query(models.OrganizationMembership.id).filter(
+    member = db.query(models.OrganizationMembership).filter(
         models.OrganizationMembership.org_id == workspace_id,
         models.OrganizationMembership.user_id == user.id,
     ).first()
     if not member:
         raise HTTPException(status_code=404, detail="Workspace not found")
+    return member
+
+
+def _require_workspace_admin(db: Session, workspace_id: int, user: models.User):
+    member = _require_workspace_member(db, workspace_id, user)
+    if member.role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Workspace owner or admin role required for paid model calls")
 
 
 def _usage_values(provider: str, payload: dict[str, Any]) -> tuple[str, int, int]:
@@ -164,7 +171,7 @@ async def generate(
     db: Session = Depends(get_db),
     user: models.User = Depends(current_user),
 ):
-    _require_workspace_member(db, workspace_id, user)
+    _require_workspace_admin(db, workspace_id, user)
     connection = db.query(models.ProviderConnection).filter(
         models.ProviderConnection.id == payload.connection_id,
         models.ProviderConnection.workspace_id == workspace_id,
