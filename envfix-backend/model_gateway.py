@@ -144,7 +144,7 @@ async def _call_provider(
     try:
         payload = response.json()
         text, prompt_tokens, completion_tokens = _usage_values(provider, payload)
-    except (ValueError, TypeError, KeyError, IndexError) as exc:
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
         raise HTTPException(status_code=502, detail="Provider returned an unsupported response") from exc
     if not text.strip():
         raise HTTPException(status_code=502, detail="Provider returned an empty response")
@@ -273,5 +273,6 @@ def list_model_usage(
             if any(row.estimated_cost_usd is not None for row in rows)
             else None
         ),
+        "cost_estimates_complete": all(row.estimated_cost_usd is not None for row in rows),
         "returned": len(rows),
     }
