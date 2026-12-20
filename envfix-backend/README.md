@@ -38,6 +38,7 @@ The API is available at http://localhost:8000, its health probe is http://localh
 - `GET /auth/me`: return current user and workspaces.
 - `GET /auth/workspaces` and `POST /auth/workspaces`: list/create workspaces.
 - `GET /auth/workspaces/{id}/members`: list workspace members.
+- `DELETE /auth/workspaces/{id}/members/{user_id}`: remove a non-owner workspace member (owner/admin only).
 - `POST /auth/workspaces/{id}/invitations`: create a seven-day, email-bound invitation link (owner/admin only).
 - `POST /auth/invitations/accept`: accept an invitation while signed in with the invited email address.
 - `POST /auth/workspaces/{id}/teams/{team_id}/rotate-key`: rotate a team CLI API key (owner/admin only); the new key is shown once.
