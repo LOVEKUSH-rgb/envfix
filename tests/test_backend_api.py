@@ -258,3 +258,29 @@ def test_workspace_invitation_requires_matching_email(client):
         json={"token": "not-a-real-invitation-token-value"},
     )
     assert response.status_code == 404
+
+
+
+def test_team_api_key_rotation_invalidates_previous_key(client):
+    account = register(client)
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    workspace_id = account["workspace"]["id"]
+    team_id = account["team"]["id"]
+    old_key = account["team"]["api_key"]
+
+    rotated = client.post(
+        f"/auth/workspaces/{workspace_id}/teams/{team_id}/rotate-key",
+        headers=headers,
+    )
+    assert rotated.status_code == 200, rotated.text
+    new_key = rotated.json()["api_key"]
+    assert new_key != old_key
+
+    payload = {
+        "error_type": "ImportError",
+        "provider_used": "local",
+        "was_cache_hit": False,
+        "fix_applied": False,
+    }
+    assert client.post("/events", headers={"X-API-Key": old_key}, json=payload).status_code == 401
+    assert client.post("/events", headers={"X-API-Key": new_key}, json=payload).status_code == 200
