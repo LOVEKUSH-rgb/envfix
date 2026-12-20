@@ -153,6 +153,10 @@ def test_billing_rejects_unknown_plan(client):
 def test_free_workspace_monthly_event_quota(client):
     account = register(client)
     headers = {"X-API-Key": account["team"]["api_key"]}
+    with app.state.testing_session() as db:
+        stored_team = db.query(models.Team).filter(models.Team.id == account["team"]["id"]).first()
+        assert stored_team.api_key != account["team"]["api_key"]
+        assert stored_team.api_key_hash is not None
     payload = {
         "error_type": "ModuleNotFoundError",
         "provider_used": "local",
