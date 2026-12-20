@@ -14,7 +14,10 @@ from rich.text import Text
 
 from envfix.ai import _clean_fix, get_actual_model, get_diagnosis
 from envfix.cache import find_cached_fix
-from envfix.config import load_config, save_config, reset_config
+from envfix.config import load_config, save_config, reset_config, CONFIG_FILE
+import urllib.request
+import urllib.error
+from urllib.parse import urlparse
 from envfix.context import extract_context, trim_stack_trace
 from envfix.logger import LOG_FILE, get_history, get_log_file, log_attempt
 from envfix.telemetry import send_telemetry
@@ -126,6 +129,100 @@ def _show_fix_panel(
 
 # ── Commands ──────────────────────────────────────────────────────────────────
 
+def _team_api_request(path: str):
+    config = load_config()
+    api_key = os.environ.get("ENVFIX_TEAM_API_KEY", config.get("team_api_key"))
+    backend_url = os.environ.get("ENVFIX_BACKEND_URL", config.get("backend_url"))
+    if not api_key or not backend_url:
+        console.print("[yellow]EnvFix is not connected to a team workspace. Run `envfix connect` first.[/yellow]")
+        raise typer.Exit(code=1)
+    request = urllib.request.Request(
+        backend_url.rstrip("/") + path,
+        headers={"X-API-Key": api_key, "Accept": "application/json"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            import json
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        console.print(f"[red]Server rejected the team key (HTTP {exc.code}). Run `envfix connect` with a current key.[/red]")
+        raise typer.Exit(code=1)
+    except (urllib.error.URLError, TimeoutError) as exc:
+        console.print(f"[red]Could not reach the EnvFix backend: {exc}[/red]")
+        raise typer.Exit(code=1)
+
+
+@app.command("connect")
+def connect_cmd(
+    backend_url: Optional[str] = typer.Option(None, "--url", help="EnvFix backend base URL."),
+    api_key: Optional[str] = typer.Option(None, "--key", help="Team API key (avoid putting secrets in shell history)."),
+) -> None:
+    """Connect this CLI installation to an EnvFix team workspace."""
+    backend_url = (backend_url or Prompt.ask("EnvFix backend URL", default="http://127.0.0.1:8000")).strip().rstrip("/")
+    api_key = api_key or Prompt.ask("Team API key", password=True)
+    parsed = urlparse(backend_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        console.print("[red]Enter a valid HTTP(S) backend URL.[/red]")
+        raise typer.Exit(code=2)
+    if parsed.scheme != "https" and parsed.hostname not in ("localhost", "127.0.0.1", "::1"):
+        console.print("[red]Team API keys must only be sent over HTTPS (HTTP is allowed for localhost).[/red]")
+        raise typer.Exit(code=2)
+    request = urllib.request.Request(
+        backend_url + "/teams/me",
+        headers={"X-API-Key": api_key, "Accept": "application/json"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            import json
+            identity = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        console.print(f"[red]Connection failed: server returned HTTP {exc.code}. Check the team API key.[/red]")
+        raise typer.Exit(code=1)
+    except (urllib.error.URLError, TimeoutError) as exc:
+        console.print(f"[red]Could not reach the backend: {exc}[/red]")
+        raise typer.Exit(code=1)
+    config = load_config()
+    config["team_api_key"] = api_key
+    config["backend_url"] = backend_url
+    save_config(config)
+    try:
+        os.chmod(CONFIG_FILE, 0o600)
+    except OSError:
+        pass
+    console.print(f"[green]Connected to {identity.get('workspace_name') or 'workspace'} / {identity.get('team_name') or 'team'}.[/green]")
+    console.print("[dim]The key is stored in your user config with owner-only permissions where supported.[/dim]")
+    if config.get("local_only") is True or str(config.get("local_only", "")).lower() == "true":
+        console.print("[yellow]Local-only mode is enabled, so telemetry will remain disabled.[/yellow]")
+    else:
+        console.print("[dim]Opt-in telemetry can now be sent for this team. Use `envfix config --local-only true` to disable it.[/dim]")
+
+
+@app.command("account")
+def account_cmd() -> None:
+    """Show the connected team and workspace identity."""
+    identity = _team_api_request("/teams/me")
+    table = Table(title="Connected EnvFix Workspace")
+    table.add_column("Field", style="cyan")
+    table.add_column("Value", style="green")
+    for key, label in (("workspace_name", "Workspace"), ("team_name", "Team"),
+                       ("workspace_plan", "Workspace plan"), ("events_recorded", "Events recorded")):
+        table.add_row(label, str(identity.get(key, "—")))
+    console.print(table)
+
+
+@app.command("disconnect")
+def disconnect_cmd() -> None:
+    """Remove the saved team API key and disable team telemetry."""
+    config = load_config()
+    config.pop("team_api_key", None)
+    config.pop("backend_url", None)
+    save_config(config)
+    console.print("[green]Disconnected from the EnvFix team workspace. Team telemetry is disabled.[/green]")
+
+
+
 @app.command("config")
 def config_cmd(
     show: bool = typer.Option(False, "--show", help="Show current configuration."),
@@ -150,7 +247,8 @@ def config_cmd(
         table.add_column("Value", style="magenta")
         
         for k, v in config.items():
-            table.add_row(k, str(v))
+            display_value = "***" if any(secret_word in k.lower() for secret_word in ("key", "token", "secret", "password")) else str(v)
+            table.add_row(k, display_value)
             
         console.print(table)
         return
