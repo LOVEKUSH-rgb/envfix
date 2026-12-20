@@ -47,6 +47,21 @@ def upgrade():
             sa.UniqueConstraint("workspace_id", "idempotency_key", name="uq_agent_task_workspace_idempotency"),
         )
 
+    # Add newly introduced lease/retry columns when upgrading a database
+    # where the task table was created by an earlier application revision.
+    task_columns = {item["name"] for item in inspect(bind).get_columns("agent_tasks")}
+    task_additions = (
+        sa.Column("max_attempts", sa.Integer(), nullable=False, server_default="3"),
+        sa.Column("attempt_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("worker_id", sa.String(length=128), nullable=True),
+        sa.Column("lease_expires_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("heartbeat_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("next_attempt_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    for column in task_additions:
+        if column.name not in task_columns:
+            op.add_column("agent_tasks", column)
+
     inspector = inspect(bind)
     task_indexes = {item["name"] for item in inspector.get_indexes("agent_tasks")}
     for name, columns in (
@@ -99,6 +114,9 @@ def downgrade():
         indexes = {item["name"] for item in inspector.get_indexes("agent_tasks")}
         for name in (
             "ix_agent_tasks_created_at",
+            "ix_agent_tasks_next_attempt_at",
+            "ix_agent_tasks_lease_expires_at",
+            "ix_agent_tasks_worker_id",
             "ix_agent_tasks_status",
             "ix_agent_tasks_created_by_user_id",
             "ix_agent_tasks_workspace_id",
