@@ -77,6 +77,18 @@ Example task body:
 
 This milestone is a durable task registry, **not yet an autonomous agent runner**. Tasks remain queued until a worker runtime is introduced. It does not call model providers, execute skills, or access external tools. The task and its creation/cancellation events are persisted in the database. Apply schema changes with `alembic upgrade head`.
 
+## Built-in skill catalog
+
+EnvFix ships a small provider-neutral starter catalog across research, software development, education, business, writing, data analysis, travel and consumer negotiation.
+
+- `GET /api/skills/catalog`: list built-in skills.
+- `GET /api/skills/catalog/{slug}`: inspect a built-in skill package.
+- `GET /api/skills/catalog?q=python`: search by name, description or tags.
+- `GET /api/skills/catalog?category=Education%20%26%20Learning`: filter by category.
+- `POST /api/workspaces/{workspace_id}/skills/install/{slug}`: copy a built-in skill into a workspace.
+
+Built-in and imported skills are stored as workspace packages and remain disabled until explicitly acknowledged. These starter skills are instruction packages only; they do not carry model credentials, tool permissions or autonomous execution rights.
+
 ## Workspace skill library (initial package-ingestion milestone)
 
 All endpoints require a signed-in user who belongs to the target workspace.
