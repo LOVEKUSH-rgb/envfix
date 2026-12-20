@@ -98,6 +98,30 @@ def get_workspace_billing(
     }
 
 
+
+@router.post("/portal")
+def create_billing_portal(
+    workspace_id: int,
+    user: models.User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Open Stripe's hosted customer portal for an existing subscription."""
+    if not _stripe_configured():
+        raise HTTPException(status_code=503, detail="Online billing is not configured yet")
+    workspace = _workspace_for_admin(workspace_id, user, db)
+    if not workspace or not workspace.stripe_customer_id:
+        raise HTTPException(status_code=404, detail="No billing customer exists for this workspace")
+    stripe.api_key = os.environ["STRIPE_SECRET_KEY"]
+    web_url = os.getenv("ENVFIX_WEB_URL", "http://localhost:5173").rstrip("/")
+    try:
+        session = stripe.billing_portal.Session.create(
+            customer=workspace.stripe_customer_id,
+            return_url=f"{web_url}/",
+        )
+    except stripe.StripeError as exc:
+        raise HTTPException(status_code=502, detail="Unable to open the billing portal") from exc
+    return {"portal_url": session.url}
+
 @router.post("/webhook")
 async def stripe_webhook(
     request: Request,
