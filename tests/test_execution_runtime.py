@@ -1,5 +1,7 @@
 """Tests for worker leases, retries and task recovery."""
 from datetime import timedelta
+import sys
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
