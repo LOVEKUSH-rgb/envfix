@@ -7,6 +7,11 @@ class Organization(Base):
     __tablename__ = "organizations"
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, nullable=False)
+    plan = Column(String(20), nullable=False, default="free")
+    subscription_status = Column(String(30), nullable=False, default="inactive")
+    stripe_customer_id = Column(String(255), nullable=True, unique=True)
+    stripe_subscription_id = Column(String(255), nullable=True, unique=True)
+    current_period_end = Column(DateTime(timezone=True), nullable=True)
     admin_api_key = Column(String, unique=True, index=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     teams = relationship("Team", back_populates="organization")
