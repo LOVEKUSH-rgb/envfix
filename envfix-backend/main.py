@@ -56,19 +56,30 @@ def create_team(team: schemas.TeamCreate, db: Session = Depends(get_db), user: m
     membership = db.query(models.OrganizationMembership).filter(models.OrganizationMembership.user_id == user.id, models.OrganizationMembership.role.in_(["owner", "admin"])).first()
     if not membership:
         raise HTTPException(status_code=403, detail="Create a workspace before creating a team")
+    raw_api_key = secrets.token_urlsafe(32)
     new_team = models.Team(
         org_id=membership.org_id,
         name=team.name,
         avg_manual_fix_minutes=team.avg_manual_fix_minutes,
         hourly_rate=team.hourly_rate,
-        api_key=secrets.token_urlsafe(32),
+        api_key=uuid.uuid4().hex + uuid.uuid4().hex,
+        api_key_hash=hashlib.sha256(raw_api_key.encode("utf-8")).hexdigest(),
         plan=membership.organization.plan if membership.organization else "free"
     )
     db.add(new_team)
     db.commit()
     db.refresh(new_team)
-    db.refresh(new_team)
-    return new_team
+    return {
+        "id": new_team.id,
+        "name": new_team.name,
+        "api_key": raw_api_key,
+        "avg_manual_fix_minutes": new_team.avg_manual_fix_minutes,
+        "hourly_rate": new_team.hourly_rate,
+        "plan": new_team.plan,
+        "trial_events_limit": new_team.trial_events_limit,
+        "trial_started_at": new_team.trial_started_at,
+        "created_at": new_team.created_at,
+    }
 
 @app.patch("/teams/{team_id}", response_model=schemas.TeamResponse)
 def update_team(
