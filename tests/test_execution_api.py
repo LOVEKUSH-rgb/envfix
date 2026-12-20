@@ -158,3 +158,25 @@ def test_queued_task_can_be_cancelled_and_records_event(client):
 
 def test_task_endpoints_require_authentication(client):
     assert client.get("/api/workspaces/1/tasks").status_code == 401
+
+
+
+def test_task_rejects_blank_text_and_oversized_context(client):
+    account, headers = register(client, "validation@example.com")
+    workspace_id = account["workspace"]["id"]
+
+    blank = client.post(
+        f"/api/workspaces/{workspace_id}/tasks",
+        headers=headers,
+        json=create_payload(title="   "),
+    )
+    assert blank.status_code == 422
+
+    oversized = create_payload()
+    oversized["context"] = {"large": "x" * 33000}
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/tasks",
+        headers=headers,
+        json=oversized,
+    )
+    assert response.status_code == 422
