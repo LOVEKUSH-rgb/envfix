@@ -192,3 +192,35 @@ def test_github_import_rejects_non_repository_urls(client):
         json={"repository": "https://example.com/evil", "ref": "main"},
     )
     assert response.status_code == 422
+
+
+
+def test_builtin_catalog_search_and_install(client):
+    catalog = client.get("/api/skills/catalog")
+    assert catalog.status_code == 200
+    slugs = {item["slug"] for item in catalog.json()}
+    assert {"research-analyst", "python-debugger", "study-tutor", "car-negotiation"} <= slugs
+
+    search = client.get("/api/skills/catalog?q=python")
+    assert search.status_code == 200
+    assert [item["slug"] for item in search.json()] == ["python-debugger"]
+
+    detail = client.get("/api/skills/catalog/car-negotiation")
+    assert detail.status_code == 200
+    assert "SKILL.md" in detail.json()["files"]
+
+    account, headers = register(client, "builtin-skill@example.com")
+    workspace_id = account["workspace"]["id"]
+    installed = client.post(
+        f"/api/workspaces/{workspace_id}/skills/install/car-negotiation",
+        headers=headers,
+    )
+    assert installed.status_code == 201, installed.text
+    assert installed.json()["source_type"] == "builtin"
+    assert installed.json()["enabled"] is False
+
+    duplicate = client.post(
+        f"/api/workspaces/{workspace_id}/skills/install/car-negotiation",
+        headers=headers,
+    )
+    assert duplicate.status_code == 409
