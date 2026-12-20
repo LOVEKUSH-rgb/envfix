@@ -105,10 +105,14 @@ def create_event(
         limit = monthly_limits.get(workspace_plan, 100)
         now = datetime.now(timezone.utc)
         month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        monthly_count = db.query(models.Event).filter(
-            models.Event.team_id == team.id,
-            models.Event.created_at >= month_start,
-        ).count()
+        monthly_events = db.query(models.Event).join(
+            models.Team, models.Event.team_id == models.Team.id
+        ).filter(models.Event.created_at >= month_start)
+        if team.org_id is not None:
+            monthly_events = monthly_events.filter(models.Team.org_id == team.org_id)
+        else:
+            monthly_events = monthly_events.filter(models.Event.team_id == team.id)
+        monthly_count = monthly_events.count()
         if monthly_count >= limit:
             raise HTTPException(
                 status_code=429,
