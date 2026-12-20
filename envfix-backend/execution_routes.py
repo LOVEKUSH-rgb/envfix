@@ -28,6 +28,14 @@ class TaskCreate(BaseModel):
     budget_limit_usd: Optional[float] = Field(default=None, gt=0, le=1000)
     max_steps: int = Field(default=25, ge=1, le=100)
 
+    @field_validator("title", "goal")
+    @classmethod
+    def text_fields_must_not_be_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("value must not be blank")
+        return value
+
     @field_validator("context")
     @classmethod
     def context_must_be_bounded_json(cls, value: dict[str, Any]) -> dict[str, Any]:
@@ -153,14 +161,14 @@ def create_task(
         max_steps=payload.max_steps,
         idempotency_key=idempotency_key,
     )
-    db.add(task)
-    db.flush()
-    _append_event(
-        db, task, "task.created", "Task added to the execution queue.",
-        actor_user_id=user.id,
-        payload={"status": "queued", "max_steps": task.max_steps},
-    )
     try:
+        db.add(task)
+        db.flush()
+        _append_event(
+            db, task, "task.created", "Task added to the execution queue.",
+            actor_user_id=user.id,
+            payload={"status": "queued", "max_steps": task.max_steps},
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
