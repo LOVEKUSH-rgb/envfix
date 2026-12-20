@@ -178,3 +178,70 @@ def test_member_cannot_manage_grants_or_read_workspace_audit(client):
     assert denied.status_code == 403
     assert client.get(f"/api/workspaces/{workspace_id}/tools/audit", headers=member_headers).status_code == 403
     assert client.get(f"/api/workspaces/{workspace_id}/tools/grants", headers=owner_headers).status_code == 200
+
+
+def test_granted_read_only_tools_execute_and_write_tools_stay_blocked(client):
+    owner, headers = register(client, "tool-runner@example.com", "Runner Workspace")
+    workspace_id = owner["workspace"]["id"]
+
+    task = client.post(
+        f"/api/workspaces/{workspace_id}/tasks",
+        headers=headers,
+        json={"title": "Read-only tool test", "goal": "Verify the workspace task reader works safely."},
+    )
+    assert task.status_code == 201, task.text
+    task_id = task.json()["id"]
+
+    no_grant = client.post(
+        f"/api/workspaces/{workspace_id}/tools/invoke",
+        headers=headers,
+        json={"tool_name": "workspace.tasks.list", "arguments": {"limit": 10}},
+    )
+    assert no_grant.status_code == 403
+
+    grant = client.post(
+        f"/api/workspaces/{workspace_id}/tools/grants",
+        headers=headers,
+        json={"user_id": owner["user"]["id"], "tool_name": "workspace.tasks.list", "enabled": True},
+    )
+    assert grant.status_code == 200
+    grant = client.post(
+        f"/api/workspaces/{workspace_id}/tools/grants",
+        headers=headers,
+        json={"user_id": owner["user"]["id"], "tool_name": "workspace.tasks.read", "enabled": True},
+    )
+    assert grant.status_code == 200
+
+    listed = client.post(
+        f"/api/workspaces/{workspace_id}/tools/invoke",
+        headers=headers,
+        json={"tool_name": "workspace.tasks.list", "arguments": {"limit": 10}},
+    )
+    assert listed.status_code == 200, listed.text
+    assert any(item["id"] == task_id for item in listed.json()["result"])
+
+    read = client.post(
+        f"/api/workspaces/{workspace_id}/tools/invoke",
+        headers=headers,
+        json={"tool_name": "workspace.tasks.read", "arguments": {"task_id": task_id}},
+    )
+    assert read.status_code == 200, read.text
+    assert read.json()["result"]["title"] == "Read-only tool test"
+
+    invalid = client.post(
+        f"/api/workspaces/{workspace_id}/tools/invoke",
+        headers=headers,
+        json={"tool_name": "workspace.tasks.list", "arguments": {"limit": 1000}},
+    )
+    assert invalid.status_code == 422
+
+    blocked = client.post(
+        f"/api/workspaces/{workspace_id}/tools/invoke",
+        headers=headers,
+        json={"tool_name": "workspace.files.write", "arguments": {"path": "README.md"}},
+    )
+    assert blocked.status_code == 409
+
+    audit = client.get(f"/api/workspaces/{workspace_id}/tools/audit", headers=headers)
+    assert audit.status_code == 200
+    assert any(item["event_type"] == "tool.invoked" for item in audit.json())
