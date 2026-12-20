@@ -239,6 +239,7 @@ The worker currently performs one provider model call per task. It has no browse
 The first tool-gateway milestone adds a workspace-scoped registry and authorization control plane. It does **not** execute tools yet; every registry entry currently reports `execution_available: false`. A later isolated runner must re-check grants and approval state immediately before any side effect.
 
 - `GET /api/workspaces/{workspace_id}/tools/catalog`: list registered tools and whether the signed-in user has a grant.
+- `POST /api/workspaces/{workspace_id}/tools/invoke`: execute a registered read-only capability after checking the signed-in user's enabled grant. The first executable tools are `workspace.tasks.list`, `workspace.tasks.read` and `workspace.skills.list`. Arguments are schema-bounded, results are workspace-scoped, and each invocation is written to the audit log.
 - `GET /api/workspaces/{workspace_id}/tools/grants`: list workspace grants (owner/admin only).
 - `POST /api/workspaces/{workspace_id}/tools/grants`: create or update a user's grant (owner/admin only). Body: `{"user_id": 12, "tool_name": "workspace.files.write", "enabled": true}`.
 - `POST /api/workspaces/{workspace_id}/tools/approvals`: request approval for a registered side-effecting tool. Requires an enabled grant; approval expires after 24 hours.
@@ -246,6 +247,6 @@ The first tool-gateway milestone adds a workspace-scoped registry and authorizat
 - `POST /api/workspaces/{workspace_id}/tools/approvals/{approval_id}/approve` and `/deny`: admin review. The requester cannot approve their own request.
 - `GET /api/workspaces/{workspace_id}/tools/audit`: inspect permission and approval events (owner/admin only).
 
-The registry starts with read-only workspace task/skill capabilities and gated file-write/browser-navigation capabilities. Grants are workspace- and user-scoped. Approval arguments are bounded to 16 KB and reject common credential-bearing field names; secrets must never be passed as tool arguments. Audit entries record decisions and metadata, not provider credentials.
+The registry starts with executable read-only workspace task/skill capabilities and gated file-write/browser-navigation capabilities. The read-only invocation endpoint requires a per-user workspace grant. File writes and browser navigation remain unavailable: an approval record alone never executes them. Grants are workspace- and user-scoped. Approval arguments are bounded to 16 KB and reject common credential-bearing field names; secrets must never be passed as tool arguments. Audit entries record decisions and metadata, not provider credentials.
 
 Apply the schema with `alembic upgrade head`. This control plane is intentionally separate from execution: an approved request is **not** a command to run, and no browser, filesystem, shell, or external API tool is invoked by these endpoints.
