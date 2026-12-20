@@ -22,7 +22,7 @@ API docs: http://127.0.0.1:8000/docs. Serve the frontend with `cd envfix-web; py
 - `GET /auth/workspaces` and `POST /auth/workspaces`: list/create workspaces.
 - `GET /billing/plans`: publish tier metadata only; no payment is processed.
 
-Passwords use PBKDF2-HMAC-SHA256 with unique random salts. Access tokens are HMAC-signed and expire after 24 hours. Set a stable, high-entropy `ENVFIX_AUTH_SECRET` in deployment. The development fallback is ephemeral and invalidates sessions on process restart.
+Passwords use PBKDF2-HMAC-SHA256 with unique random salts. Access tokens are HMAC-signed and expire after 24 hours. Set `ENVFIX_ENV=production` and a stable, high-entropy `ENVFIX_AUTH_SECRET` (at least 32 bytes) in deployment. Production startup fails closed if the secret is missing or too short. The development fallback is ephemeral and invalidates sessions on process restart.
 
 Set `DATABASE_URL` to PostgreSQL for persistent multi-instance deployments. SQLite remains the local default. Set `ENVFIX_CORS_ORIGINS` to a comma-separated allowlist of exact production frontend origins. Community fix submission and lookup are disabled unless `ENVFIX_COMMUNITY_FIXES_ENABLED=true`; do not enable until abuse controls and independent verification are deployed.
 
