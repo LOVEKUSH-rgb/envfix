@@ -1,6 +1,7 @@
 import os
 import uuid
 from datetime import datetime, timezone
+import secrets
 from typing import List
 from fastapi import FastAPI, Depends, HTTPException, Security
 from fastapi.security import APIKeyHeader
@@ -47,7 +48,7 @@ def create_team(team: schemas.TeamCreate, db: Session = Depends(get_db), user: m
     """
     Create a new team. Returns the team details including the newly generated API key.
     """
-    membership = db.query(models.OrganizationMembership).filter(models.OrganizationMembership.user_id == user.id).first()
+    membership = db.query(models.OrganizationMembership).filter(models.OrganizationMembership.user_id == user.id, models.OrganizationMembership.role.in_(["owner", "admin"])).first()
     if not membership:
         raise HTTPException(status_code=403, detail="Create a workspace before creating a team")
     new_team = models.Team(
@@ -55,7 +56,7 @@ def create_team(team: schemas.TeamCreate, db: Session = Depends(get_db), user: m
         name=team.name,
         avg_manual_fix_minutes=team.avg_manual_fix_minutes,
         hourly_rate=team.hourly_rate,
-        api_key=str(uuid.uuid4())
+        api_key=secrets.token_urlsafe(32)
     )
     db.add(new_team)
     db.commit()
