@@ -25,21 +25,21 @@ TOOL_REGISTRY = {
         "category": "workspace",
         "risk": "read",
         "approval_required": False,
-        "execution_available": False,
+        "execution_available": True,
     },
     "workspace.tasks.read": {
         "description": "Read one task and its event history in the current workspace.",
         "category": "workspace",
         "risk": "read",
         "approval_required": False,
-        "execution_available": False,
+        "execution_available": True,
     },
     "workspace.skills.list": {
         "description": "List installed skill packages in the current workspace.",
         "category": "skills",
         "risk": "read",
         "approval_required": False,
-        "execution_available": False,
+        "execution_available": True,
     },
     "workspace.files.write": {
         "description": "Write or replace a file in an explicitly selected workspace project.",
@@ -160,6 +160,96 @@ def _approval_data(item):
         "reviewed_at": item.reviewed_at,
         "created_at": item.created_at,
     }
+
+
+
+class ToolInvoke(BaseModel):
+    tool_name: str = Field(min_length=3, max_length=120)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/invoke")
+def invoke_read_only_tool(
+    workspace_id: int,
+    payload: ToolInvoke,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    """Execute only explicitly implemented, read-only workspace capabilities."""
+    _membership(db, workspace_id, user)
+    definition = _registered_tool(payload.tool_name)
+    if definition["risk"] != "read" or not definition["execution_available"]:
+        raise HTTPException(status_code=409, detail="This tool is not available for execution")
+    grant = db.query(models.WorkspaceToolGrant).filter(
+        models.WorkspaceToolGrant.workspace_id == workspace_id,
+        models.WorkspaceToolGrant.user_id == user.id,
+        models.WorkspaceToolGrant.tool_name == payload.tool_name,
+        models.WorkspaceToolGrant.is_enabled.is_(True),
+    ).first()
+    if grant is None:
+        raise HTTPException(status_code=403, detail="An enabled workspace tool grant is required")
+
+    args = payload.arguments
+    if payload.tool_name == "workspace.tasks.list":
+        if set(args) - {"limit"}:
+            raise HTTPException(status_code=422, detail="Unsupported arguments for this tool")
+        limit = args.get("limit", 20)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise HTTPException(status_code=422, detail="limit must be an integer from 1 to 50")
+        rows = db.query(models.AgentTask).filter(
+            models.AgentTask.workspace_id == workspace_id
+        ).order_by(models.AgentTask.created_at.desc()).limit(limit).all()
+        result = [{
+            "id": row.id, "title": row.title, "status": row.status,
+            "created_at": row.created_at, "updated_at": row.updated_at,
+        } for row in rows]
+        result_count = len(result)
+    elif payload.tool_name == "workspace.tasks.read":
+        if set(args) != {"task_id"} or not isinstance(args.get("task_id"), str) or len(args["task_id"]) > 36:
+            raise HTTPException(status_code=422, detail="task_id is required and must be a string of at most 36 characters")
+        row = db.query(models.AgentTask).filter(
+            models.AgentTask.id == args["task_id"],
+            models.AgentTask.workspace_id == workspace_id,
+        ).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        result = {
+            "id": row.id, "title": row.title, "goal": row.goal,
+            "status": row.status, "created_at": row.created_at,
+            "updated_at": row.updated_at,
+        }
+        result_count = 1
+    elif payload.tool_name == "workspace.skills.list":
+        if set(args) - {"limit", "enabled"}:
+            raise HTTPException(status_code=422, detail="Unsupported arguments for this tool")
+        limit = args.get("limit", 20)
+        enabled = args.get("enabled")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise HTTPException(status_code=422, detail="limit must be an integer from 1 to 50")
+        if enabled is not None and not isinstance(enabled, bool):
+            raise HTTPException(status_code=422, detail="enabled must be a boolean")
+        query = db.query(models.SkillPackage).filter(
+            models.SkillPackage.workspace_id == workspace_id
+        )
+        if enabled is not None:
+            query = query.filter(models.SkillPackage.enabled.is_(enabled))
+        rows = query.order_by(models.SkillPackage.created_at.desc()).limit(limit).all()
+        result = [{
+            "id": row.id, "slug": row.slug, "name": row.name,
+            "description": row.description, "version": row.version,
+            "enabled": row.enabled, "review_status": row.review_status,
+        } for row in rows]
+        result_count = len(result)
+    else:
+        raise HTTPException(status_code=501, detail="This read-only tool has no executor")
+
+    _audit(
+        db, workspace_id, user.id, payload.tool_name, "tool.invoked",
+        "Read-only workspace tool executed.",
+        metadata={"result_count": result_count},
+    )
+    db.commit()
+    return {"tool_name": payload.tool_name, "result": result}
 
 
 @router.get("/catalog")
