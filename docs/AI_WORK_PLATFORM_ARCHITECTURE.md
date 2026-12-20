@@ -82,9 +82,14 @@ Work Receipts, Cost and Quality Analytics
 - [x] Safe list/create/enable/disable/delete APIs for OpenAI, Anthropic, Gemini and Groq credentials.
 - [x] Fernet encryption at rest with an externally configured stable key.
 - [x] Native dashboard UI for connecting providers without displaying saved keys.
-- [ ] Provider adapters and normalized request/response contracts.
-- [ ] Model selection, fallback and capability-aware routing.
-- [ ] Token usage ingestion, price tables and run-level budget reservations.
+- [x] Provider adapters for OpenAI, Anthropic, Gemini and Groq with normalized text/token usage.
+- [x] Direct workspace model-generation API with output-token bounds.
+- [x] Per-request token usage persistence and usage history endpoint.
+- [x] Optional administrator-supplied input/output prices and estimated cost accounting.
+- [x] Conservative preflight estimate guard (not a guaranteed billing cap).
+- [ ] Model selection, fallback and capability-aware automatic routing.
+- [ ] Provider pricing refresh and model capability catalog.
+- [ ] Hard workspace budget reservations and enforcement.
 - [ ] Work receipts, tool-call evidence and independent verification records.
 
 ### Milestone 4 — Skill engine (package ingestion and workspace library implemented)
