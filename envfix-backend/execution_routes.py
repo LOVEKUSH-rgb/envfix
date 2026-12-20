@@ -171,6 +171,8 @@ def create_task(
 
     if payload.budget_limit_usd is not None and not payload.provider_connection_id:
         raise HTTPException(status_code=400, detail="Select a provider connection when setting a task budget")
+    if payload.skill_package_id and not payload.provider_connection_id:
+        raise HTTPException(status_code=400, detail="Select a provider connection when selecting a skill")
     if payload.provider_connection_id:
         if membership.role not in {"owner", "admin"}:
             raise HTTPException(status_code=403, detail="Workspace owner or admin role required to queue paid model tasks")
