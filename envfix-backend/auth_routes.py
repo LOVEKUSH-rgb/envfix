@@ -165,7 +165,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 
 _login_failure_buckets = {}
 
-def _login_rate_limit(email: str, client_ip: str, success: bool = False):
+def _login_rate_limit(email: str, client_ip: str, success: bool = False, check_only: bool = False):
     identities = [hashlib.sha256(value.lower().encode("utf-8")).hexdigest() for value in (email, client_ip)]
     redis_url = os.getenv("REDIS_URL")
     if not redis_url and os.getenv("ENVFIX_ENV", "development").lower() == "production":
@@ -176,6 +176,11 @@ def _login_rate_limit(email: str, client_ip: str, success: bool = False):
             keys = [f"envfix:login:{identity}" for identity in identities]
             if success:
                 store.delete(*keys)
+                return
+            if check_only:
+                counts = [int(store.get(key) or 0) for key in keys]
+                if max(counts) >= 10:
+                    raise HTTPException(status_code=429, detail="Too many login attempts. Try again in 15 minutes.")
                 return
             counts = []
             for key in keys:
@@ -194,6 +199,10 @@ def _login_rate_limit(email: str, client_ip: str, success: bool = False):
         for key in keys:
             _login_failure_buckets.pop(key, None)
         return
+    if check_only:
+        if max((_login_failure_buckets.get(key, (now, 0))[1] for key in keys), default=0) >= 10:
+            raise HTTPException(status_code=429, detail="Too many login attempts. Try again in 15 minutes.")
+        return
     counts = []
     for key in keys:
         start, count = _login_failure_buckets.get(key, (now, 0))
@@ -209,7 +218,7 @@ def _login_rate_limit(email: str, client_ip: str, success: bool = False):
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
     email = str(payload.email).strip().lower()
     client_ip = request.client.host if request.client else "unknown"
-    _login_rate_limit(email, client_ip)
+    _login_rate_limit(email, client_ip, check_only=True)
     user = db.query(models.User).filter(models.User.email == email).first()
     if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
         _login_rate_limit(email, client_ip, success=False)
