@@ -240,3 +240,53 @@ class ModelUsage(Base):
     estimated_cost_usd = Column(Float, nullable=True)
     request_id = Column(String(36), nullable=False, unique=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+
+
+
+class WorkspaceToolGrant(Base):
+    """Workspace-scoped permission allowing a user to request a registered tool."""
+    __tablename__ = "workspace_tool_grants"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "user_id", "tool_name", name="uq_workspace_tool_grant"),
+    )
+
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    tool_name = Column(String(120), nullable=False, index=True)
+    granted_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    is_enabled = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class ToolApproval(Base):
+    """Time-limited approval for one bounded invocation of a side-effecting tool."""
+    __tablename__ = "tool_approvals"
+
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    requested_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    reviewed_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    tool_name = Column(String(120), nullable=False, index=True)
+    arguments_json = Column(JSON, nullable=False, default=dict)
+    reason = Column(String(500), nullable=False)
+    status = Column(String(20), nullable=False, default="pending", index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+
+
+class ToolAuditEvent(Base):
+    """Append-only record of permission and approval decisions; never stores secrets."""
+    __tablename__ = "tool_audit_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    actor_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    approval_id = Column(String(36), ForeignKey("tool_approvals.id", ondelete="SET NULL"), nullable=True, index=True)
+    tool_name = Column(String(120), nullable=False, index=True)
+    event_type = Column(String(64), nullable=False)
+    summary = Column(String(500), nullable=False)
+    metadata_json = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)

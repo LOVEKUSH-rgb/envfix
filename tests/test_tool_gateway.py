@@ -1,0 +1,180 @@
+"""Tests for the workspace-scoped tool permission and approval control plane."""
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+BACKEND_DIR = Path(__file__).resolve().parents[1] / "envfix-backend"
+sys.path.insert(0, str(BACKEND_DIR))
+
+import auth_routes  # noqa: E402
+import models  # noqa: E402
+from database import Base, get_db  # noqa: E402
+from main import app  # noqa: E402
+
+
+@pytest.fixture()
+def client():
+    auth_routes._login_failure_buckets.clear()
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    testing_session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    def override_get_db():
+        db = testing_session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
+        test_client.testing_session = testing_session
+        yield test_client
+    app.dependency_overrides.clear()
+    auth_routes._login_failure_buckets.clear()
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+
+def register(client, email, workspace_name):
+    response = client.post("/auth/register", json={
+        "full_name": "Tool Gateway Tester",
+        "email": email,
+        "password": "a-strong-test-password-123",
+        "workspace_name": workspace_name,
+    })
+    assert response.status_code == 201, response.text
+    account = response.json()
+    return account, {"Authorization": f"Bearer {account['access_token']}"}
+
+
+def test_catalog_is_authenticated_workspace_scoped_and_marks_grants(client):
+    owner, headers = register(client, "tool-owner@example.com", "Tool Workspace")
+    workspace_id = owner["workspace"]["id"]
+
+    catalog = client.get(f"/api/workspaces/{workspace_id}/tools/catalog", headers=headers)
+    assert catalog.status_code == 200
+    entries = {item["name"]: item for item in catalog.json()}
+    assert entries["workspace.tasks.list"]["risk"] == "read"
+    assert entries["workspace.files.write"]["approval_required"] is True
+    assert entries["workspace.files.write"]["execution_available"] is False
+    assert entries["workspace.files.write"]["granted_to_current_user"] is False
+
+    assert client.get(f"/api/workspaces/{workspace_id}/tools/catalog").status_code == 401
+
+
+def test_admin_grant_request_review_and_audit_trail(client):
+    owner, owner_headers = register(client, "tool-admin@example.com", "Approval Workspace")
+    workspace_id = owner["workspace"]["id"]
+    requester, requester_headers = register(client, "tool-requester@example.com", "Other Workspace")
+
+    # Add the requester as a member of the owner's workspace for this isolated test.
+    db = client.testing_session()
+    db.add(models.OrganizationMembership(
+        user_id=requester["user"]["id"], org_id=workspace_id, role="member"
+    ))
+    db.commit()
+    db.close()
+
+    grant = client.post(
+        f"/api/workspaces/{workspace_id}/tools/grants",
+        headers=owner_headers,
+        json={"user_id": requester["user"]["id"], "tool_name": "workspace.files.write", "enabled": True},
+    )
+    assert grant.status_code == 200, grant.text
+    assert grant.json()["is_enabled"] is True
+
+    request = client.post(
+        f"/api/workspaces/{workspace_id}/tools/approvals",
+        headers=requester_headers,
+        json={
+            "tool_name": "workspace.files.write",
+            "arguments": {"project_id": "demo", "path": "README.md", "content": "Hello"},
+            "reason": "Update the project README with the agreed overview.",
+        },
+    )
+    assert request.status_code == 201, request.text
+    approval_id = request.json()["id"]
+    assert request.json()["status"] == "pending"
+
+    # Requesters cannot approve their own side-effecting actions.
+    self_approval = client.post(
+        f"/api/workspaces/{workspace_id}/tools/approvals/{approval_id}/approve",
+        headers=requester_headers,
+    )
+    assert self_approval.status_code == 403
+
+    approved = client.post(
+        f"/api/workspaces/{workspace_id}/tools/approvals/{approval_id}/approve",
+        headers=owner_headers,
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved"
+    assert approved.json()["reviewed_by_user_id"] == owner["user"]["id"]
+
+    audit = client.get(f"/api/workspaces/{workspace_id}/tools/audit", headers=owner_headers)
+    assert audit.status_code == 200
+    event_types = {item["event_type"] for item in audit.json()}
+    assert {"tool.grant_enabled", "tool.approval_requested", "tool.approval_approved"} <= event_types
+
+
+def test_approval_requires_grant_and_rejects_secret_fields(client):
+    owner, headers = register(client, "tool-safety@example.com", "Safety Workspace")
+    workspace_id = owner["workspace"]["id"]
+
+    no_grant = client.post(
+        f"/api/workspaces/{workspace_id}/tools/approvals",
+        headers=headers,
+        json={
+            "tool_name": "browser.navigate",
+            "arguments": {"url": "https://example.com"},
+            "reason": "Open the documentation page for review.",
+        },
+    )
+    assert no_grant.status_code == 403
+
+    client.post(
+        f"/api/workspaces/{workspace_id}/tools/grants",
+        headers=headers,
+        json={"user_id": owner["user"]["id"], "tool_name": "browser.navigate", "enabled": True},
+    )
+    secret = client.post(
+        f"/api/workspaces/{workspace_id}/tools/approvals",
+        headers=headers,
+        json={
+            "tool_name": "browser.navigate",
+            "arguments": {"url": "https://example.com", "api_key": "do-not-store"},
+            "reason": "Open the documentation page for review.",
+        },
+    )
+    assert secret.status_code == 422
+
+
+def test_member_cannot_manage_grants_or_read_workspace_audit(client):
+    owner, owner_headers = register(client, "tool-owner2@example.com", "Role Workspace")
+    member, member_headers = register(client, "tool-member2@example.com", "Member Workspace")
+    workspace_id = owner["workspace"]["id"]
+    db = client.testing_session()
+    db.add(models.OrganizationMembership(
+        user_id=member["user"]["id"], org_id=workspace_id, role="member"
+    ))
+    db.commit()
+    db.close()
+
+    denied = client.post(
+        f"/api/workspaces/{workspace_id}/tools/grants",
+        headers=member_headers,
+        json={"user_id": member["user"]["id"], "tool_name": "workspace.tasks.list", "enabled": True},
+    )
+    assert denied.status_code == 403
+    assert client.get(f"/api/workspaces/{workspace_id}/tools/audit", headers=member_headers).status_code == 403
+    assert client.get(f"/api/workspaces/{workspace_id}/tools/grants", headers=owner_headers).status_code == 200
