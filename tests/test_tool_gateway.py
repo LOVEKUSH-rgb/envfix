@@ -163,7 +163,7 @@ def test_member_cannot_manage_grants_or_read_workspace_audit(client):
     owner, owner_headers = register(client, "tool-owner2@example.com", "Role Workspace")
     member, member_headers = register(client, "tool-member2@example.com", "Member Workspace")
     workspace_id = owner["workspace"]["id"]
-    db = client.state.testing_session()
+    db = client.testing_session()
     db.add(models.OrganizationMembership(
         user_id=member["user"]["id"], org_id=workspace_id, role="member"
     ))
