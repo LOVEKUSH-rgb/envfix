@@ -268,6 +268,32 @@ def create_workspace_team(
     db.refresh(team)
     return {"id": team.id, "name": team.name, "api_key": team.api_key, "plan": team.plan}
 
+
+@router.post("/auth/workspaces/{workspace_id}/teams/{team_id}/rotate-key")
+def rotate_team_api_key(
+    workspace_id: int,
+    team_id: int,
+    user: models.User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Rotate a team's CLI key; the replacement is returned only once."""
+    membership = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.user_id == user.id,
+        models.OrganizationMembership.role.in_(["owner", "admin"]),
+    ).first()
+    if not membership:
+        raise HTTPException(status_code=404, detail="Workspace not found or insufficient permissions")
+    team = db.query(models.Team).filter(
+        models.Team.id == team_id, models.Team.org_id == workspace_id
+    ).first()
+    if not team:
+        raise HTTPException(status_code=404, detail="Team not found")
+    team.api_key = secrets.token_urlsafe(32)
+    db.commit()
+    return {"team_id": team.id, "api_key": team.api_key}
+
+
 @router.get("/auth/overview")
 def account_overview(user: models.User = Depends(current_user), db: Session = Depends(get_db)):
     """Return aggregate workspace and team metrics for the signed-in account."""
