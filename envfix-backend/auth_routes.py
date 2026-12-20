@@ -1,0 +1,114 @@
+"""Account and workspace endpoints for EnvFix."""
+import uuid
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy.orm import Session
+import models
+from database import get_db
+from auth_security import create_access_token, hash_password, read_access_token, verify_password
+
+router = APIRouter(tags=["SaaS accounts"])
+bearer = HTTPBearer(auto_error=False)
+
+class RegisterRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=120)
+    email: EmailStr
+    password: str = Field(min_length=12, max_length=128)
+    workspace_name: str = Field(min_length=2, max_length=120)
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+class WorkspaceCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+
+def _new_key():
+    return uuid.uuid4().hex + uuid.uuid4().hex
+
+def current_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer),
+                  db: Session = Depends(get_db)) -> models.User:
+    if not credentials or credentials.scheme.lower() != "bearer":
+        raise HTTPException(status_code=401, detail="Sign in required")
+    user_id = read_access_token(credentials.credentials)
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="Session expired or invalid")
+    user = db.query(models.User).filter(models.User.id == user_id,
+                                        models.User.is_active.is_(True)).first()
+    if not user:
+        raise HTTPException(status_code=401, detail="Account unavailable")
+    return user
+
+def _user_data(user):
+    return {"id": user.id, "email": user.email, "full_name": user.full_name,
+            "created_at": user.created_at}
+
+def _memberships(user, db):
+    rows = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.user_id == user.id).all()
+    return [{"id": row.organization.id, "name": row.organization.name,
+             "role": row.role, "created_at": row.organization.created_at} for row in rows]
+
+@router.post("/auth/register", status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    email = str(payload.email).strip().lower()
+    if db.query(models.User).filter(models.User.email == email).first():
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+    user = models.User(email=email, full_name=payload.full_name.strip(),
+                       password_hash=hash_password(payload.password))
+    org = models.Organization(name=payload.workspace_name.strip(), admin_api_key=_new_key())
+    db.add_all([user, org])
+    db.flush()
+    team = models.Team(name="Engineering", api_key=_new_key(), org_id=org.id)
+    db.add_all([models.OrganizationMembership(user_id=user.id, org_id=org.id, role="owner"), team])
+    db.commit()
+    db.refresh(user)
+    expires = 86400
+    return {"access_token": create_access_token(user.id, expires), "token_type": "bearer",
+            "expires_in": expires, "user": _user_data(user),
+            "workspace": {"id": org.id, "name": org.name, "role": "owner"},
+            "team": {"id": team.id, "name": team.name, "api_key": team.api_key}}
+
+@router.post("/auth/login")
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    email = str(payload.email).strip().lower()
+    user = db.query(models.User).filter(models.User.email == email).first()
+    if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Email or password is incorrect")
+    expires = 86400
+    return {"access_token": create_access_token(user.id, expires), "token_type": "bearer",
+            "expires_in": expires, "user": _user_data(user), "workspaces": _memberships(user, db)}
+
+@router.get("/auth/me")
+def me(user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    return {"user": _user_data(user), "workspaces": _memberships(user, db)}
+
+@router.get("/auth/workspaces")
+def list_workspaces(user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    return {"items": _memberships(user, db)}
+
+@router.post("/auth/workspaces", status_code=status.HTTP_201_CREATED)
+def create_workspace(payload: WorkspaceCreate, user: models.User = Depends(current_user),
+                     db: Session = Depends(get_db)):
+    org = models.Organization(name=payload.name.strip(), admin_api_key=_new_key())
+    db.add(org)
+    db.flush()
+    db.add_all([models.OrganizationMembership(user_id=user.id, org_id=org.id, role="owner"),
+                models.Team(name="Engineering", api_key=_new_key(), org_id=org.id)])
+    db.commit()
+    db.refresh(org)
+    return {"id": org.id, "name": org.name, "role": "owner", "created_at": org.created_at}
+
+@router.get("/billing/plans")
+def billing_plans():
+    return {"currency": "USD", "billing_status": "not_configured", "plans": [
+        {"id": "free", "name": "Free", "price_monthly": 0, "limits": {"events": 100, "members": 1},
+         "features": ["Local diagnostics", "Core fix suggestions", "Personal history"]},
+        {"id": "pro", "name": "Pro", "price_monthly": 12, "limits": {"events": 2000, "members": 1},
+         "features": ["Cloud diagnostics", "Project insights", "Priority processing"]},
+        {"id": "team", "name": "Team", "price_monthly": 39, "limits": {"events": 10000, "members": 10},
+         "features": ["Shared workspaces", "Team analytics", "Centralized usage"]},
+        {"id": "business", "name": "Business", "price_monthly": 99, "limits": {"events": 50000, "members": 50},
+         "features": ["Organization analytics", "Policy controls", "Usage reporting"]}]}
