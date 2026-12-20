@@ -30,6 +30,9 @@ def upgrade():
     for column in additions:
         if column.name not in columns:
             op.add_column("organizations", column)
+    user_columns = {column["name"] for column in inspect(op.get_bind()).get_columns("users")}
+    if "email_verified" not in user_columns:
+        op.add_column("users", sa.Column("email_verified", sa.Boolean(), nullable=False, server_default=sa.false()))
     inspector = inspect(op.get_bind())
     indexes = {index["name"] for index in inspector.get_indexes("organizations")}
     for name, column in (
