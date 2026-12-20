@@ -12,16 +12,20 @@ _ITERATIONS = 310000
 _MIN_VERIFY_ITERATIONS = 100000
 _MAX_VERIFY_ITERATIONS = 1000000
 
+
 def _b64(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
+
 def _unb64(value):
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
 
 def hash_password(password):
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, _ITERATIONS)
     return "pbkdf2_sha256$" + str(_ITERATIONS) + "$" + _b64(salt) + "$" + _b64(digest)
+
 
 def verify_password(password, encoded):
     try:
@@ -39,14 +43,19 @@ def verify_password(password, encoded):
     except (ValueError, TypeError):
         return False
 
-def create_access_token(user_id, expires_in=86400):
-    payload = _b64(json.dumps({"sub": str(user_id), "exp": int(time.time()) + expires_in},
-                              separators=(",", ":")).encode())
+
+def create_access_token(user_id, expires_in=86400, auth_version=0):
+    payload = _b64(json.dumps({
+        "sub": str(user_id),
+        "exp": int(time.time()) + expires_in,
+        "ver": int(auth_version),
+    }, separators=(",", ":")).encode())
     secret = _SECRET if isinstance(_SECRET, bytes) else _SECRET.encode()
     signature = _b64(hmac.new(secret, payload.encode("ascii"), hashlib.sha256).digest())
     return payload + "." + signature
 
-def read_access_token(token):
+
+def _read_access_token_data(token):
     try:
         payload, supplied = token.split(".", 1)
         secret = _SECRET if isinstance(_SECRET, bytes) else _SECRET.encode()
@@ -56,6 +65,26 @@ def read_access_token(token):
         data = json.loads(_unb64(payload))
         if int(data["exp"]) <= int(time.time()):
             return None
-        return int(data["sub"])
+        return data
     except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+        return None
+
+
+def read_access_token(token):
+    data = _read_access_token_data(token)
+    if data is None:
+        return None
+    try:
+        return int(data["sub"])
+    except (ValueError, TypeError, KeyError):
+        return None
+
+
+def read_access_token_version(token):
+    data = _read_access_token_data(token)
+    if data is None:
+        return None
+    try:
+        return int(data.get("ver", 0))
+    except (ValueError, TypeError):
         return None
