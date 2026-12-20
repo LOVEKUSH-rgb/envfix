@@ -140,6 +140,12 @@ def _audit(db, workspace_id, actor_id, tool_name, event_type, summary, approval_
     ))
 
 
+def _is_expired(expires_at, now):
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    return expires_at <= now
+
+
 def _approval_data(item):
     return {
         "id": item.id,
@@ -293,7 +299,7 @@ def list_tool_approvals(
     now = datetime.now(timezone.utc)
     result = []
     for row in rows:
-        if row.status == "pending" and row.expires_at <= now:
+        if row.status == "pending" and _is_expired(row.expires_at, now):
             row.status = "expired"
         result.append(_approval_data(row))
     db.commit()
@@ -312,7 +318,7 @@ def _review_approval(workspace_id, approval_id, decision, db, user):
     if approval.status != "pending":
         raise HTTPException(status_code=409, detail=f"Approval is already {approval.status}")
     now = datetime.now(timezone.utc)
-    if approval.expires_at <= now:
+    if _is_expired(approval.expires_at, now):
         approval.status = "expired"
         db.commit()
         raise HTTPException(status_code=409, detail="Approval request has expired")
