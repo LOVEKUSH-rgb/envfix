@@ -3,9 +3,11 @@
 Imported packages are parsed as inert UTF-8 files. This module never executes
 package scripts or treats package instructions as trusted system policy.
 """
+import re
 import uuid
 from typing import Optional
 
+import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
@@ -14,13 +16,40 @@ from sqlalchemy.orm import Session
 import models
 from auth_routes import current_user
 from database import get_db
-from skill_packages import MAX_ARCHIVE_BYTES, SkillPackageError, parse_skill_archive
+from skill_packages import (
+    MAX_ARCHIVE_BYTES,
+    SkillPackageError,
+    parse_skill_archive,
+    select_skill_from_repository_archive,
+)
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/skills", tags=["skills"])
 
 
 class SkillEnableRequest(BaseModel):
     acknowledge_untrusted: bool = False
+
+
+class GitHubSkillImportRequest(BaseModel):
+    repository: str
+    ref: str = "main"
+    skill_path: Optional[str] = None
+
+    @classmethod
+    def model_validate(cls, value):
+        return super().model_validate(value)
+
+    @classmethod
+    def validate_repository(cls, value):
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", value):
+            raise ValueError("repository must be a public GitHub owner/repository path")
+        return value
+
+    @classmethod
+    def validate_ref(cls, value):
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,128}", value) or ".." in value:
+            raise ValueError("ref contains unsupported characters")
+        return value
 
 
 def _require_workspace_member(db: Session, workspace_id: int, user: models.User) -> None:
@@ -97,6 +126,88 @@ async def import_skill(
         description=parsed.description,
         version=parsed.version,
         source_filename=filename,
+        sha256_digest=parsed.sha256_digest,
+        manifest_json=parsed.manifest,
+        files_json=parsed.files,
+        risk_flags_json=parsed.risk_flags,
+        review_status="pending_review",
+        enabled=False,
+    )
+    try:
+        db.add(skill)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This skill name and version already exist in the workspace",
+        ) from exc
+    db.refresh(skill)
+    return _skill_summary(skill)
+
+
+
+@router.post("/import/github", status_code=status.HTTP_201_CREATED)
+async def import_skill_from_github(
+    workspace_id: int,
+    payload: GitHubSkillImportRequest,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    """Import one skill directory from a public GitHub repository."""
+    _require_workspace_member(db, workspace_id, user)
+    owner, repository_name = payload.repository.split("/", 1)
+    archive_url = f"https://api.github.com/repos/{owner}/{repository_name}/zipball/{payload.ref}"
+    archive_buffer = bytearray()
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(20.0),
+            follow_redirects=True,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "EnvFix-Skill-Importer",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        ) as client:
+            async with client.stream("GET", archive_url) as response:
+                if response.status_code == 404:
+                    raise HTTPException(status_code=404, detail="Public GitHub repository or ref not found")
+                if response.status_code == 403:
+                    raise HTTPException(status_code=429, detail="GitHub rate limit or access restriction reached")
+                if response.status_code >= 400:
+                    raise HTTPException(status_code=502, detail="GitHub could not provide the repository archive")
+                if response.url.host not in {"api.github.com", "codeload.github.com", "github.com"}:
+                    raise HTTPException(status_code=502, detail="GitHub archive redirected to an unsupported host")
+                content_length = response.headers.get("content-length")
+                if content_length and int(content_length) > MAX_ARCHIVE_BYTES:
+                    raise HTTPException(status_code=413, detail="GitHub repository archive exceeds the 5 MB limit")
+                async for chunk in response.aiter_bytes():
+                    archive_buffer.extend(chunk)
+                    if len(archive_buffer) > MAX_ARCHIVE_BYTES:
+                        raise HTTPException(status_code=413, detail="GitHub repository archive exceeds the 5 MB limit")
+    except HTTPException:
+        raise
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Could not reach GitHub to import this skill") from exc
+
+    try:
+        selected_archive = select_skill_from_repository_archive(
+            bytes(archive_buffer),
+            payload.skill_path,
+        )
+        parsed = parse_skill_archive(selected_archive)
+    except SkillPackageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    skill = models.SkillPackage(
+        id=str(uuid.uuid4()),
+        workspace_id=workspace_id,
+        created_by_user_id=user.id,
+        slug=parsed.slug,
+        name=parsed.slug.replace("-", " ").title(),
+        description=parsed.description,
+        version=parsed.version,
+        source_filename=f"{owner}-{repository_name}-{parsed.slug}.skill",
         sha256_digest=parsed.sha256_digest,
         manifest_json=parsed.manifest,
         files_json=parsed.files,
