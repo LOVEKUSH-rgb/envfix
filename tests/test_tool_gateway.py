@@ -245,3 +245,68 @@ def test_granted_read_only_tools_execute_and_write_tools_stay_blocked(client):
     audit = client.get(f"/api/workspaces/{workspace_id}/tools/audit", headers=headers)
     assert audit.status_code == 200
     assert any(item["event_type"] == "tool.invoked" for item in audit.json())
+
+
+
+def test_gateway_reads_bounded_task_events_and_skill_markdown(client):
+    owner, headers = register(client, "tool-reader@example.com", "Read Workspace")
+    workspace_id = owner["workspace"]["id"]
+    task = client.post(
+        f"/api/workspaces/{workspace_id}/tasks",
+        headers=headers,
+        json={"title": "Event reader task", "goal": "Verify task event reading is workspace scoped."},
+    )
+    assert task.status_code == 201, task.text
+    task_id = task.json()["id"]
+
+    db = client.testing_session()
+    db.add(models.AgentTaskEvent(
+        task_id=task_id, actor_user_id=owner["user"]["id"],
+        event_type="task.note", message="A safe event.", payload={"source": "test"},
+    ))
+    skill = models.SkillPackage(
+        id="gateway-read-skill", workspace_id=workspace_id,
+        created_by_user_id=owner["user"]["id"], slug="gateway-guide",
+        name="Gateway Guide", description="A harmless guide.", version="1.0.0",
+        source_filename="guide.zip", source_type="upload", sha256_digest="b" * 64,
+        manifest_json={}, files_json={
+            "SKILL.md": "# Gateway Guide\\nUse verified sources.",
+            "scripts/run.py": "print('must never be exposed')",
+        },
+        risk_flags_json=[], review_status="approved", enabled=True,
+    )
+    db.add(skill)
+    db.commit()
+    db.close()
+
+    for tool_name in ("workspace.tasks.events", "workspace.skills.read"):
+        granted = client.post(
+            f"/api/workspaces/{workspace_id}/tools/grants",
+            headers=headers,
+            json={"user_id": owner["user"]["id"], "tool_name": tool_name, "enabled": True},
+        )
+        assert granted.status_code == 200, granted.text
+
+    events = client.post(
+        f"/api/workspaces/{workspace_id}/tools/invoke",
+        headers=headers,
+        json={"tool_name": "workspace.tasks.events", "arguments": {"task_id": task_id, "limit": 10}},
+    )
+    assert events.status_code == 200, events.text
+    assert events.json()["result"][0]["event_type"] == "task.note"
+
+    skill_read = client.post(
+        f"/api/workspaces/{workspace_id}/tools/invoke",
+        headers=headers,
+        json={"tool_name": "workspace.skills.read", "arguments": {"skill_id": skill.id}},
+    )
+    assert skill_read.status_code == 200, skill_read.text
+    assert skill_read.json()["result"]["skill_markdown"].startswith("# Gateway Guide")
+    assert "scripts/run.py" not in skill_read.text
+
+    invalid_cursor = client.post(
+        f"/api/workspaces/{workspace_id}/tools/invoke",
+        headers=headers,
+        json={"tool_name": "workspace.tasks.events", "arguments": {"task_id": task_id, "after_id": -1}},
+    )
+    assert invalid_cursor.status_code == 422
