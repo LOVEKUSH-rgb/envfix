@@ -391,3 +391,20 @@ def test_team_identity_endpoint_requires_and_validates_team_key(client):
     assert valid.json()["team_name"] == "Engineering"
     assert valid.json()["workspace_plan"] == "free"
     assert client.get("/teams/me", headers={"X-API-Key": "invalid-key"}).status_code == 401
+
+
+
+def test_logout_revokes_current_and_other_sessions(client):
+    account = register(client)
+    headers = {"Authorization": "Bearer " + account["access_token"]}
+    second_login = client.post("/auth/login", json={
+        "email": "dev@example.com",
+        "password": "a-strong-test-password-123",
+    })
+    assert second_login.status_code == 200
+    second_headers = {"Authorization": "Bearer " + second_login.json()["access_token"]}
+
+    logout = client.post("/auth/logout", headers=headers)
+    assert logout.status_code == 200
+    assert client.get("/auth/me", headers=headers).status_code == 401
+    assert client.get("/auth/me", headers=second_headers).status_code == 401
