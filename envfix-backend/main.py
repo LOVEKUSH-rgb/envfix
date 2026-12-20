@@ -9,15 +9,17 @@ from sqlalchemy import func, desc
 from database import engine, Base, get_db
 import models
 import schemas
+from auth_routes import router as auth_router, current_user
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="envfix Analytics API")
+app = FastAPI(title="EnvFix SaaS API", version="0.6.0")
+app.include_router(auth_router)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[origin.strip() for origin in os.getenv("ENVFIX_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if origin.strip()],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -32,11 +34,15 @@ def get_team_by_api_key(api_key: str = Security(api_key_header), db: Session = D
     return team
 
 @app.post("/teams", response_model=schemas.TeamResponse)
-def create_team(team: schemas.TeamCreate, db: Session = Depends(get_db)):
+def create_team(team: schemas.TeamCreate, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
     """
     Create a new team. Returns the team details including the newly generated API key.
     """
+    membership = db.query(models.OrganizationMembership).filter(models.OrganizationMembership.user_id == user.id).first()
+    if not membership:
+        raise HTTPException(status_code=403, detail="Create a workspace before creating a team")
     new_team = models.Team(
+        org_id=membership.org_id,
         name=team.name,
         avg_manual_fix_minutes=team.avg_manual_fix_minutes,
         hourly_rate=team.hourly_rate,
@@ -191,6 +197,8 @@ ip_rate_limits = {}
 
 @app.post("/community/report")
 def report_community_fix(report: schemas.CommunityReportCreate, request: Request, db: Session = Depends(get_db)):
+    if os.getenv("ENVFIX_COMMUNITY_FIXES_ENABLED", "false").lower() != "true":
+        raise HTTPException(status_code=503, detail="Community fixes are disabled until trust and abuse controls are enabled")
     client_ip = request.client.host if request.client else "unknown"
     now = time.time()
     
@@ -231,12 +239,14 @@ def report_community_fix(report: schemas.CommunityReportCreate, request: Request
 
 @app.get("/community/lookup", response_model=schemas.CommunityLookupResponse)
 def lookup_community_fix(signature: str, category: str, db: Session = Depends(get_db)):
+    if os.getenv("ENVFIX_COMMUNITY_FIXES_ENABLED", "false").lower() != "true":
+        raise HTTPException(status_code=503, detail="Community fixes are disabled until trust and abuse controls are enabled")
     fixes = db.query(models.CommunityFix).filter(
         models.CommunityFix.error_signature == signature,
         models.CommunityFix.category == category
     ).all()
     
-    valid_fixes = [f for f in fixes if (f.success_count + f.failure_count) >= 10]
+    valid_fixes = [f for f in fixes if (f.success_count + f.failure_count) >= 10 and f.success_count >= 8 and f.success_count / max(1, f.success_count + f.failure_count) >= 0.8]
     if not valid_fixes:
         raise HTTPException(status_code=404, detail="No trusted community fix found")
         
@@ -251,18 +261,20 @@ def lookup_community_fix(signature: str, category: str, db: Session = Depends(ge
 
 
 @app.post("/organizations", response_model=schemas.OrganizationResponse)
-def create_organization(org: schemas.OrganizationCreate, db: Session = Depends(get_db)):
+def create_organization(org: schemas.OrganizationCreate, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
     new_org = models.Organization(
         name=org.name,
         admin_api_key=str(uuid.uuid4())
     )
     db.add(new_org)
+    db.flush()
+    db.add(models.OrganizationMembership(user_id=user.id, org_id=new_org.id, role="owner"))
     db.commit()
     db.refresh(new_org)
     return new_org
 
 @app.put("/organizations/{org_id}/teams/{team_id}")
-def associate_team_to_org(org_id: int, team_id: int, db: Session = Depends(get_db)):
+def associate_team_to_org(org_id: int, team_id: int, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
     org = db.query(models.Organization).filter(models.Organization.id == org_id).first()
     if not org:
         raise HTTPException(status_code=404, detail="Organization not found")
@@ -271,6 +283,9 @@ def associate_team_to_org(org_id: int, team_id: int, db: Session = Depends(get_d
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
         
+    membership = db.query(models.OrganizationMembership).filter(models.OrganizationMembership.user_id == user.id, models.OrganizationMembership.org_id == org.id, models.OrganizationMembership.role.in_(["owner", "admin"])).first()
+    if not membership:
+        raise HTTPException(status_code=403, detail="Organization owner or admin role required")
     team.org_id = org.id
     db.commit()
     return {"status": "ok"}
