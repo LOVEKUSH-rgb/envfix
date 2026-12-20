@@ -65,12 +65,17 @@ Work Receipts, Cost and Quality Analytics
 - API tests for auth, tenant isolation and lifecycle behavior.
 - No model or external tool execution yet.
 
-### Milestone 2 — Execution runtime
-- Worker process and durable queue.
-- Atomic task claiming and leases.
-- Checkpoints, retry policy, timeout and cancellation handling.
-- Idempotent tool-call records and recovery after worker restart.
-- Per-run step and spend enforcement.
+### Milestone 2 — Execution runtime (lease primitives implemented)
+- [x] Atomic task claiming with PostgreSQL row locks and compare-and-set update.
+- [x] Worker identity, expiring leases and heartbeats.
+- [x] Retry scheduling with bounded attempt count.
+- [x] Recovery of expired worker leases after process crashes.
+- [x] Worker ownership checks for heartbeat and terminal transitions.
+- [x] Bounded result payloads and common API-key redaction in error summaries.
+- [ ] Long-running worker supervisor and graceful shutdown.
+- [ ] Periodic heartbeat while a task executor is running.
+- [ ] Checkpoints and per-action idempotency records.
+- [ ] Per-run step, wall-clock and spend enforcement.
 
 ### Milestone 3 — Model gateway and work receipts
 - Provider adapter contract and normalized usage telemetry.
@@ -122,7 +127,7 @@ All endpoints require a valid signed-in user and workspace membership.
 
 Task creation accepts a title, goal, bounded JSON context, optional USD budget cap and maximum step count. The optional `Idempotency-Key` header makes retries safe.
 
-The first milestone only records a queued task. It does not yet call a model, execute a skill, access files, or invoke external applications.
+The task registry persists requests. The execution runtime now provides lease/claim/retry/recovery primitives and a `run_task_once` function that accepts an explicitly supplied trusted executor. No model provider, skill package, file access or external application is wired as an executor yet.
 
 ## Security and reliability requirements
 
