@@ -146,7 +146,7 @@ GitHub import example:
 
 If a repository contains multiple skills, set `skill_path` to the selected skill directory, such as `skills/car-negotiation`. Only public GitHub repositories are supported by this initial importer.
 
-**Safety boundary:** package files are stored as inert UTF-8 text. The importer does not run scripts, install dependencies, or grant tools. It rejects unsafe archive paths, symlinks, encrypted entries, oversized/compression-bomb files, common credential files and detected hard-coded keys. Text is scanned for risky instruction patterns. Imported packages start disabled; enabling requires explicit acknowledgement that their content is untrusted. This library is not yet connected to an agent runtime.
+**Safety boundary:** package files are stored as inert UTF-8 text. The importer does not run scripts, install dependencies, or grant tools. It rejects unsafe archive paths, symlinks, encrypted entries, oversized/compression-bomb files, common credential files and detected hard-coded keys. Text is scanned for risky instruction patterns. Imported packages start disabled; enabling requires explicit acknowledgement that their content is untrusted. Packages with detected high-risk indicators cannot be enabled or executed until the content is revised and re-imported. This library is not yet connected to an agent runtime.
 
 ## Durable AI task execution
 
