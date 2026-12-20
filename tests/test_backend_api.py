@@ -374,3 +374,13 @@ def test_login_rate_limit_blocks_repeated_bad_passwords(client):
         "password": "a-strong-test-password-123",
     })
     assert blocked.status_code == 429
+
+
+
+def test_team_identity_endpoint_requires_and_validates_team_key(client):
+    account = register(client)
+    valid = client.get("/teams/me", headers={"X-API-Key": account["team"]["api_key"]})
+    assert valid.status_code == 200
+    assert valid.json()["team_name"] == "Engineering"
+    assert valid.json()["workspace_plan"] == "free"
+    assert client.get("/teams/me", headers={"X-API-Key": "invalid-key"}).status_code == 401
