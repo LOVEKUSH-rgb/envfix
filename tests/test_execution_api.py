@@ -60,7 +60,7 @@ def create_payload(title="Prepare research", goal="Prepare a sourced research br
         "title": title,
         "goal": goal,
         "context": {"project": "platform-research", "source_count": 12},
-        "budget_limit_usd": 2.5,
+        "budget_limit_usd": None,
         "max_steps": 15,
     }
 
