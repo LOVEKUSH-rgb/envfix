@@ -180,3 +180,30 @@ def test_task_rejects_blank_text_and_oversized_context(client):
         json=oversized,
     )
     assert response.status_code == 422
+
+
+def test_task_event_history_supports_bounded_cursor_pagination(client):
+    account, headers = register(client, "event-pages@example.com")
+    workspace_id = account["workspace"]["id"]
+    task = client.post(
+        f"/api/workspaces/{workspace_id}/tasks",
+        headers=headers,
+        json=create_payload(),
+    ).json()
+    first = client.get(
+        f"/api/workspaces/{workspace_id}/tasks/{task['id']}/events?limit=1",
+        headers=headers,
+    )
+    assert first.status_code == 200
+    assert len(first.json()) == 1
+    first_id = first.json()[0]["id"]
+    second = client.get(
+        f"/api/workspaces/{workspace_id}/tasks/{task['id']}/events?after_id={first_id}&limit=1",
+        headers=headers,
+    )
+    assert second.status_code == 200
+    assert second.json() == []
+    assert client.get(
+        f"/api/workspaces/{workspace_id}/tasks/not-a-task/events",
+        headers=headers,
+    ).status_code == 404
