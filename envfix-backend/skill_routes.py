@@ -3,6 +3,8 @@
 Imported packages are parsed as inert UTF-8 files. This module never executes
 package scripts or treats package instructions as trusted system policy.
 """
+import hashlib
+import json
 import re
 import uuid
 from urllib.parse import quote
@@ -17,6 +19,7 @@ from sqlalchemy.orm import Session
 import models
 from auth_routes import current_user
 from database import get_db
+from builtin_skills import BUILTIN_SKILLS, catalog_summary, find_builtin_skill
 from skill_packages import (
     MAX_ARCHIVE_BYTES,
     SkillPackageError,
@@ -25,6 +28,36 @@ from skill_packages import (
 )
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/skills", tags=["skills"])
+catalog_router = APIRouter(prefix="/api/skills", tags=["skills catalog"])
+
+
+@catalog_router.get("/catalog")
+def list_builtin_catalog(
+    q: Optional[str] = Query(default=None, max_length=100),
+    category: Optional[str] = Query(default=None, max_length=80),
+):
+    skills = BUILTIN_SKILLS
+    if q:
+        term = q.strip().lower()
+        skills = [
+            skill for skill in skills
+            if term in skill["name"].lower()
+            or term in skill["description"].lower()
+            or term in skill["slug"]
+            or any(term in tag.lower() for tag in skill["tags"])
+        ]
+    if category:
+        skills = [skill for skill in skills if skill["category"].lower() == category.strip().lower()]
+    return [catalog_summary(skill) for skill in skills]
+
+
+@catalog_router.get("/catalog/{slug}")
+def get_builtin_catalog_skill(slug: str):
+    skill = find_builtin_skill(slug)
+    if not skill:
+        raise HTTPException(status_code=404, detail="Catalog skill not found")
+    return {**catalog_summary(skill), "files": skill["files"]}
+
 
 
 class SkillEnableRequest(BaseModel):
@@ -97,6 +130,65 @@ def _skill_summary(skill: models.SkillPackage, include_files: bool = False) -> d
         result["manifest"] = skill.manifest_json
         result["files"] = skill.files_json
     return result
+
+
+
+@router.post("/install/{slug}", status_code=status.HTTP_201_CREATED)
+def install_builtin_skill(
+    workspace_id: int,
+    slug: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    """Copy a curated built-in skill into a workspace, disabled by default."""
+    _require_workspace_member(db, workspace_id, user)
+    builtin = find_builtin_skill(slug)
+    if not builtin:
+        raise HTTPException(status_code=404, detail="Catalog skill not found")
+
+    files = builtin["files"]
+    digest = hashlib.sha256()
+    for path, text in sorted(files.items()):
+        digest.update(path.encode("utf-8"))
+        digest.update(b"\\0")
+        digest.update(text.encode("utf-8"))
+        digest.update(b"\\0")
+
+    manifest = {
+        "name": builtin["slug"],
+        "description": builtin["description"],
+        "metadata": {
+            "version": builtin["version"],
+            "category": builtin["category"],
+            "tags": builtin["tags"],
+        },
+    }
+    skill = models.SkillPackage(
+        id=str(uuid.uuid4()),
+        workspace_id=workspace_id,
+        created_by_user_id=user.id,
+        slug=builtin["slug"],
+        name=builtin["name"],
+        description=builtin["description"],
+        version=builtin["version"],
+        source_filename=f"envfix-builtin-{builtin['slug']}.skill",
+        source_type="builtin",
+        source_url=None,
+        sha256_digest=digest.hexdigest(),
+        manifest_json=manifest,
+        files_json=files,
+        risk_flags_json=[],
+        review_status="pending_review",
+        enabled=False,
+    )
+    try:
+        db.add(skill)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This built-in skill is already installed") from exc
+    db.refresh(skill)
+    return _skill_summary(skill)
 
 
 @router.post("/import", status_code=status.HTTP_201_CREATED)
