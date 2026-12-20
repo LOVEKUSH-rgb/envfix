@@ -54,6 +54,29 @@ Invitation links are emailed automatically when SMTP is configured; if email del
 - `GET /billing/workspace/{workspace_id}`: show subscription status to workspace owners/admins.
 - `POST /billing/webhook`: verify Stripe signatures and synchronize subscription state.
 
+## Durable task API (initial execution foundation)
+
+Signed-in users can create and inspect durable tasks inside workspaces where they are members:
+
+- `POST /api/workspaces/{workspace_id}/tasks`: create a queued task. Supports an optional `Idempotency-Key` header.
+- `GET /api/workspaces/{workspace_id}/tasks`: list tasks (`limit` and `offset` supported).
+- `GET /api/workspaces/{workspace_id}/tasks/{task_id}`: inspect a task and its event history.
+- `POST /api/workspaces/{workspace_id}/tasks/{task_id}/cancel`: cancel a queued task or request cancellation of a running task.
+
+Example task body:
+
+```json
+{
+  "title": "Prepare competitor research",
+  "goal": "Prepare a sourced comparison of competitors in the AI agent market.",
+  "context": {"project": "market-research"},
+  "budget_limit_usd": 2.5,
+  "max_steps": 20
+}
+```
+
+This milestone is a durable task registry, **not yet an autonomous agent runner**. Tasks remain queued until a worker runtime is introduced. It does not call model providers, execute skills, or access external tools. The task and its creation/cancellation events are persisted in the database. Apply schema changes with `alembic upgrade head`.
+
 ## Stripe setup (optional)
 Create recurring products/prices in Stripe, then configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID_PRO`, `STRIPE_PRICE_ID_TEAM`, `STRIPE_PRICE_ID_BUSINESS`, and `ENVFIX_WEB_URL`. Configure a Stripe webhook endpoint at `/billing/webhook` for `checkout.session.completed`, `customer.subscription.updated`, and `customer.subscription.deleted`. Checkout stays disabled until the secret key and webhook signing secret are present; each paid plan also needs its Price ID. Never expose Stripe secrets in the browser.
 
