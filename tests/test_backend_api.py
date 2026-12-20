@@ -212,7 +212,11 @@ def test_stripe_webhook_rejects_invalid_signature(client, monkeypatch):
 
 
 
-def test_workspace_invitation_is_plan_limited_and_can_be_accepted(client):
+def test_workspace_invitation_is_plan_limited_and_can_be_accepted(client, monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM", "noreply@example.test")
+    sent = []
+    monkeypatch.setattr("auth_routes._send_email", lambda recipient, subject, body: sent.append((recipient, body)))
     owner = register(client)
     owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
     workspace_id = owner["workspace"]["id"]
@@ -235,6 +239,8 @@ def test_workspace_invitation_is_plan_limited_and_can_be_accepted(client):
         json={"email": "teammate@example.com", "role": "member"},
     )
     assert invitation.status_code == 201, invitation.text
+    assert invitation.json()["delivery"] == "email"
+    assert sent[0][0] == "teammate@example.com"
     invite_url = invitation.json()["invitation_url"]
     invite_token = parse_qs(urlparse(invite_url).query)["invite"][0]
 
