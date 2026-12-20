@@ -18,6 +18,11 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI(title="EnvFix SaaS API", version="0.6.0")
 app.include_router(auth_router)
 
+@app.get("/health", tags=["operations"])
+def health_check():
+    """Lightweight container and uptime-probe endpoint."""
+    return {"status": "ok", "service": "envfix-api"}
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in os.getenv("ENVFIX_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if origin.strip()],

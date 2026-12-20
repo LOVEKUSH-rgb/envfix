@@ -15,6 +15,19 @@ uvicorn main:app --reload
 
 API docs: http://127.0.0.1:8000/docs. Serve the frontend with `cd envfix-web; python -m http.server 5173` and open http://127.0.0.1:5173. Add `?api=https://your-api.example.com` to configure a different API origin.
 
+
+## Run the API and PostgreSQL with Docker Compose
+
+From this directory:
+
+```powershell
+$env:POSTGRES_PASSWORD = "choose-a-local-database-password"
+$env:ENVFIX_AUTH_SECRET = "replace-with-at-least-32-random-bytes"
+docker compose up --build
+```
+
+The API is available at http://localhost:8000, its health probe is http://localhost:8000/health, and interactive API documentation is at http://localhost:8000/docs. The Compose stack is intended for local development. For a real deployment, use managed PostgreSQL, a managed secret store, HTTPS termination, a restrictive CORS allowlist, backups, migrations, and a non-development environment.
+
 ## Account endpoints
 - `POST /auth/register`: create user, owner membership, workspace, and starter team.
 - `POST /auth/login`: verify credentials and issue a signed bearer token.
@@ -22,7 +35,7 @@ API docs: http://127.0.0.1:8000/docs. Serve the frontend with `cd envfix-web; py
 - `GET /auth/workspaces` and `POST /auth/workspaces`: list/create workspaces.
 - `GET /billing/plans`: publish tier metadata only; no payment is processed.
 
-Passwords use PBKDF2-HMAC-SHA256 with unique random salts. Access tokens are HMAC-signed and expire after 24 hours. Set a stable, high-entropy `ENVFIX_AUTH_SECRET` in deployment. The development fallback is ephemeral and invalidates sessions on process restart.
+Passwords use PBKDF2-HMAC-SHA256 with unique random salts. Access tokens are HMAC-signed and expire after 24 hours. Set `ENVFIX_ENV=production` and a stable, high-entropy `ENVFIX_AUTH_SECRET` (at least 32 bytes) in deployment. Production startup fails closed if the secret is missing or too short. The development fallback is ephemeral and invalidates sessions on process restart.
 
 Set `DATABASE_URL` to PostgreSQL for persistent multi-instance deployments. SQLite remains the local default. Set `ENVFIX_CORS_ORIGINS` to a comma-separated allowlist of exact production frontend origins. Community fix submission and lookup are disabled unless `ENVFIX_COMMUNITY_FIXES_ENABLED=true`; do not enable until abuse controls and independent verification are deployed.
 

@@ -15,5 +15,25 @@ services:
       timeout: 5s
       retries: 10
 
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      ENVFIX_ENV: development
+      ENVFIX_AUTH_SECRET: ${ENVFIX_AUTH_SECRET:-local-development-secret-change-before-deploy-123456}
+      DATABASE_URL: postgresql+psycopg2://envfix:${POSTGRES_PASSWORD:-envfix_local_only}@db:5432/envfix_analytics
+      ENVFIX_CORS_ORIGINS: ${ENVFIX_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   postgres_data:

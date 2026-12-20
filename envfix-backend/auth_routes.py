@@ -1,5 +1,6 @@
 """Account and workspace endpoints for EnvFix."""
 import uuid
+import secrets
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -24,6 +25,11 @@ class LoginRequest(BaseModel):
 
 class WorkspaceCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
+
+class TeamCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    avg_manual_fix_minutes: int = Field(default=18, ge=0, le=1440)
+    hourly_rate: int = Field(default=75, ge=0, le=100000)
 
 def _new_key():
     return uuid.uuid4().hex + uuid.uuid4().hex
@@ -100,6 +106,67 @@ def create_workspace(payload: WorkspaceCreate, user: models.User = Depends(curre
     db.commit()
     db.refresh(org)
     return {"id": org.id, "name": org.name, "role": "owner", "created_at": org.created_at}
+
+
+
+@router.post("/auth/workspaces/{workspace_id}/teams", status_code=status.HTTP_201_CREATED)
+def create_workspace_team(
+    workspace_id: int,
+    payload: TeamCreateRequest,
+    user: models.User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Create a team only inside a workspace the caller administers."""
+    membership = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.user_id == user.id,
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.role.in_(["owner", "admin"]),
+    ).first()
+    if not membership:
+        raise HTTPException(status_code=404, detail="Workspace not found or insufficient permissions")
+    team = models.Team(
+        name=payload.name.strip(),
+        org_id=workspace_id,
+        avg_manual_fix_minutes=payload.avg_manual_fix_minutes,
+        hourly_rate=payload.hourly_rate,
+        api_key=secrets.token_urlsafe(32),
+    )
+    db.add(team)
+    db.commit()
+    db.refresh(team)
+    return {"id": team.id, "name": team.name, "api_key": team.api_key, "plan": team.plan}
+
+@router.get("/auth/overview")
+def account_overview(user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    """Return aggregate workspace and team metrics for the signed-in account."""
+    workspaces = _memberships(user, db)
+    overview = []
+    totals = {"teams": 0, "events": 0, "fixes_attempted": 0, "fixes_successful": 0}
+    for workspace in workspaces:
+        teams = db.query(models.Team).filter(models.Team.org_id == workspace["id"]).all()
+        team_rows = []
+        for team in teams:
+            events = db.query(models.Event).filter(models.Event.team_id == team.id)
+            event_count = events.count()
+            attempted = events.filter(models.Event.fix_applied.is_(True)).count()
+            successful = events.filter(
+                models.Event.fix_applied.is_(True),
+                models.Event.fix_worked.is_(True)
+            ).count()
+            team_rows.append({
+                "id": team.id,
+                "name": team.name,
+                "plan": team.plan,
+                "events": event_count,
+                "fixes_attempted": attempted,
+                "fixes_successful": successful,
+            })
+            totals["teams"] += 1
+            totals["events"] += event_count
+            totals["fixes_attempted"] += attempted
+            totals["fixes_successful"] += successful
+        overview.append({**workspace, "teams": team_rows})
+    return {"user": _user_data(user), "workspaces": overview, "totals": totals}
 
 @router.get("/billing/plans")
 def billing_plans():
