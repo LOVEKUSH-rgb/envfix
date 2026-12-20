@@ -7,6 +7,11 @@ class Organization(Base):
     __tablename__ = "organizations"
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, nullable=False)
+    plan = Column(String(20), nullable=False, default="free")
+    subscription_status = Column(String(30), nullable=False, default="inactive")
+    stripe_customer_id = Column(String(255), nullable=True, unique=True)
+    stripe_subscription_id = Column(String(255), nullable=True, unique=True)
+    current_period_end = Column(DateTime(timezone=True), nullable=True)
     admin_api_key = Column(String, unique=True, index=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     teams = relationship("Team", back_populates="organization")
@@ -16,6 +21,7 @@ class Team(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, nullable=False)
     api_key = Column(String, unique=True, index=True, nullable=False)
+    api_key_hash = Column(String(64), nullable=True, unique=True, index=True)
     avg_manual_fix_minutes = Column(Integer, nullable=False, default=18)
     hourly_rate = Column(Integer, nullable=False, default=75)
     plan = Column(String, nullable=False, default="trial")
@@ -68,6 +74,8 @@ class User(Base):
     full_name = Column(String(120), nullable=False)
     password_hash = Column(String(256), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
+    email_verified = Column(Boolean, nullable=False, default=False)
+    auth_version = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 class OrganizationMembership(Base):
@@ -80,3 +88,35 @@ class OrganizationMembership(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     user = relationship("User")
     organization = relationship("Organization")
+
+
+class StripeWebhookEvent(Base):
+    __tablename__ = "stripe_webhook_events"
+    event_id = Column(String(255), primary_key=True)
+    event_type = Column(String(120), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class OrganizationInvitation(Base):
+    __tablename__ = "organization_invitations"
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    email = Column(String(320), nullable=False, index=True)
+    role = Column(String(20), nullable=False, default="member")
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    accepted_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    organization = relationship("Organization")
+
+
+class EmailActionToken(Base):
+    __tablename__ = "email_action_tokens"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    purpose = Column(String(30), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    user = relationship("User")

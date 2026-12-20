@@ -36,7 +36,19 @@ $ python -m pip install torch           │ python -m pip install torch         
 
 EnvFix is evolving from a local-first developer CLI into a platform for individual developers, teams, and engineering organizations. The initial account service and web experience live in [envfix-backend](envfix-backend/README.md) and [envfix-web](envfix-web/index.html).
 
-The first SaaS foundation includes account registration and login, signed expiring sessions, owner-based workspaces, team provisioning, a public plan catalogue, and opt-in analytics integration. Pricing shown in the web experience is indicative only; payment checkout, subscription enforcement, email verification, and production deployment are not yet enabled. See the backend guide for local setup and production-readiness requirements.
+The SaaS foundation now includes account registration/login, optional email verification and password recovery, signed sessions with revocation, shared login throttling, owner/admin workspaces, member invitations, team provisioning and API-key rotation, workspace analytics, Stripe subscription checkout/portal/webhooks, and monthly usage limits. External Stripe, SMTP, Redis, database, and hosting credentials are still required before a live production launch. See the backend guide for setup.
+
+### Connect the CLI to a team workspace
+
+After a workspace owner creates a team in the web dashboard, copy its team API key and connect the CLI:
+
+```bash
+envfix connect --url https://your-envfix-api.example.com
+envfix account
+envfix disconnect
+```
+
+The CLI prompts for the key without echoing it, validates it over HTTPS, and stores it in the user config with restrictive permissions where supported. Team telemetry is skipped when local-only mode is enabled; opt-in/opt-out with `envfix config --local-only false` or `envfix config --local-only true`.
 
 ## Prerequisites
 

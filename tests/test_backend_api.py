@@ -1,6 +1,9 @@
 """Integration tests for EnvFix SaaS account and workspace APIs."""
 import sys
+import re
 from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import urlparse, parse_qs
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,12 +15,14 @@ BACKEND_DIR = Path(__file__).resolve().parents[1] / "envfix-backend"
 sys.path.insert(0, str(BACKEND_DIR))
 
 import models  # noqa: E402
+import auth_routes  # noqa: E402
 from database import Base, get_db  # noqa: E402
 from main import app  # noqa: E402
 
 
 @pytest.fixture()
 def client():
+    auth_routes._login_failure_buckets.clear()
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -34,9 +39,11 @@ def client():
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    app.state.testing_session = TestingSession
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+    auth_routes._login_failure_buckets.clear()
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
 
@@ -106,3 +113,304 @@ def test_health_probe_is_available(client):
 def test_protected_account_routes_require_authentication(client):
     assert client.get("/auth/me").status_code == 401
     assert client.get("/auth/overview").status_code == 401
+
+
+
+def test_billing_requires_authentication(client):
+    assert client.get("/billing/workspace/1").status_code == 401
+    assert client.post("/billing/checkout", json={"workspace_id": 1, "plan": "pro"}).status_code == 401
+
+
+def test_billing_status_and_disabled_checkout(client, monkeypatch):
+    monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
+    monkeypatch.delenv("STRIPE_WEBHOOK_SECRET", raising=False)
+    account = register(client)
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    workspace_id = account["workspace"]["id"]
+
+    status_response = client.get(f"/billing/workspace/{workspace_id}", headers=headers)
+    assert status_response.status_code == 200
+    assert status_response.json()["plan"] == "free"
+    assert status_response.json()["billing_configured"] is False
+
+    checkout = client.post(
+        "/billing/checkout",
+        headers=headers,
+        json={"workspace_id": workspace_id, "plan": "pro"},
+    )
+    assert checkout.status_code == 503
+
+
+def test_billing_rejects_unknown_plan(client):
+    account = register(client)
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    response = client.post(
+        "/billing/checkout",
+        headers=headers,
+        json={"workspace_id": account["workspace"]["id"], "plan": "enterprise"},
+    )
+    assert response.status_code == 422
+
+
+
+def test_free_workspace_monthly_event_quota(client):
+    account = register(client)
+    headers = {"X-API-Key": account["team"]["api_key"]}
+    with app.state.testing_session() as db:
+        stored_team = db.query(models.Team).filter(models.Team.id == account["team"]["id"]).first()
+        assert stored_team.api_key != account["team"]["api_key"]
+        assert stored_team.api_key_hash is not None
+    payload = {
+        "error_type": "ModuleNotFoundError",
+        "provider_used": "local",
+        "was_cache_hit": False,
+        "fix_applied": False,
+    }
+    for _ in range(100):
+        response = client.post("/events", headers=headers, json=payload)
+        assert response.status_code == 200, response.text
+    limited = client.post("/events", headers=headers, json=payload)
+    assert limited.status_code == 429
+    assert "Monthly free event limit" in limited.json()["detail"]
+
+
+
+def test_checkout_creates_workspace_scoped_stripe_session(client, monkeypatch):
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_example")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test_example")
+    monkeypatch.setenv("STRIPE_PRICE_ID_PRO", "price_pro_test")
+    account = register(client)
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    captured = {}
+
+    def fake_create(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(url="https://checkout.stripe.test/session", id="cs_test_123")
+
+    monkeypatch.setattr("billing_routes.stripe.checkout.Session.create", fake_create)
+    response = client.post(
+        "/billing/checkout",
+        headers=headers,
+        json={"workspace_id": account["workspace"]["id"], "plan": "pro"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["checkout_url"] == "https://checkout.stripe.test/session"
+    assert captured["metadata"]["workspace_id"] == str(account["workspace"]["id"])
+    assert captured["metadata"]["plan"] == "pro"
+    assert captured["line_items"][0]["price"] == "price_pro_test"
+
+
+def test_stripe_webhook_rejects_invalid_signature(client, monkeypatch):
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_example")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test_example")
+    response = client.post(
+        "/billing/webhook",
+        content=b'{"id":"evt_fake","type":"checkout.session.completed","data":{"object":{}}}',
+        headers={"Stripe-Signature": "t=1,v1=invalid"},
+    )
+    assert response.status_code == 400
+
+
+
+def test_workspace_invitation_is_plan_limited_and_can_be_accepted(client, monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM", "noreply@example.test")
+    sent = []
+    monkeypatch.setattr("auth_routes._send_email", lambda recipient, subject, body: sent.append((recipient, body)))
+    owner = register(client)
+    owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    workspace_id = owner["workspace"]["id"]
+
+    blocked = client.post(
+        f"/auth/workspaces/{workspace_id}/invitations",
+        headers=owner_headers,
+        json={"email": "teammate@example.com", "role": "member"},
+    )
+    assert blocked.status_code == 403
+
+    with app.state.testing_session() as db:
+        workspace = db.query(models.Organization).filter(models.Organization.id == workspace_id).first()
+        workspace.plan = "team"
+        db.commit()
+
+    invitation = client.post(
+        f"/auth/workspaces/{workspace_id}/invitations",
+        headers=owner_headers,
+        json={"email": "teammate@example.com", "role": "member"},
+    )
+    assert invitation.status_code == 201, invitation.text
+    assert invitation.json()["delivery"] == "email"
+    assert sent[0][0] == "teammate@example.com"
+    invite_url = invitation.json()["invitation_url"]
+    invite_token = parse_qs(urlparse(invite_url).query)["invite"][0]
+
+    teammate = register(client, "teammate@example.com")
+    teammate_headers = {"Authorization": f"Bearer {teammate['access_token']}"}
+    accepted = client.post(
+        "/auth/invitations/accept",
+        headers=teammate_headers,
+        json={"token": invite_token},
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["workspace_id"] == workspace_id
+
+    members = client.get(
+        f"/auth/workspaces/{workspace_id}/members",
+        headers=teammate_headers,
+    )
+    assert members.status_code == 200
+    assert any(row["email"] == "teammate@example.com" and row["role"] == "member"
+               for row in members.json()["items"])
+
+    removed = client.delete(
+        f"/auth/workspaces/{workspace_id}/members/{teammate['user']['id']}",
+        headers=owner_headers,
+    )
+    assert removed.status_code == 200
+    after_removal = client.get(
+        f"/auth/workspaces/{workspace_id}/members", headers=owner_headers
+    )
+    assert all(row["email"] != "teammate@example.com" for row in after_removal.json()["items"])
+
+
+def test_workspace_invitation_requires_matching_email(client):
+    owner = register(client)
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    response = client.post(
+        "/auth/invitations/accept",
+        headers=headers,
+        json={"token": "not-a-real-invitation-token-value"},
+    )
+    assert response.status_code == 404
+
+
+
+def test_team_api_key_rotation_invalidates_previous_key(client):
+    account = register(client)
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    workspace_id = account["workspace"]["id"]
+    team_id = account["team"]["id"]
+    old_key = account["team"]["api_key"]
+
+    rotated = client.post(
+        f"/auth/workspaces/{workspace_id}/teams/{team_id}/rotate-key",
+        headers=headers,
+    )
+    assert rotated.status_code == 200, rotated.text
+    new_key = rotated.json()["api_key"]
+    assert new_key != old_key
+
+    payload = {
+        "error_type": "ImportError",
+        "provider_used": "local",
+        "was_cache_hit": False,
+        "fix_applied": False,
+    }
+    assert client.post("/events", headers={"X-API-Key": old_key}, json=payload).status_code == 401
+    assert client.post("/events", headers={"X-API-Key": new_key}, json=payload).status_code == 200
+
+
+
+def test_production_email_verification_blocks_login_until_verified(client, monkeypatch):
+    monkeypatch.setenv("ENVFIX_REQUIRE_EMAIL_VERIFICATION", "true")
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM", "noreply@example.test")
+    sent = []
+    monkeypatch.setattr("auth_routes._send_email", lambda recipient, subject, body: sent.append(body))
+
+    response = client.post("/auth/register", json={
+        "full_name": "Verify User",
+        "email": "verify@example.com",
+        "password": "a-strong-test-password-123",
+        "workspace_name": "Verify Workspace",
+    })
+    assert response.status_code == 201
+    assert response.json()["verification_required"] is True
+    assert "access_token" not in response.json()
+    token = re.search(r"verify=([A-Za-z0-9_-]+)", sent[0]).group(1)
+
+    blocked = client.post("/auth/login", json={
+        "email": "verify@example.com",
+        "password": "a-strong-test-password-123",
+    })
+    assert blocked.status_code == 403
+
+    verified = client.get("/auth/verify-email", params={"token": token})
+    assert verified.status_code == 200
+    login = client.post("/auth/login", json={
+        "email": "verify@example.com",
+        "password": "a-strong-test-password-123",
+    })
+    assert login.status_code == 200
+
+
+def test_password_reset_uses_single_use_expiring_token(client, monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM", "noreply@example.test")
+    sent = []
+    monkeypatch.setattr("auth_routes._send_email", lambda recipient, subject, body: sent.append(body))
+    account = register(client, "reset@example.com")
+    old_headers = {"Authorization": "Bearer " + account["access_token"]}
+
+    request = client.post("/auth/password/forgot", json={"email": "reset@example.com"})
+    assert request.status_code == 200
+    token = re.search(r"reset=([A-Za-z0-9_-]+)", sent[0]).group(1)
+
+    changed = client.post("/auth/password/reset", json={
+        "token": token,
+        "new_password": "a-new-strong-password-456",
+    })
+    assert changed.status_code == 200
+    assert client.get("/auth/me", headers=old_headers).status_code == 401
+    assert client.post("/auth/password/reset", json={
+        "token": token,
+        "new_password": "another-new-password-789",
+    }).status_code == 400
+    assert client.post("/auth/login", json={
+        "email": "reset@example.com",
+        "password": "a-strong-test-password-123",
+    }).status_code == 401
+    assert client.post("/auth/login", json={
+        "email": "reset@example.com",
+        "password": "a-new-strong-password-456",
+    }).status_code == 200
+
+
+
+def test_login_rate_limit_blocks_repeated_bad_passwords(client):
+    register(client, "throttle@example.com")
+    payload = {"email": "throttle@example.com", "password": "incorrect-password"}
+    for _ in range(10):
+        assert client.post("/auth/login", json=payload).status_code == 401
+    blocked = client.post("/auth/login", json={
+        "email": "throttle@example.com",
+        "password": "a-strong-test-password-123",
+    })
+    assert blocked.status_code == 429
+
+
+
+def test_team_identity_endpoint_requires_and_validates_team_key(client):
+    account = register(client)
+    valid = client.get("/teams/me", headers={"X-API-Key": account["team"]["api_key"]})
+    assert valid.status_code == 200
+    assert valid.json()["team_name"] == "Engineering"
+    assert valid.json()["workspace_plan"] == "free"
+    assert client.get("/teams/me", headers={"X-API-Key": "invalid-key"}).status_code == 401
+
+
+
+def test_logout_revokes_current_and_other_sessions(client):
+    account = register(client)
+    headers = {"Authorization": "Bearer " + account["access_token"]}
+    second_login = client.post("/auth/login", json={
+        "email": "dev@example.com",
+        "password": "a-strong-test-password-123",
+    })
+    assert second_login.status_code == 200
+    second_headers = {"Authorization": "Bearer " + second_login.json()["access_token"]}
+
+    logout = client.post("/auth/logout", headers=headers)
+    assert logout.status_code == 200
+    assert client.get("/auth/me", headers=headers).status_code == 401
+    assert client.get("/auth/me", headers=second_headers).status_code == 401

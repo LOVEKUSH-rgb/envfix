@@ -9,6 +9,7 @@ from auth_security import (  # noqa: E402
     create_access_token,
     hash_password,
     read_access_token,
+    read_access_token_version,
     verify_password,
 )
 
@@ -41,3 +42,9 @@ def test_expired_access_token_is_rejected():
     token = create_access_token(12345, expires_in=-1)
 
     assert read_access_token(token) is None
+
+
+def test_access_token_version_can_revoke_old_sessions():
+    token = create_access_token(9876, expires_in=60, auth_version=4)
+    assert read_access_token(token) == 9876
+    assert read_access_token_version(token) == 4

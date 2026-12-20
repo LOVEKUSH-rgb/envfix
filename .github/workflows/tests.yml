@@ -31,6 +31,23 @@ jobs:
         pip install -e .[dev]
         pip install -r envfix-backend/requirements.txt
         
+    - name: Validate database migrations
+      working-directory: envfix-backend
+      run: alembic upgrade head
+
+    - name: Validate frontend JavaScript syntax
+      run: |
+        python - <<'PY'
+        from pathlib import Path
+        import re
+        html = Path("envfix-web/index.html").read_text(encoding="utf-8")
+        match = re.search(r"<script>([\s\S]*?)</script>", html)
+        if not match:
+            raise SystemExit("Frontend script tag not found")
+        Path("/tmp/envfix-web.js").write_text(match.group(1), encoding="utf-8")
+        PY
+        node --check /tmp/envfix-web.js
+
     - name: Run tests
       run: |
         pytest

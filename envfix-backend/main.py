@@ -1,22 +1,27 @@
 import os
 import uuid
+from datetime import datetime, timezone
+import secrets
+import hashlib
 from typing import List
 from fastapi import FastAPI, Depends, HTTPException, Security
 from fastapi.security import APIKeyHeader
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
-from sqlalchemy import func, desc
+from sqlalchemy import func, desc, or_, and_
 
 from database import engine, Base, get_db
 import models
 import schemas
 from auth_routes import router as auth_router, current_user
+from billing_routes import router as billing_router
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="EnvFix SaaS API", version="0.6.0")
 app.include_router(auth_router)
+app.include_router(billing_router)
 
 @app.get("/health", tags=["operations"])
 def health_check():
@@ -34,7 +39,11 @@ app.add_middleware(
 api_key_header = APIKeyHeader(name="X-API-Key")
 
 def get_team_by_api_key(api_key: str = Security(api_key_header), db: Session = Depends(get_db)) -> models.Team:
-    team = db.query(models.Team).filter(models.Team.api_key == api_key).first()
+    key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+    team = db.query(models.Team).filter(or_(
+        models.Team.api_key_hash == key_hash,
+        and_(models.Team.api_key_hash.is_(None), models.Team.api_key == api_key),
+    )).first()
     if not team:
         raise HTTPException(status_code=401, detail="Invalid API Key")
     return team
@@ -44,21 +53,33 @@ def create_team(team: schemas.TeamCreate, db: Session = Depends(get_db), user: m
     """
     Create a new team. Returns the team details including the newly generated API key.
     """
-    membership = db.query(models.OrganizationMembership).filter(models.OrganizationMembership.user_id == user.id).first()
+    membership = db.query(models.OrganizationMembership).filter(models.OrganizationMembership.user_id == user.id, models.OrganizationMembership.role.in_(["owner", "admin"])).first()
     if not membership:
         raise HTTPException(status_code=403, detail="Create a workspace before creating a team")
+    raw_api_key = secrets.token_urlsafe(32)
     new_team = models.Team(
         org_id=membership.org_id,
         name=team.name,
         avg_manual_fix_minutes=team.avg_manual_fix_minutes,
         hourly_rate=team.hourly_rate,
-        api_key=str(uuid.uuid4())
+        api_key=uuid.uuid4().hex + uuid.uuid4().hex,
+        api_key_hash=hashlib.sha256(raw_api_key.encode("utf-8")).hexdigest(),
+        plan=membership.organization.plan if membership.organization else "free"
     )
     db.add(new_team)
     db.commit()
     db.refresh(new_team)
-    db.refresh(new_team)
-    return new_team
+    return {
+        "id": new_team.id,
+        "name": new_team.name,
+        "api_key": raw_api_key,
+        "avg_manual_fix_minutes": new_team.avg_manual_fix_minutes,
+        "hourly_rate": new_team.hourly_rate,
+        "plan": new_team.plan,
+        "trial_events_limit": new_team.trial_events_limit,
+        "trial_started_at": new_team.trial_started_at,
+        "created_at": new_team.created_at,
+    }
 
 @app.patch("/teams/{team_id}", response_model=schemas.TeamResponse)
 def update_team(
@@ -82,6 +103,25 @@ def update_team(
     db.refresh(team)
     return team
 
+
+@app.get("/teams/me")
+def get_current_team(
+    db: Session = Depends(get_db),
+    team: models.Team = Depends(get_team_by_api_key),
+):
+    """Validate a CLI key and return its team/workspace identity."""
+    event_count = db.query(models.Event).filter(models.Event.team_id == team.id).count()
+    workspace = team.organization
+    return {
+        "team_id": team.id,
+        "team_name": team.name,
+        "team_plan": team.plan,
+        "workspace_id": workspace.id if workspace else None,
+        "workspace_name": workspace.name if workspace else None,
+        "workspace_plan": workspace.plan if workspace else team.plan,
+        "events_recorded": event_count,
+    }
+
 @app.post("/events", response_model=schemas.EventResponse)
 def create_event(
     event: schemas.EventCreate, 
@@ -91,10 +131,29 @@ def create_event(
     """
     Log a new envfix usage event.
     """
-    if team.plan == "trial":
+    workspace_plan = team.organization.plan if team.organization else team.plan
+    if workspace_plan == "trial":
         event_count = db.query(models.Event).filter(models.Event.team_id == team.id).count()
         if event_count >= team.trial_events_limit:
             raise HTTPException(status_code=403, detail="Trial limit reached — contact the developer to continue.")
+    else:
+        monthly_limits = {"free": 100, "pro": 2000, "team": 10000, "business": 50000}
+        limit = monthly_limits.get(workspace_plan, 100)
+        now = datetime.now(timezone.utc)
+        month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        monthly_events = db.query(models.Event).join(
+            models.Team, models.Event.team_id == models.Team.id
+        ).filter(models.Event.created_at >= month_start)
+        if team.org_id is not None:
+            monthly_events = monthly_events.filter(models.Team.org_id == team.org_id)
+        else:
+            monthly_events = monthly_events.filter(models.Event.team_id == team.id)
+        monthly_count = monthly_events.count()
+        if monthly_count >= limit:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Monthly {workspace_plan} event limit reached ({limit}). Upgrade your workspace plan to continue.",
+            )
 
     new_event = models.Event(
         team_id=team.id,
@@ -270,7 +329,7 @@ def lookup_community_fix(signature: str, category: str, db: Session = Depends(ge
 def create_organization(org: schemas.OrganizationCreate, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
     new_org = models.Organization(
         name=org.name,
-        admin_api_key=str(uuid.uuid4())
+        admin_api_key=secrets.token_urlsafe(32)
     )
     db.add(new_org)
     db.flush()

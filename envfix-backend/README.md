@@ -10,6 +10,7 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 $env:ENVFIX_AUTH_SECRET = "replace-with-a-long-random-secret"
+alembic upgrade head
 uvicorn main:app --reload
 ```
 
@@ -28,16 +29,37 @@ docker compose up --build
 
 The API is available at http://localhost:8000, its health probe is http://localhost:8000/health, and interactive API documentation is at http://localhost:8000/docs. The Compose stack is intended for local development. For a real deployment, use managed PostgreSQL, a managed secret store, HTTPS termination, a restrictive CORS allowlist, backups, migrations, and a non-development environment.
 
+## Connect the CLI
+Create a team in the web dashboard, copy its one-time API key, then run `envfix connect --url https://your-api.example.com`. The CLI validates the key against `GET /teams/me`, stores it in the local user config with restrictive permissions where supported, and can show the linked workspace with `envfix account`. Team API keys are stored as SHA-256 hashes by the backend; raw keys are returned only at creation/rotation. Use `envfix disconnect` to remove the saved key. Team telemetry remains disabled when local-only mode is enabled.
+
 ## Account endpoints
 - `POST /auth/register`: create user, owner membership, workspace, and starter team.
+- `GET /auth/verify-email`: consume a single-use email verification link.
+- `POST /auth/verification/resend`: request another verification email.
+- `POST /auth/password/forgot` and `POST /auth/password/reset`: request and consume a single-use, one-hour password reset link.
 - `POST /auth/login`: verify credentials and issue a signed bearer token.
+- `POST /auth/logout`: revoke all active sessions for the current account.
 - `GET /auth/me`: return current user and workspaces.
 - `GET /auth/workspaces` and `POST /auth/workspaces`: list/create workspaces.
-- `GET /billing/plans`: publish tier metadata only; no payment is processed.
+- `GET /auth/workspaces/{id}/members`: list workspace members.
+- `DELETE /auth/workspaces/{id}/members/{user_id}`: remove a non-owner workspace member (owner/admin only).
+- `POST /auth/workspaces/{id}/invitations`: create a seven-day, email-bound invitation link (owner/admin only).
+- `POST /auth/invitations/accept`: accept an invitation while signed in with the invited email address.
+- `POST /auth/workspaces/{id}/teams/{team_id}/rotate-key`: rotate a team CLI API key (owner/admin only); the new key is shown once.
 
-Passwords use PBKDF2-HMAC-SHA256 with unique random salts. Access tokens are HMAC-signed and expire after 24 hours. Set `ENVFIX_ENV=production` and a stable, high-entropy `ENVFIX_AUTH_SECRET` (at least 32 bytes) in deployment. Production startup fails closed if the secret is missing or too short. The development fallback is ephemeral and invalidates sessions on process restart.
+Invitation links are emailed automatically when SMTP is configured; if email delivery is unavailable, the workspace admin receives a manual copy link. Free and Pro workspaces are limited to one member, Team to ten, and Business to fifty.
+- `GET /billing/plans`: publish tier metadata.
+- `POST /billing/checkout`: create a hosted Stripe subscription checkout for a workspace owner/admin.
+- `POST /billing/portal?workspace_id=...`: open Stripe customer portal for subscription management.
+- `GET /billing/workspace/{workspace_id}`: show subscription status to workspace owners/admins.
+- `POST /billing/webhook`: verify Stripe signatures and synchronize subscription state.
 
-Set `DATABASE_URL` to PostgreSQL for persistent multi-instance deployments. SQLite remains the local default. Set `ENVFIX_CORS_ORIGINS` to a comma-separated allowlist of exact production frontend origins. Community fix submission and lookup are disabled unless `ENVFIX_COMMUNITY_FIXES_ENABLED=true`; do not enable until abuse controls and independent verification are deployed.
+## Stripe setup (optional)
+Create recurring products/prices in Stripe, then configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID_PRO`, `STRIPE_PRICE_ID_TEAM`, `STRIPE_PRICE_ID_BUSINESS`, and `ENVFIX_WEB_URL`. Configure a Stripe webhook endpoint at `/billing/webhook` for `checkout.session.completed`, `customer.subscription.updated`, and `customer.subscription.deleted`. Checkout stays disabled until the secret key and webhook signing secret are present; each paid plan also needs its Price ID. Never expose Stripe secrets in the browser.
+
+Passwords use PBKDF2-HMAC-SHA256 with unique random salts. Access tokens are HMAC-signed and expire after 24 hours. Set `ENVFIX_REQUIRE_EMAIL_VERIFICATION=true` to require email verification before login or API use; configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, and `SMTP_USE_SSL`. Password reset uses the same SMTP configuration. Set `ENVFIX_API_URL` and `ENVFIX_WEB_URL` so email and invite links point to the deployed services. Set `ENVFIX_ENV=production` and a stable, high-entropy `ENVFIX_AUTH_SECRET` (at least 32 bytes) in deployment. Production startup fails closed if the secret is missing or too short. The development fallback is ephemeral and invalidates sessions on process restart.
+
+Set `DATABASE_URL` to PostgreSQL for persistent multi-instance deployments. Configure `REDIS_URL` for shared login rate limiting; production mode refuses login when the shared limiter is not configured. The Compose stack includes Redis for local testing. SQLite remains the local default. Set `ENVFIX_CORS_ORIGINS` to a comma-separated allowlist of exact production frontend origins. Community fix submission and lookup are disabled unless `ENVFIX_COMMUNITY_FIXES_ENABLED=true`; do not enable until abuse controls and independent verification are deployed.
 
 ## Before production launch
 This is an initial SaaS foundation, not a production security certification. Add database migrations, managed secret storage, HTTPS, email verification, password reset, login throttling backed by shared storage, hardened cookie sessions, audit logging, automated backups, payment-provider integration and verified webhooks. Review CLI fix execution paths before unattended remediation. Never put API secrets in browser code.
