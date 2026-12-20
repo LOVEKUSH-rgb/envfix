@@ -1,0 +1,45 @@
+"""Add workspace subscription fields for optional Stripe billing."""
+from alembic import op
+import sqlalchemy as sa
+from sqlalchemy import inspect
+
+revision = "20261220_billing"
+down_revision = None
+branch_labels = None
+depends_on = None
+
+
+def upgrade():
+    inspector = inspect(op.get_bind())
+    columns = {column["name"] for column in inspector.get_columns("organizations")}
+    additions = [
+        sa.Column("plan", sa.String(length=20), nullable=False, server_default="free"),
+        sa.Column("subscription_status", sa.String(length=30), nullable=False, server_default="inactive"),
+        sa.Column("stripe_customer_id", sa.String(length=255), nullable=True),
+        sa.Column("stripe_subscription_id", sa.String(length=255), nullable=True),
+        sa.Column("current_period_end", sa.DateTime(timezone=True), nullable=True),
+    ]
+    for column in additions:
+        if column.name not in columns:
+            op.add_column("organizations", column)
+    inspector = inspect(op.get_bind())
+    indexes = {index["name"] for index in inspector.get_indexes("organizations")}
+    for name, column in (
+        ("ix_organizations_stripe_customer_id", "stripe_customer_id"),
+        ("ix_organizations_stripe_subscription_id", "stripe_subscription_id"),
+    ):
+        if name not in indexes:
+            op.create_index(name, "organizations", [column], unique=True)
+
+
+def downgrade():
+    inspector = inspect(op.get_bind())
+    indexes = {index["name"] for index in inspector.get_indexes("organizations")}
+    for name in ("ix_organizations_stripe_customer_id", "ix_organizations_stripe_subscription_id"):
+        if name in indexes:
+            op.drop_index(name, table_name="organizations")
+    columns = {column["name"] for column in inspect(op.get_bind()).get_columns("organizations")}
+    for name in ("current_period_end", "stripe_subscription_id", "stripe_customer_id",
+                 "subscription_status", "plan"):
+        if name in columns:
+            op.drop_column("organizations", name)
