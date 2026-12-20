@@ -1,6 +1,6 @@
 """Security and compatibility tests for skill package parsing."""
 from io import BytesIO
-from zipfile import ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 import sys
 from pathlib import Path
 
