@@ -148,6 +148,35 @@ If a repository contains multiple skills, set `skill_path` to the selected skill
 
 **Safety boundary:** package files are stored as inert UTF-8 text. The importer does not run scripts, install dependencies, or grant tools. It rejects unsafe archive paths, symlinks, encrypted entries, oversized/compression-bomb files, common credential files and detected hard-coded keys. Text is scanned for risky instruction patterns. Imported packages start disabled; enabling requires explicit acknowledgement that their content is untrusted. This library is not yet connected to an agent runtime.
 
+## Durable AI task execution
+
+Tasks can now be associated with a workspace provider connection and an optional enabled skill package when created:
+
+```json
+{
+  "title": "Prepare a competitor research brief",
+  "goal": "Compare three competitors and explain the evidence and limitations.",
+  "provider_connection_id": "WORKSPACE_PROVIDER_CONNECTION_UUID",
+  "skill_package_id": "OPTIONAL_ENABLED_SKILL_UUID",
+  "context": {"market": "developer tools"},
+  "budget_limit_usd": 0.25,
+  "max_steps": 1
+}
+```
+
+The task API validates that selected provider connections and skills belong to the same workspace and are enabled. Paid model tasks are configured for one attempt to avoid automatic duplicate provider charges after ambiguous worker failures.
+
+Run the worker as a separate process from the backend directory:
+
+```bash
+cd envfix-backend
+python -m execution_worker
+```
+
+The worker must use the same `DATABASE_URL` and `ENVFIX_CREDENTIAL_ENCRYPTION_KEY` as the API service. Optional settings are `ENVFIX_WORKER_ID`, `ENVFIX_WORKER_POLL_SECONDS` and `ENVFIX_WORKER_LEASE_SECONDS`.
+
+The current executor performs one model call per task and can include one explicitly selected enabled skill's `SKILL.md` guidance. It has no browser, shell, filesystem, MCP or external application tools. It does not autonomously perform multi-step actions. Tasks without a provider connection remain queued for later configuration. A task budget is checked using the configured token prices and a conservative preflight estimate; this is not a guaranteed provider billing cap.
+
 ### Worker runtime primitives
 
 The backend also includes `execution_runtime.py`, which provides trusted worker code with:
