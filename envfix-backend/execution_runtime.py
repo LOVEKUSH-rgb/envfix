@@ -6,7 +6,6 @@ A trusted application-level executor must be supplied to run_task_once().
 """
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
-import uuid
 
 from sqlalchemy import and_, or_, update
 from sqlalchemy.orm import Session
@@ -84,6 +83,7 @@ def claim_next_task(
         "lease_expires_at": (now + timedelta(seconds=lease_seconds)).isoformat(),
     })
     db.commit()
+    db.expire_all()
     return db.query(models.AgentTask).filter(models.AgentTask.id == candidate.id).first()
 
 
@@ -99,7 +99,7 @@ def heartbeat_task(
         .where(
             models.AgentTask.id == task_id,
             models.AgentTask.worker_id == worker_id,
-            models.AgentTask.status == "running",
+            models.AgentTask.status.in_(["running", "cancel_requested"]),
         )
         .values(
             heartbeat_at=now,
