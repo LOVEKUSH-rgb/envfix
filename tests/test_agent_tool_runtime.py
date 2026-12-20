@@ -76,3 +76,47 @@ def test_agent_tool_rejects_unknown_tools_and_unbounded_arguments(tool_db):
     grant(db, user, workspace, "workspace.tasks.list")
     with pytest.raises(ValueError):
         invoke_agent_read_tool(db, workspace.id, user.id, "workspace.tasks.list", {"limit": 5000})
+
+
+
+def test_agent_can_read_task_events_with_cursor_and_workspace_scope(tool_db):
+    db, user, workspace, other_workspace, task = tool_db
+    grant(db, user, workspace, "workspace.tasks.events")
+    first = models.AgentTaskEvent(
+        task_id=task.id, actor_user_id=user.id, event_type="task.created",
+        message="Task created.", payload={"source": "test"},
+    )
+    second = models.AgentTaskEvent(
+        task_id=task.id, actor_user_id=user.id, event_type="task.started",
+        message="Task started.", payload={},
+    )
+    db.add_all([first, second])
+    db.commit()
+    events = invoke_agent_read_tool(db, workspace.id, user.id, "workspace.tasks.events", {
+        "task_id": task.id, "after_id": first.id, "limit": 10,
+    })
+    assert [item["id"] for item in events] == [second.id]
+    with pytest.raises(ValueError, match="Task not found"):
+        invoke_agent_read_tool(db, other_workspace.id, user.id, "workspace.tasks.events", {
+            "task_id": task.id,
+        })
+
+
+def test_agent_can_read_bounded_skill_markdown_only(tool_db):
+    db, user, workspace, _, _ = tool_db
+    skill = models.SkillPackage(
+        id="agent-read-skill", workspace_id=workspace.id, created_by_user_id=user.id,
+        slug="safe-guide", name="Safe Guide", description="A harmless guide.", version="1.0.0",
+        source_filename="safe-guide.zip", source_type="upload", sha256_digest="a" * 64,
+        manifest_json={}, files_json={"SKILL.md": "# Safe Guide\\nUse verified sources.", "extra.py": "print('never run')"},
+        risk_flags_json=[], enabled=True, review_status="approved",
+    )
+    db.add(skill)
+    db.commit()
+    grant(db, user, workspace, "workspace.skills.read")
+    result = invoke_agent_read_tool(db, workspace.id, user.id, "workspace.skills.read", {
+        "skill_id": skill.id,
+    })
+    assert result["skill_markdown"].startswith("# Safe Guide")
+    assert "extra.py" not in result
+    assert "untrusted" in result["trust_note"]
