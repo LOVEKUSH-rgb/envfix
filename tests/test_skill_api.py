@@ -180,3 +180,15 @@ def test_invalid_archive_and_filename_are_rejected(client):
 def test_skill_routes_require_authentication(client):
     response = client.get("/api/workspaces/1/skills")
     assert response.status_code == 401
+
+
+
+def test_github_import_rejects_non_repository_urls(client):
+    account, headers = register(client, "github-validation@example.com")
+    workspace_id = account["workspace"]["id"]
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/skills/import/github",
+        headers=headers,
+        json={"repository": "https://example.com/evil", "ref": "main"},
+    )
+    assert response.status_code == 422
