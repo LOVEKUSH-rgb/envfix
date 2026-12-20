@@ -4,49 +4,29 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "envfix"
-version = "0.5.4"
-description = "CLI tool that diagnoses and auto-fixes Python/ML environment errors using a local LLM."
+version = "0.6.0"
+description = "Developer environment reliability platform with local-first AI diagnostics and team analytics."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
-keywords = ["cli", "llm", "ollama", "python", "environment", "debugging"]
-classifiers = [
-    "Development Status :: 3 - Alpha",
-    "Environment :: Console",
-    "Intended Audience :: Developers",
-    "License :: Other/Proprietary License",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Topic :: Software Development :: Debuggers",
-]
-dependencies = [
-    "typer[all]>=0.12",   # CLI framework + Rich for pretty terminal output
-    "ollama>=0.2",        # Python client for the local Ollama service
-    "groq>=0.9.0",        # Python client for Groq cloud API
-    "google-genai>=0.1.0", # Python client for Gemini API
-    "tomli>=2.0.1; python_version < '3.11'",
-    "tomli-w>=1.0.0",
-    "pyyaml>=6.0",
-    "chromadb>=0.4.0",
-]
+keywords = ["developer-tools", "devex", "llm", "environment", "debugging", "saas"]
+classifiers = ["Development Status :: 3 - Alpha", "Environment :: Console", "Intended Audience :: Developers", "License :: Other/Proprietary License", "Programming Language :: Python :: 3", "Programming Language :: Python :: 3.10", "Programming Language :: Python :: 3.11", "Programming Language :: Python :: 3.12", "Topic :: Software Development :: Debuggers"]
+dependencies = ["typer[all]>=0.12", "ollama>=0.2", "groq>=0.9.0", "google-genai>=0.1.0", "tomli>=2.0.1; python_version < '3.11'", "tomli-w>=1.0.0", "pyyaml>=6.0", "chromadb>=0.4.0"]
 
 [project.optional-dependencies]
-semantic = [
-    "sentence-transformers>=3.0.0"
-]
+semantic = ["sentence-transformers>=3.0.0"]
+dev = ["pytest>=8.0", "httpx>=0.27.0"]
 
 [project.urls]
-Homepage   = "https://github.com/LOVEKUSH-rgb/deepproblemsolver"
-Repository = "https://github.com/LOVEKUSH-rgb/deepproblemsolver"
-"Bug Tracker" = "https://github.com/LOVEKUSH-rgb/deepproblemsolver/issues"
+Homepage = "https://github.com/LOVEKUSH-rgb/envfix"
+Repository = "https://github.com/LOVEKUSH-rgb/envfix"
+"Bug Tracker" = "https://github.com/LOVEKUSH-rgb/envfix/issues"
 
 [project.scripts]
 envfix = "envfix.main:main"
 
 [tool.setuptools.packages.find]
-where   = ["."]
+where = ["."]
 include = ["envfix*"]
 
 [tool.pytest.ini_options]

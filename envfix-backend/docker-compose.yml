@@ -1,16 +1,19 @@
-version: '3.8'
-
 services:
   db:
     image: postgres:15-alpine
     environment:
       POSTGRES_USER: envfix
-      POSTGRES_PASSWORD: envfix_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-envfix_local_only}
       POSTGRES_DB: envfix_analytics
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U envfix -d envfix_analytics"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   postgres_data:

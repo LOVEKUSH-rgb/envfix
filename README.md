@@ -1,5 +1,5 @@
 # envfix 🛠️
-[![Tests](https://github.com/LOVEKUSH-rgb/deepproblemsolver/actions/workflows/tests.yml/badge.svg)](https://github.com/LOVEKUSH-rgb/deepproblemsolver/actions/workflows/tests.yml)
+[![Tests](https://github.com/LOVEKUSH-rgb/envfix/actions/workflows/tests.yml/badge.svg)](https://github.com/LOVEKUSH-rgb/envfix/actions/workflows/tests.yml)
 
 > **`envfix` wraps any failing shell command, asks a local AI model what went wrong, and proposes a one-click fix — fully offline, no API key, no cloud.**
 
@@ -30,6 +30,13 @@ $ python -m pip install torch           │ python -m pip install torch         
 > package-manager errors. See [Known limitations](#known-limitations).
 
 ---
+
+
+## EnvFix SaaS platform (early foundation)
+
+EnvFix is evolving from a local-first developer CLI into a platform for individual developers, teams, and engineering organizations. The initial account service and web experience live in [envfix-backend](envfix-backend/README.md) and [envfix-web](envfix-web/index.html).
+
+The first SaaS foundation includes account registration and login, signed expiring sessions, owner-based workspaces, team provisioning, a public plan catalogue, and opt-in analytics integration. Pricing shown in the web experience is indicative only; payment checkout, subscription enforcement, email verification, and production deployment are not yet enabled. See the backend guide for local setup and production-readiness requirements.
 
 ## Prerequisites
 
@@ -105,8 +112,8 @@ pip install envfix
 
 For the latest development version instead:
 ```bash
-git clone https://github.com/LOVEKUSH-rgb/deepproblemsolver.git
-cd deepproblemsolver
+git clone https://github.com/LOVEKUSH-rgb/envfix.git
+cd envfix
 pip install -e .
 ```
 

@@ -1016,7 +1016,9 @@ def diagnose_cmd(
         source_tag = f" (from cache - {cache_hit.score:.0%} match)"
     else:
         try:
-            display_model = get_actual_model(model, provider)
+            # CI output does not display the selected model, so skip provider
+            # discovery (which may contact a local or cloud service).
+            display_model = model if ci else get_actual_model(model, provider)
             if not ci:
                 _print_ollama_warning_if_needed(provider, display_model)
 

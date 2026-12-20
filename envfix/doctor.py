@@ -2,6 +2,7 @@ import json
 import os
 import re
 import subprocess
+import ntpath
 from dataclasses import dataclass
 from typing import Optional, List
 from envfix.telemetry import send_doctor_telemetry
@@ -156,12 +157,16 @@ def check_path() -> CheckResult:
         python_primary = python_path.splitlines()[0].strip().lower()
         pip_primary = pip_path.splitlines()[0].strip().lower()
         
-        python_dir = os.path.dirname(python_primary)
-        pip_dir = os.path.dirname(pip_primary)
-        
-        def get_base(p: str) -> str:
-            return p.replace("\\scripts", "").replace("\\bin", "")
-            
+        # Parse Windows paths consistently even when tests run on POSIX.
+        python_dir = ntpath.dirname(python_primary)
+        pip_dir = ntpath.dirname(pip_primary)
+
+        def get_base(path: str) -> str:
+            normalized = ntpath.normpath(path)
+            if ntpath.basename(normalized).lower() in {"scripts", "bin"}:
+                normalized = ntpath.dirname(normalized)
+            return ntpath.normcase(normalized)
+
         if get_base(python_dir) != get_base(pip_dir):
             warning = f"Python and pip resolve to different environments. Python: {python_primary}, Pip: {pip_primary}"
             return CheckResult(name="PATH", ok=False, version=None, warning=warning, details="Inconsistent paths")
