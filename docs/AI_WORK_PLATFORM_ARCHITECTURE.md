@@ -83,13 +83,21 @@ Work Receipts, Cost and Quality Analytics
 - Run-level budget reservations and actual cost accounting.
 - Tool-call evidence and independent verification records.
 
-### Milestone 4 — Skill engine
-- Versioned skill manifest and package parser.
-- Import from Git repositories, ZIP and supported `.skill` archives.
-- Safe extraction, path traversal defense, size/file limits and content scanning.
-- Workspace skill library, enable/disable and version pinning.
-- Runtime loading of only selected skill instructions.
-- Explicit capability declarations and permission grants.
+### Milestone 4 — Skill engine (package ingestion and workspace library implemented)
+- [x] Parse `SKILL.md` YAML frontmatter and validate portable skill metadata.
+- [x] Import ZIP and `.skill` archives without extracting files to disk.
+- [x] Import one skill from a public GitHub repository ZIP archive.
+- [x] Select a skill subdirectory when a repository contains multiple skills.
+- [x] Defend against path traversal, symlinks, encrypted entries, duplicate paths, ZIP bombs, oversized files and unsupported binary content.
+- [x] Reject common credential files and hard-coded API/private-key patterns.
+- [x] Scan package text for prompt override, secret access, shell execution, destructive command and exfiltration indicators.
+- [x] Store package manifests and UTF-8 files in a workspace-scoped library.
+- [x] List, inspect, enable, disable and delete imported packages.
+- [x] Require explicit acknowledgement that imported package content is untrusted before enabling.
+- [ ] Add package editing, version updates and audit/review history.
+- [ ] Add a curated marketplace catalog and search across approved sources.
+- [ ] Add runtime skill selection, capability manifests and scoped tool grants.
+- [ ] Add sandboxed execution and skill evaluation before publication.
 
 ### Milestone 5 — Memory and workflow composition
 - Workspace/project memory with provenance and user controls.
