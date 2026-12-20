@@ -186,6 +186,8 @@ class SkillPackage(Base):
     description = Column(Text, nullable=False)
     version = Column(String(64), nullable=False)
     source_filename = Column(String(255), nullable=False)
+    source_type = Column(String(20), nullable=False, default="upload")
+    source_url = Column(String(500), nullable=True)
     sha256_digest = Column(String(64), nullable=False)
     manifest_json = Column(JSON, nullable=False)
     files_json = Column(JSON, nullable=False)
