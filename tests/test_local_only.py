@@ -30,7 +30,7 @@ def test_local_only_mode_blocks_telemetry(mock_post):
     
     # Try to trigger a diagnose command which usually sends telemetry at the end
     
-    with mock.patch("envfix.ai.get_diagnosis") as mock_diagnose:
+    with mock.patch("envfix.main.get_diagnosis") as mock_diagnose:
         mock_diagnose.return_value.diagnosis = "Mock diagnosis"
         mock_diagnose.return_value.fix = "echo mock"
         mock_diagnose.return_value.parsed_ok = True
