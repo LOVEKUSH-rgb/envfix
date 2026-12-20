@@ -108,7 +108,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 Set the generated value as `ENVFIX_CREDENTIAL_ENCRYPTION_KEY` in your hosting provider's secret manager. Never commit it to Git, send it in chat, or put it in frontend code. Back it up securely: changing or losing this key makes existing encrypted provider credentials unreadable. The API returns only a masked key hint and never returns the raw or encrypted key.
 
-This milestone stores and manages credentials; it does **not yet call model APIs**. The model gateway, usage accounting, model routing and budget enforcement are follow-up work.
+Provider credentials are stored encrypted and used by the model gateway. Automatic model routing, fallback, capability-aware selection and hard workspace spending quotas remain follow-up work.
 
 ## Built-in skill catalog
 
@@ -146,7 +146,7 @@ GitHub import example:
 
 If a repository contains multiple skills, set `skill_path` to the selected skill directory, such as `skills/car-negotiation`. Only public GitHub repositories are supported by this initial importer.
 
-**Safety boundary:** package files are stored as inert UTF-8 text. The importer does not run scripts, install dependencies, or grant tools. It rejects unsafe archive paths, symlinks, encrypted entries, oversized/compression-bomb files, common credential files and detected hard-coded keys. Text is scanned for risky instruction patterns. Imported packages start disabled; enabling requires explicit acknowledgement that their content is untrusted. Packages with detected high-risk indicators cannot be enabled or executed until the content is revised and re-imported. This library is not yet connected to an agent runtime.
+**Safety boundary:** package files are stored as inert UTF-8 text. The importer does not run scripts, install dependencies, or grant tools. It rejects unsafe archive paths, symlinks, encrypted entries, oversized/compression-bomb files, common credential files and detected hard-coded keys. Text is scanned for risky instruction patterns. Imported packages start disabled; enabling requires explicit acknowledgement that their content is untrusted. Packages with detected high-risk indicators cannot be enabled or executed until the content is revised and re-imported. The current one-step task executor can include the selected skill's `SKILL.md` as untrusted guidance. It does not execute package scripts or grant tools.
 
 ## Durable AI task execution
 
@@ -199,3 +199,36 @@ Set `DATABASE_URL` to PostgreSQL for persistent multi-instance deployments. Conf
 
 ## Before production launch
 This is an initial SaaS foundation, not a production security certification. Add database migrations, managed secret storage, HTTPS, email verification, password reset, login throttling backed by shared storage, hardened cookie sessions, audit logging, automated backups, payment-provider integration and verified webhooks. Review CLI fix execution paths before unattended remediation. Never put API secrets in browser code.
+
+
+## Run API and worker together with Docker Compose
+
+The Compose stack now includes a separate durable task worker. From this directory, create a local `.env` file based on `.env.example` and set at least:
+
+- `POSTGRES_PASSWORD`: a strong local database password.
+- `ENVFIX_AUTH_SECRET`: a stable random value of at least 32 bytes.
+- `ENVFIX_CREDENTIAL_ENCRYPTION_KEY`: a Fernet key generated with the command below.
+
+Generate the encryption key locally (do not paste it into chat or commit it):
+
+```powershell
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Then start the complete stack:
+
+```powershell
+docker compose up --build -d
+docker compose ps
+docker compose logs -f api worker
+```
+
+The API container applies Alembic migrations before starting. The worker starts after the API health check succeeds and shares the same PostgreSQL database and credential encryption key. The worker is a separate process; scaling the API does not implicitly create extra worker loops. You can scale workers with `docker compose up -d --scale worker=2` when additional throughput is needed.
+
+For local development without Docker, run the API and worker in separate terminals from `envfix-backend`, with the same `DATABASE_URL` and `ENVFIX_CREDENTIAL_ENCRYPTION_KEY` exported in both environments:
+
+```powershell
+python -m execution_worker
+```
+
+The worker currently performs one provider model call per task. It has no browser, shell, filesystem, MCP or external application tools, and it does not yet implement multi-step agent planning, automatic provider routing or hard provider-side spend caps. Keep provider keys and the Fernet key in a secret manager for production.

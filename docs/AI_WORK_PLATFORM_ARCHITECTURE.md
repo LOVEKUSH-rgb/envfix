@@ -1,6 +1,6 @@
 # EnvFix AI Work Platform — Architecture and Delivery Plan
 
-**Status:** Initial architecture baseline  
+**Status:** Initial platform foundation merged; worker deployment hardening in progress  
 **Repository:** `LOVEKUSH-rgb/envfix`  
 **Implementation branch:** `feat/ai-work-platform-foundation`
 
@@ -73,10 +73,12 @@ Work Receipts, Cost and Quality Analytics
 - [x] Worker ownership checks for heartbeat and terminal transitions.
 - [x] Bounded result payloads and common API-key redaction in error summaries.
 - [x] Separate polling worker process with configurable identity, polling interval and lease.
+- [x] Docker Compose worker service with API health dependency, shared database and shared credential encryption key.
+- [x] Worker deployment contract test for Compose configuration.
 - [x] One-step model executor for tasks with an explicitly selected provider and optional enabled skill.
 - [x] Workspace-scoped task configuration and validation for provider/skill selection.
 - [x] Paid model tasks use one attempt to avoid automatic duplicate charges after ambiguous failures.
-- [ ] Graceful shutdown and worker supervision by the deployment platform.
+- [ ] Graceful shutdown hooks and worker supervision/health reporting by the deployment platform.
 - [ ] Periodic heartbeat during longer-running execution.
 - [ ] Multi-step checkpoints and per-action idempotency records.
 - [ ] Tool permissions, sandboxing and per-run hard spend enforcement.
@@ -175,3 +177,19 @@ The task registry persists requests. The execution runtime now provides lease/cl
 - No claim that tasks are completed merely because they were queued.
 
 These capabilities will be introduced only after the durable runtime, permissions and verification contracts exist.
+
+
+## Next implementation priorities after the initial foundation
+
+The merged code is a useful one-step execution foundation, not yet the full autonomous work platform. The next milestones should be delivered in this order:
+
+1. **Execution reliability:** worker heartbeats during long calls, graceful shutdown, cancellation propagation, durable checkpoints and idempotent action records.
+2. **Tool gateway:** capability manifests, per-workspace grants, approval gates, audit receipts and isolated execution adapters. Start with read-only file/project tools; add write and external side-effect tools only behind approval.
+3. **Agent orchestration:** planner/executor/verifier roles, bounded step loops, explicit handoffs, loop detection and independent verification. Every step must persist inputs, outputs, cost and evidence.
+4. **Model routing:** provider/model capability registry, configurable routing policy, fallback only before a request is known to have been accepted, and workspace spend reservations with conservative limits.
+5. **Memory:** workspace/project-scoped facts with provenance, retrieval, expiry, user review/export/delete controls and strict tenant isolation.
+6. **Skill lifecycle:** editable versions, diffs, provenance, review states, capability declarations, evaluation suites and curated publishing.
+7. **Workflow automation:** validated workflow graphs, schedules, triggers, approval pauses, resumable runs and execution receipts.
+8. **Product experience:** task timeline, agent/workflow builder, integration hub, project knowledge, usage/cost dashboards and CLI/API/SDK parity.
+
+No untrusted package code should be executed directly in the API or worker process. Tool execution must be isolated, least-privileged, time/resource bounded and auditable before enabling broad autonomy.

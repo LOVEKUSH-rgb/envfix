@@ -31,6 +31,7 @@ services:
       ENVFIX_ENV: ${ENVFIX_ENV:-development}
       REDIS_URL: ${REDIS_URL:-redis://cache:6379/0}
       ENVFIX_AUTH_SECRET: ${ENVFIX_AUTH_SECRET:-}
+      ENVFIX_CREDENTIAL_ENCRYPTION_KEY: ${ENVFIX_CREDENTIAL_ENCRYPTION_KEY:-}
       DATABASE_URL: postgresql+psycopg2://envfix:${POSTGRES_PASSWORD:-envfix_local_only}@db:5432/envfix_analytics
       ENVFIX_CORS_ORIGINS: ${ENVFIX_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       ENVFIX_WEB_URL: ${ENVFIX_WEB_URL:-http://localhost:5173}
@@ -59,6 +60,22 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["python", "-m", "execution_worker"]
+    environment:
+      DATABASE_URL: postgresql+psycopg2://envfix:${POSTGRES_PASSWORD:-envfix_local_only}@db:5432/envfix_analytics
+      ENVFIX_CREDENTIAL_ENCRYPTION_KEY: ${ENVFIX_CREDENTIAL_ENCRYPTION_KEY:-}
+      ENVFIX_WORKER_POLL_SECONDS: ${ENVFIX_WORKER_POLL_SECONDS:-2}
+      ENVFIX_WORKER_LEASE_SECONDS: ${ENVFIX_WORKER_LEASE_SECONDS:-90}
+      ENVFIX_WORKER_LOG_LEVEL: ${ENVFIX_WORKER_LOG_LEVEL:-INFO}
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   postgres_data:
