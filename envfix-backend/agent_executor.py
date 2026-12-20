@@ -100,7 +100,8 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
     # Hard cap is intentionally lower than the task schema's max_steps.
     max_tool_calls = min(3, max(1, int(task_input.get("max_steps") or 1)))
     for iteration in range(max_tool_calls + 1):
-        assert_task_not_cancelled(db, task_input.get("id", ""))
+        if task_input.get("id"):
+            assert_task_not_cancelled(db, task_input["id"])
         if len(conversation.encode("utf-8")) > 40000:
             raise ValueError("Agent conversation exceeded the 40 KB context limit")
         if budget_limit is not None:
@@ -119,7 +120,8 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
         )
         total_prompt_tokens += prompt_tokens
         total_completion_tokens += completion_tokens
-        assert_task_not_cancelled(db, task_input.get("id", ""))
+        if task_input.get("id"):
+            assert_task_not_cancelled(db, task_input["id"])
         decision = _decode_agent_message(response_text)
         if decision is None or decision.get("action") == "final":
             final_text = decision.get("content", "") if decision else response_text
