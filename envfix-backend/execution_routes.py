@@ -230,8 +230,13 @@ def cancel_task(
         task.completed_at = datetime.now(timezone.utc)
     elif task.status == "running":
         task.status = "cancel_requested"
+    elif task.status == "waiting_approval":
+        task.status = "cancelled"
+        task.completed_at = datetime.now(timezone.utc)
     elif task.status in TERMINAL_STATUSES or task.status == "cancel_requested":
         return _task_response(task, include_events=True)
+    else:
+        raise HTTPException(status_code=409, detail=f"Task cannot be cancelled from status '{task.status}'")
 
     _append_event(
         db, task,
