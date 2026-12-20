@@ -87,6 +87,25 @@ def update_team(
     db.refresh(team)
     return team
 
+
+@app.get("/teams/me")
+def get_current_team(
+    db: Session = Depends(get_db),
+    team: models.Team = Depends(get_team_by_api_key),
+):
+    """Validate a CLI key and return its team/workspace identity."""
+    event_count = db.query(models.Event).filter(models.Event.team_id == team.id).count()
+    workspace = team.organization
+    return {
+        "team_id": team.id,
+        "team_name": team.name,
+        "team_plan": team.plan,
+        "workspace_id": workspace.id if workspace else None,
+        "workspace_name": workspace.name if workspace else None,
+        "workspace_plan": workspace.plan if workspace else team.plan,
+        "events_recorded": event_count,
+    }
+
 @app.post("/events", response_model=schemas.EventResponse)
 def create_event(
     event: schemas.EventCreate, 
