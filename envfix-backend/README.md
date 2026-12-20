@@ -29,6 +29,9 @@ docker compose up --build
 
 The API is available at http://localhost:8000, its health probe is http://localhost:8000/health, and interactive API documentation is at http://localhost:8000/docs. The Compose stack is intended for local development. For a real deployment, use managed PostgreSQL, a managed secret store, HTTPS termination, a restrictive CORS allowlist, backups, migrations, and a non-development environment.
 
+## Connect the CLI
+Create a team in the web dashboard, copy its one-time API key, then run `envfix connect --url https://your-api.example.com`. The CLI validates the key against `GET /teams/me`, stores it in the local user config with restrictive permissions where supported, and can show the linked workspace with `envfix account`. Use `envfix disconnect` to remove the saved key. Team telemetry remains disabled when local-only mode is enabled.
+
 ## Account endpoints
 - `POST /auth/register`: create user, owner membership, workspace, and starter team.
 - `GET /auth/verify-email`: consume a single-use email verification link.
