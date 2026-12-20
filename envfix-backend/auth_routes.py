@@ -101,6 +101,39 @@ def create_workspace(payload: WorkspaceCreate, user: models.User = Depends(curre
     db.refresh(org)
     return {"id": org.id, "name": org.name, "role": "owner", "created_at": org.created_at}
 
+
+@router.get("/auth/overview")
+def account_overview(user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    """Return aggregate workspace and team metrics for the signed-in account."""
+    workspaces = _memberships(user, db)
+    overview = []
+    totals = {"teams": 0, "events": 0, "fixes_attempted": 0, "fixes_successful": 0}
+    for workspace in workspaces:
+        teams = db.query(models.Team).filter(models.Team.org_id == workspace["id"]).all()
+        team_rows = []
+        for team in teams:
+            events = db.query(models.Event).filter(models.Event.team_id == team.id)
+            event_count = events.count()
+            attempted = events.filter(models.Event.fix_applied.is_(True)).count()
+            successful = events.filter(
+                models.Event.fix_applied.is_(True),
+                models.Event.fix_worked.is_(True)
+            ).count()
+            team_rows.append({
+                "id": team.id,
+                "name": team.name,
+                "plan": team.plan,
+                "events": event_count,
+                "fixes_attempted": attempted,
+                "fixes_successful": successful,
+            })
+            totals["teams"] += 1
+            totals["events"] += event_count
+            totals["fixes_attempted"] += attempted
+            totals["fixes_successful"] += successful
+        overview.append({**workspace, "teams": team_rows})
+    return {"user": _user_data(user), "workspaces": overview, "totals": totals}
+
 @router.get("/billing/plans")
 def billing_plans():
     return {"currency": "USD", "billing_status": "not_configured", "plans": [
