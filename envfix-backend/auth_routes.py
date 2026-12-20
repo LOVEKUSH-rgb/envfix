@@ -345,6 +345,32 @@ def list_workspace_members(
     ]}
 
 
+@router.delete("/auth/workspaces/{workspace_id}/members/{member_user_id}")
+def remove_workspace_member(
+    workspace_id: int,
+    member_user_id: int,
+    user: models.User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    admin = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.user_id == user.id,
+        models.OrganizationMembership.role.in_(["owner", "admin"]),
+    ).first()
+    if not admin:
+        raise HTTPException(status_code=404, detail="Workspace not found or insufficient permissions")
+    target = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.user_id == member_user_id,
+    ).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Workspace member not found")
+    if target.role == "owner":
+        raise HTTPException(status_code=403, detail="Workspace owners cannot be removed")
+    db.delete(target)
+    db.commit()
+    return {"status": "removed", "user_id": member_user_id}
+
 @router.post("/auth/workspaces/{workspace_id}/invitations", status_code=status.HTTP_201_CREATED)
 def create_workspace_invitation(
     workspace_id: int,
@@ -367,6 +393,14 @@ def create_workspace_invitation(
         models.OrganizationMembership.user_id == existing_user.id,
     ).first():
         raise HTTPException(status_code=409, detail="This user is already a workspace member")
+    pending_duplicate = db.query(models.OrganizationInvitation).filter(
+        models.OrganizationInvitation.org_id == workspace_id,
+        models.OrganizationInvitation.email == email,
+        models.OrganizationInvitation.accepted_at.is_(None),
+        models.OrganizationInvitation.expires_at > datetime.now(timezone.utc),
+    ).first()
+    if pending_duplicate:
+        raise HTTPException(status_code=409, detail="An active invitation already exists for this email")
     limits = {"free": 1, "pro": 1, "team": 10, "business": 50}
     member_limit = limits.get(workspace.plan, 1)
     member_count = db.query(models.OrganizationMembership).filter(
