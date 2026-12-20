@@ -83,6 +83,7 @@ async def _call_provider(
     prompt: str,
     max_output_tokens: int,
     temperature: float,
+    system_prompt: Optional[str] = None,
 ) -> tuple[str, int, int]:
     if provider in {"openai", "groq"}:
         url = (
@@ -93,7 +94,8 @@ async def _call_provider(
         headers = {"Authorization": f"Bearer {api_key}"}
         body = {
             "model": model,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": ([{"role": "system", "content": system_prompt}] if system_prompt else [])
+                        + [{"role": "user", "content": prompt}],
             "max_tokens": max_output_tokens,
             "temperature": temperature,
         }
@@ -109,6 +111,8 @@ async def _call_provider(
             "temperature": temperature,
             "messages": [{"role": "user", "content": prompt}],
         }
+        if system_prompt:
+            body["system"] = system_prompt
     elif provider == "gemini":
         url = (
             "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -123,6 +127,8 @@ async def _call_provider(
                 "temperature": temperature,
             },
         }
+        if system_prompt:
+            body["systemInstruction"] = {"parts": [{"text": system_prompt}]}
     else:
         raise HTTPException(status_code=400, detail="Unsupported model provider")
 
