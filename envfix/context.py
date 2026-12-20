@@ -219,7 +219,9 @@ def trim_stack_trace(stderr: str, cwd: Optional[str] = None, ignore_patterns: Op
         node_match = re.search(r'at\s+(?:[^\s(]+\s+\()?([^()]+?\.(?:js|ts|jsx|tsx|mjs|cjs)):(\d+)', line)
         if node_match:
             path = node_match.group(1)
-            if is_external_path(path, root):
+            # Node paths in CI logs may be outside the runner's cwd. For
+            # display-only trimming, hide dependency frames but retain app code.
+            if "node_modules/" in path.replace("\\", "/"):
                 hidden_count += 1
                 continue
                 
