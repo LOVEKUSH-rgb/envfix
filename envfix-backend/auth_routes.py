@@ -154,9 +154,63 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     user = db.query(models.User).filter(models.User.email == email).first()
     if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
+    if os.getenv("ENVFIX_REQUIRE_EMAIL_VERIFICATION", "false").lower() == "true" and not user.email_verified:
+        raise HTTPException(status_code=403, detail="Verify your email before signing in")
     expires = 86400
     return {"access_token": create_access_token(user.id, expires), "token_type": "bearer",
             "expires_in": expires, "user": _user_data(user), "workspaces": _memberships(user, db)}
+
+@router.get("/auth/verify-email")
+def verify_email(token: str, db: Session = Depends(get_db)):
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    record = db.query(models.EmailActionToken).filter(
+        models.EmailActionToken.token_hash == token_hash,
+        models.EmailActionToken.purpose == "verify_email",
+        models.EmailActionToken.used_at.is_(None),
+        models.EmailActionToken.expires_at > datetime.now(timezone.utc),
+    ).first()
+    if not record:
+        raise HTTPException(status_code=400, detail="Verification link is invalid or expired")
+    record.user.email_verified = True
+    record.used_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"status": "verified", "message": "Email verified. You can now sign in."}
+
+
+@router.post("/auth/password/forgot")
+def forgot_password(payload: PasswordResetRequest, db: Session = Depends(get_db)):
+    email = str(payload.email).strip().lower()
+    user = db.query(models.User).filter(models.User.email == email, models.User.is_active.is_(True)).first()
+    if user and os.getenv("SMTP_HOST") and os.getenv("SMTP_FROM"):
+        raw_token = _create_email_token(db, user, "password_reset", hours=1)
+        reset_url = f"{os.getenv('ENVFIX_WEB_URL', 'http://localhost:5173').rstrip('/')}/?reset={raw_token}"
+        try:
+            _send_email(user.email, "Reset your EnvFix password", f"Reset your password within one hour: {reset_url}")
+        except Exception:
+            pass
+    return {"message": "If the account exists and email delivery is configured, password reset instructions will be sent."}
+
+
+@router.post("/auth/password/reset")
+def reset_password(payload: PasswordResetConfirm, db: Session = Depends(get_db)):
+    token_hash = hashlib.sha256(payload.token.encode("utf-8")).hexdigest()
+    record = db.query(models.EmailActionToken).filter(
+        models.EmailActionToken.token_hash == token_hash,
+        models.EmailActionToken.purpose == "password_reset",
+        models.EmailActionToken.used_at.is_(None),
+        models.EmailActionToken.expires_at > datetime.now(timezone.utc),
+    ).first()
+    if not record:
+        raise HTTPException(status_code=400, detail="Password reset link is invalid or expired")
+    record.user.password_hash = hash_password(payload.new_password)
+    now = datetime.now(timezone.utc)
+    for outstanding in db.query(models.EmailActionToken).filter(
+        models.EmailActionToken.user_id == record.user_id,
+        models.EmailActionToken.used_at.is_(None),
+    ).all():
+        outstanding.used_at = now
+    db.commit()
+    return {"status": "password_updated", "message": "Password updated. Sign in with your new password."}
 
 @router.get("/auth/me")
 def me(user: models.User = Depends(current_user), db: Session = Depends(get_db)):
