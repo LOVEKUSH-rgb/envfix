@@ -72,10 +72,14 @@ Work Receipts, Cost and Quality Analytics
 - [x] Recovery of expired worker leases after process crashes.
 - [x] Worker ownership checks for heartbeat and terminal transitions.
 - [x] Bounded result payloads and common API-key redaction in error summaries.
-- [ ] Long-running worker supervisor and graceful shutdown.
-- [ ] Periodic heartbeat while a task executor is running.
-- [ ] Checkpoints and per-action idempotency records.
-- [ ] Per-run step, wall-clock and spend enforcement.
+- [x] Separate polling worker process with configurable identity, polling interval and lease.
+- [x] One-step model executor for tasks with an explicitly selected provider and optional enabled skill.
+- [x] Workspace-scoped task configuration and validation for provider/skill selection.
+- [x] Paid model tasks use one attempt to avoid automatic duplicate charges after ambiguous failures.
+- [ ] Graceful shutdown and worker supervision by the deployment platform.
+- [ ] Periodic heartbeat during longer-running execution.
+- [ ] Multi-step checkpoints and per-action idempotency records.
+- [ ] Tool permissions, sandboxing and per-run hard spend enforcement.
 
 ### Milestone 3 — Model gateway and work receipts (credential vault implemented)
 - [x] Encrypted workspace-scoped provider connection records.
