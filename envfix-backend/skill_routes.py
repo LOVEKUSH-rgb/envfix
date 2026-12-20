@@ -4,7 +4,6 @@ Imported packages are parsed as inert UTF-8 files. This module never executes
 package scripts or treats package instructions as trusted system policy.
 """
 import hashlib
-import json
 import re
 import uuid
 from urllib.parse import quote
@@ -150,9 +149,9 @@ def install_builtin_skill(
     digest = hashlib.sha256()
     for path, text in sorted(files.items()):
         digest.update(path.encode("utf-8"))
-        digest.update(b"\\0")
+        digest.update(b"\0")
         digest.update(text.encode("utf-8"))
-        digest.update(b"\\0")
+        digest.update(b"\0")
 
     manifest = {
         "name": builtin["slug"],
