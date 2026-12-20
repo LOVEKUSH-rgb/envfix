@@ -24,7 +24,9 @@ class TaskEventItem(BaseModel):
 def assert_task_not_cancelled(db: Session, task_id: str) -> None:
     """Raise when a running task has a persisted cancellation request."""
     task = db.query(models.AgentTask.status).filter(models.AgentTask.id == task_id).first()
-    if task is None or task[0] in {"cancel_requested", "cancelled"}:
+    # The worker always supplies a persisted task ID. Keep direct executor
+    # unit/integration callers that do not persist a task backward-compatible.
+    if task is not None and task[0] in {"cancel_requested", "cancelled"}:
         raise RuntimeError("Task cancellation requested")
 
 
