@@ -138,3 +138,33 @@ def test_github_repository_with_multiple_skills_requires_path():
     ])
     with pytest.raises(SkillPackageError, match="multiple skills"):
         select_skill_from_repository_archive(repository_zip)
+
+
+
+def test_rejects_zip_with_symbolic_link():
+    buffer = BytesIO()
+    with ZipFile(buffer, "w") as archive:
+        archive.writestr("SKILL.md", "---\nname: symlink-test\ndescription: Test package.\n---\n")
+        link = ZipInfo("references/external.md")
+        link.create_system = 3
+        link.external_attr = (0o120777 << 16)
+        archive.writestr(link, "../../outside.md")
+    with pytest.raises(SkillPackageError, match="Symbolic links"):
+        parse_skill_archive(buffer.getvalue())
+
+
+def test_rejects_excessive_compression_ratio():
+    archive = make_archive([
+        ("SKILL.md", "---\nname: zip-bomb-test\ndescription: Test package.\n---\n"),
+        ("references/repeated.md", "A" * 20000),
+    ])
+    with pytest.raises(SkillPackageError, match="compression ratio"):
+        parse_skill_archive(archive)
+
+
+def test_rejects_too_many_package_files():
+    files = [("SKILL.md", "---\nname: many-files\ndescription: Test package.\n---\n")]
+    files.extend((f"references/{index}.md", "text") for index in range(101))
+    archive = make_archive(files)
+    with pytest.raises(SkillPackageError, match="1-100 files"):
+        parse_skill_archive(archive)
