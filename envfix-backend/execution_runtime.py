@@ -277,6 +277,7 @@ def run_task_once(
     task_input = {
         "id": task.id,
         "workspace_id": task.workspace_id,
+        "created_by_user_id": task.created_by_user_id,
         "provider_connection_id": task.provider_connection_id,
         "skill_package_id": task.skill_package_id,
         "budget_limit_usd": task.budget_limit_usd,
