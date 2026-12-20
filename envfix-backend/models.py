@@ -21,6 +21,7 @@ class Team(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, nullable=False)
     api_key = Column(String, unique=True, index=True, nullable=False)
+    api_key_hash = Column(String(64), nullable=True, unique=True, index=True)
     avg_manual_fix_minutes = Column(Integer, nullable=False, default=18)
     hourly_rate = Column(Integer, nullable=False, default=75)
     plan = Column(String, nullable=False, default="trial")
