@@ -412,6 +412,11 @@ def enable_skill(
             detail="Explicitly acknowledge that imported skill instructions and files are untrusted",
         )
     skill = _get_skill(db, workspace_id, skill_id)
+    if skill.risk_flags_json:
+        raise HTTPException(
+            status_code=409,
+            detail="This package contains high-risk instruction indicators. Remove or revise the flagged content and re-import it before enabling.",
+        )
     skill.enabled = True
     skill.review_status = "acknowledged_untrusted"
     db.commit()
