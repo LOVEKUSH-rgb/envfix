@@ -73,12 +73,14 @@ def execute_with_heartbeat(
     lease_seconds: int,
     session_factory: sessionmaker,
     executor: Callable[[dict], dict],
+    heartbeat_interval_seconds: int | float | None = None,
 ) -> dict:
     heartbeat = WorkerHeartbeat(
         task_id=task_input["id"],
         worker_id=worker_id,
         lease_seconds=lease_seconds,
         session_factory=session_factory,
+        interval_seconds=heartbeat_interval_seconds,
     )
     heartbeat.start()
     try:
