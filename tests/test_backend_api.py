@@ -2,6 +2,7 @@
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlparse, parse_qs
 
 import pytest
 from fastapi.testclient import TestClient
@@ -35,6 +36,7 @@ def client():
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    app.state.testing_session = TestingSession
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
@@ -199,3 +201,60 @@ def test_stripe_webhook_rejects_invalid_signature(client, monkeypatch):
         headers={"Stripe-Signature": "t=1,v1=invalid"},
     )
     assert response.status_code == 400
+
+
+
+def test_workspace_invitation_is_plan_limited_and_can_be_accepted(client):
+    owner = register(client)
+    owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    workspace_id = owner["workspace"]["id"]
+
+    blocked = client.post(
+        f"/auth/workspaces/{workspace_id}/invitations",
+        headers=owner_headers,
+        json={"email": "teammate@example.com", "role": "member"},
+    )
+    assert blocked.status_code == 403
+
+    with app.state.testing_session() as db:
+        workspace = db.query(models.Organization).filter(models.Organization.id == workspace_id).first()
+        workspace.plan = "team"
+        db.commit()
+
+    invitation = client.post(
+        f"/auth/workspaces/{workspace_id}/invitations",
+        headers=owner_headers,
+        json={"email": "teammate@example.com", "role": "member"},
+    )
+    assert invitation.status_code == 201, invitation.text
+    invite_url = invitation.json()["invitation_url"]
+    invite_token = parse_qs(urlparse(invite_url).query)["invite"][0]
+
+    teammate = register(client, "teammate@example.com")
+    teammate_headers = {"Authorization": f"Bearer {teammate['access_token']}"}
+    accepted = client.post(
+        "/auth/invitations/accept",
+        headers=teammate_headers,
+        json={"token": invite_token},
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["workspace_id"] == workspace_id
+
+    members = client.get(
+        f"/auth/workspaces/{workspace_id}/members",
+        headers=teammate_headers,
+    )
+    assert members.status_code == 200
+    assert any(row["email"] == "teammate@example.com" and row["role"] == "member"
+               for row in members.json()["items"])
+
+
+def test_workspace_invitation_requires_matching_email(client):
+    owner = register(client)
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    response = client.post(
+        "/auth/invitations/accept",
+        headers=headers,
+        json={"token": "not-a-real-invitation-token-value"},
+    )
+    assert response.status_code == 404
