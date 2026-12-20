@@ -219,7 +219,11 @@ def disconnect_cmd() -> None:
     config.pop("team_api_key", None)
     config.pop("backend_url", None)
     save_config(config)
-    console.print("[green]Disconnected from the EnvFix team workspace. Team telemetry is disabled.[/green]")
+    console.print("[green]Saved team connection removed.[/green]")
+    if os.environ.get("ENVFIX_TEAM_API_KEY") or os.environ.get("ENVFIX_BACKEND_URL"):
+        console.print("[yellow]Environment variables ENVFIX_TEAM_API_KEY / ENVFIX_BACKEND_URL still override saved settings; remove them to fully disconnect.[/yellow]")
+    else:
+        console.print("[green]Team telemetry is now disconnected.[/green]")
 
 
 
