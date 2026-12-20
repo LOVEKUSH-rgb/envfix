@@ -1,6 +1,9 @@
 """Account and workspace endpoints for EnvFix."""
 import uuid
 import os
+import hashlib
+from datetime import datetime, timezone, timedelta
+from typing import Literal
 import secrets
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -26,6 +29,16 @@ class LoginRequest(BaseModel):
 
 class WorkspaceCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
+
+
+class InvitationCreate(BaseModel):
+    email: EmailStr
+    role: Literal["admin", "member"] = "member"
+
+
+class InvitationAccept(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
 
 class TeamCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=100)
@@ -108,6 +121,124 @@ def create_workspace(payload: WorkspaceCreate, user: models.User = Depends(curre
     db.refresh(org)
     return {"id": org.id, "name": org.name, "role": "owner", "created_at": org.created_at}
 
+
+
+
+@router.get("/auth/workspaces/{workspace_id}/members")
+def list_workspace_members(
+    workspace_id: int,
+    user: models.User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    membership = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.user_id == user.id,
+    ).first()
+    if not membership:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    rows = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == workspace_id
+    ).all()
+    return {"items": [
+        {"user_id": row.user.id, "email": row.user.email,
+         "full_name": row.user.full_name, "role": row.role,
+         "joined_at": row.created_at}
+        for row in rows
+    ]}
+
+
+@router.post("/auth/workspaces/{workspace_id}/invitations", status_code=status.HTTP_201_CREATED)
+def create_workspace_invitation(
+    workspace_id: int,
+    payload: InvitationCreate,
+    user: models.User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    membership = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.user_id == user.id,
+        models.OrganizationMembership.role.in_(["owner", "admin"]),
+    ).first()
+    if not membership:
+        raise HTTPException(status_code=404, detail="Workspace not found or insufficient permissions")
+    workspace = db.query(models.Organization).filter(models.Organization.id == workspace_id).first()
+    email = str(payload.email).strip().lower()
+    existing_user = db.query(models.User).filter(models.User.email == email).first()
+    if existing_user and db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.user_id == existing_user.id,
+    ).first():
+        raise HTTPException(status_code=409, detail="This user is already a workspace member")
+    limits = {"free": 1, "pro": 1, "team": 10, "business": 50}
+    member_limit = limits.get(workspace.plan, 1)
+    member_count = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == workspace_id
+    ).count()
+    pending_count = db.query(models.OrganizationInvitation).filter(
+        models.OrganizationInvitation.org_id == workspace_id,
+        models.OrganizationInvitation.accepted_at.is_(None),
+        models.OrganizationInvitation.expires_at > datetime.now(timezone.utc),
+    ).count()
+    if member_count + pending_count >= member_limit:
+        raise HTTPException(status_code=403, detail=f"The {workspace.plan} plan allows {member_limit} member(s). Upgrade to invite more.")
+    token = secrets.token_urlsafe(32)
+    invitation = models.OrganizationInvitation(
+        org_id=workspace_id,
+        email=email,
+        role=payload.role,
+        token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+    )
+    db.add(invitation)
+    db.commit()
+    web_url = os.getenv("ENVFIX_WEB_URL", "http://localhost:5173").rstrip("/")
+    return {
+        "id": invitation.id,
+        "email": email,
+        "role": payload.role,
+        "expires_at": invitation.expires_at,
+        "invitation_url": f"{web_url}/?invite={token}",
+        "delivery": "copy_link",
+    }
+
+
+@router.post("/auth/invitations/accept")
+def accept_workspace_invitation(
+    payload: InvitationAccept,
+    user: models.User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    token_hash = hashlib.sha256(payload.token.encode("utf-8")).hexdigest()
+    invitation = db.query(models.OrganizationInvitation).filter(
+        models.OrganizationInvitation.token_hash == token_hash,
+        models.OrganizationInvitation.accepted_at.is_(None),
+        models.OrganizationInvitation.expires_at > datetime.now(timezone.utc),
+    ).first()
+    if not invitation:
+        raise HTTPException(status_code=404, detail="Invitation is invalid or expired")
+    if invitation.email.lower() != user.email.lower():
+        raise HTTPException(status_code=403, detail="Sign in with the email address this invitation was sent to")
+    existing = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == invitation.org_id,
+        models.OrganizationMembership.user_id == user.id,
+    ).first()
+    if not existing:
+        workspace = db.query(models.Organization).filter(
+            models.Organization.id == invitation.org_id
+        ).first()
+        limits = {"free": 1, "pro": 1, "team": 10, "business": 50}
+        member_limit = limits.get(workspace.plan, 1)
+        member_count = db.query(models.OrganizationMembership).filter(
+            models.OrganizationMembership.org_id == invitation.org_id
+        ).count()
+        if member_count >= member_limit:
+            raise HTTPException(status_code=403, detail="Workspace has reached its member limit")
+        db.add(models.OrganizationMembership(
+            user_id=user.id, org_id=invitation.org_id, role=invitation.role
+        ))
+    invitation.accepted_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"status": "accepted", "workspace_id": invitation.org_id, "role": invitation.role}
 
 
 @router.post("/auth/workspaces/{workspace_id}/teams", status_code=status.HTTP_201_CREATED)
