@@ -77,6 +77,19 @@ Example task body:
 
 This milestone is a durable task registry, **not yet an autonomous agent runner**. Tasks remain queued until a worker runtime is introduced. It does not call model providers, execute skills, or access external tools. The task and its creation/cancellation events are persisted in the database. Apply schema changes with `alembic upgrade head`.
 
+### Worker runtime primitives
+
+The backend also includes `execution_runtime.py`, which provides trusted worker code with:
+
+- Atomic task claiming (PostgreSQL `FOR UPDATE SKIP LOCKED` plus conditional-update guard).
+- Worker-owned leases and heartbeats.
+- Bounded retry attempts and delayed retry scheduling.
+- Recovery of expired leases after a worker process disappears.
+- Worker ownership checks before completing or failing a task.
+- Bounded result payloads and basic credential redaction in error summaries.
+
+These are runtime primitives, not a deployed worker service. An application must supply a trusted executor to `run_task_once()`. No model or skill code is loaded automatically. A supervisor, periodic heartbeat loop, provider gateway, permission checks and end-to-end execution tests remain follow-up work.
+
 ## Stripe setup (optional)
 Create recurring products/prices in Stripe, then configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID_PRO`, `STRIPE_PRICE_ID_TEAM`, `STRIPE_PRICE_ID_BUSINESS`, and `ENVFIX_WEB_URL`. Configure a Stripe webhook endpoint at `/billing/webhook` for `checkout.session.completed`, `customer.subscription.updated`, and `customer.subscription.deleted`. Checkout stays disabled until the secret key and webhook signing secret are present; each paid plan also needs its Price ID. Never expose Stripe secrets in the browser.
 
