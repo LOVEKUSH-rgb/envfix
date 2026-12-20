@@ -431,14 +431,26 @@ def create_workspace_invitation(
     )
     db.add(invitation)
     db.commit()
-    web_url = os.getenv("ENVFIX_WEB_URL", "http://localhost:5173").rstrip("/")
+    invitation_url = _frontend_link(invite=token)
+    delivery = "copy_link"
+    if os.getenv("SMTP_HOST") and os.getenv("SMTP_FROM"):
+        try:
+            _send_email(
+                email,
+                "You have been invited to an EnvFix workspace",
+                f"You were invited to join {workspace.name} as a {payload.role}. Accept the invitation within seven days: {invitation_url}",
+            )
+            delivery = "email"
+        except Exception:
+            # The workspace owner still receives a manual link if email delivery fails.
+            delivery = "copy_link"
     return {
         "id": invitation.id,
         "email": email,
         "role": payload.role,
         "expires_at": invitation.expires_at,
-        "invitation_url": _frontend_link(invite=token),
-        "delivery": "copy_link",
+        "invitation_url": invitation_url,
+        "delivery": delivery,
     }
 
 
