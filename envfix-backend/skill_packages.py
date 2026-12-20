@@ -14,7 +14,7 @@ from pathlib import PurePosixPath
 import re
 import stat
 from typing import Any
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
 import yaml
 
@@ -117,6 +117,74 @@ def _read_manifest(skill_md: str) -> tuple[dict[str, Any], str]:
     if not isinstance(version, (str, int, float)) or not str(version).strip() or len(str(version)) > 64:
         raise SkillPackageError("Skill version must be a non-empty string of at most 64 characters")
     return manifest, str(version)
+
+
+
+def select_skill_from_repository_archive(
+    archive_bytes: bytes,
+    skill_path: str | None = None,
+) -> bytes:
+    """Select one skill directory from a GitHub-generated repository ZIP.
+
+    The returned archive contains only the selected skill directory and keeps
+    ZIP metadata needed by the normal parser to reject symlinks and unsafe
+    entries. No repository files are extracted to disk.
+    """
+    if not archive_bytes or len(archive_bytes) > MAX_ARCHIVE_BYTES:
+        raise SkillPackageError("GitHub repository archive exceeds the 5 MB import limit")
+    try:
+        source = ZipFile(BytesIO(archive_bytes))
+    except (BadZipFile, OSError) as exc:
+        raise SkillPackageError("GitHub did not return a valid ZIP archive") from exc
+
+    with source:
+        files = [item for item in source.infolist() if not item.is_dir()]
+        candidates = []
+        for item in files:
+            safe_name = _safe_archive_path(item.filename)
+            if PurePosixPath(safe_name).name == "SKILL.md":
+                candidates.append((item, safe_name))
+
+        if skill_path:
+            requested = _safe_archive_path(skill_path.strip("/"))
+            if requested.endswith("/SKILL.md"):
+                requested = requested[:-len("/SKILL.md")].rstrip("/")
+            matches = [
+                pair for pair in candidates
+                if pair[1].endswith("/" + requested + "/SKILL.md")
+                or pair[1].endswith("/SKILL.md") and not requested
+            ]
+            if not matches:
+                raise SkillPackageError("No SKILL.md found at the requested repository path")
+            selected = matches[0]
+        else:
+            if len(candidates) != 1:
+                raise SkillPackageError(
+                    "Repository contains multiple skills; provide skill_path to select one"
+                )
+            selected = candidates[0]
+
+        selected_path = selected[1]
+        root_prefix = selected_path.split("/", 1)[0] + "/"
+        if not selected_path.startswith(root_prefix):
+            raise SkillPackageError("Repository archive has an invalid root directory")
+        package_prefix = selected_path[:-len("SKILL.md")]
+        output = BytesIO()
+        with ZipFile(output, "w") as target:
+            for item in files:
+                safe_name = _safe_archive_path(item.filename)
+                if not safe_name.startswith(package_prefix):
+                    continue
+                relative = safe_name[len(package_prefix):]
+                if not relative:
+                    continue
+                copied = ZipInfo(relative, date_time=item.date_time)
+                copied.compress_type = ZIP_DEFLATED
+                copied.external_attr = item.external_attr
+                copied.flag_bits = item.flag_bits
+                copied.create_system = item.create_system
+                target.writestr(copied, source.read(item))
+        return output.getvalue()
 
 
 def parse_skill_archive(archive_bytes: bytes) -> ParsedSkillPackage:
