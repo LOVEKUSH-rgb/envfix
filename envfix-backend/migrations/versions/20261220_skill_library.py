@@ -22,6 +22,8 @@ def upgrade():
             sa.Column("description", sa.Text(), nullable=False),
             sa.Column("version", sa.String(length=64), nullable=False),
             sa.Column("source_filename", sa.String(length=255), nullable=False),
+            sa.Column("source_type", sa.String(length=20), nullable=False, server_default="upload"),
+            sa.Column("source_url", sa.String(length=500), nullable=True),
             sa.Column("sha256_digest", sa.String(length=64), nullable=False),
             sa.Column("manifest_json", sa.JSON(), nullable=False),
             sa.Column("files_json", sa.JSON(), nullable=False),
@@ -32,6 +34,12 @@ def upgrade():
             sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
             sa.UniqueConstraint("workspace_id", "slug", "version", name="uq_skill_workspace_slug_version"),
         )
+
+    skill_columns = {item["name"] for item in inspect(bind).get_columns("skill_packages")}
+    if "source_type" not in skill_columns:
+        op.add_column("skill_packages", sa.Column("source_type", sa.String(length=20), nullable=False, server_default="upload"))
+    if "source_url" not in skill_columns:
+        op.add_column("skill_packages", sa.Column("source_url", sa.String(length=500), nullable=True))
 
     indexes = {item["name"] for item in inspect(bind).get_indexes("skill_packages")}
     for name, columns in (
@@ -48,6 +56,11 @@ def downgrade():
     if "skill_packages" not in inspect(bind).get_table_names():
         return
     indexes = {item["name"] for item in inspect(bind).get_indexes("skill_packages")}
+    columns = {item["name"] for item in inspect(bind).get_columns("skill_packages")}
+    if "source_url" in columns:
+        op.drop_column("skill_packages", "source_url")
+    if "source_type" in columns:
+        op.drop_column("skill_packages", "source_type")
     for name in (
         "ix_skill_packages_slug",
         "ix_skill_packages_created_by_user_id",
