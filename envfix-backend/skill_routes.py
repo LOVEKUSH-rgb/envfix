@@ -109,10 +109,10 @@ async def import_skill(
     if not filename.lower().endswith((".zip", ".skill")):
         raise HTTPException(status_code=415, detail="Upload a .zip or .skill package")
 
-    archive_bytes = await file.read(MAX_ARCHIVE_BYTES + 1)
-    if len(archive_bytes) > MAX_ARCHIVE_BYTES:
-        raise HTTPException(status_code=413, detail="Skill archive exceeds the 5 MB upload limit")
     try:
+        archive_bytes = await file.read(MAX_ARCHIVE_BYTES + 1)
+        if len(archive_bytes) > MAX_ARCHIVE_BYTES:
+            raise HTTPException(status_code=413, detail="Skill archive exceeds the 5 MB upload limit")
         parsed = parse_skill_archive(archive_bytes)
     except SkillPackageError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -161,32 +161,51 @@ async def import_skill_from_github(
     owner, repository_name = payload.repository.split("/", 1)
     archive_url = f"https://api.github.com/repos/{owner}/{repository_name}/zipball/{payload.ref}"
     archive_buffer = bytearray()
+    allowed_hosts = {"api.github.com", "codeload.github.com", "github.com"}
+    current_url = archive_url
     try:
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(20.0),
-            follow_redirects=True,
+            follow_redirects=False,
             headers={
                 "Accept": "application/vnd.github+json",
                 "User-Agent": "EnvFix-Skill-Importer",
                 "X-GitHub-Api-Version": "2022-11-28",
             },
         ) as client:
-            async with client.stream("GET", archive_url) as response:
-                if response.status_code == 404:
-                    raise HTTPException(status_code=404, detail="Public GitHub repository or ref not found")
-                if response.status_code == 403:
-                    raise HTTPException(status_code=429, detail="GitHub rate limit or access restriction reached")
-                if response.status_code >= 400:
-                    raise HTTPException(status_code=502, detail="GitHub could not provide the repository archive")
-                if response.url.host not in {"api.github.com", "codeload.github.com", "github.com"}:
-                    raise HTTPException(status_code=502, detail="GitHub archive redirected to an unsupported host")
-                content_length = response.headers.get("content-length")
-                if content_length and int(content_length) > MAX_ARCHIVE_BYTES:
-                    raise HTTPException(status_code=413, detail="GitHub repository archive exceeds the 5 MB limit")
-                async for chunk in response.aiter_bytes():
-                    archive_buffer.extend(chunk)
-                    if len(archive_buffer) > MAX_ARCHIVE_BYTES:
-                        raise HTTPException(status_code=413, detail="GitHub repository archive exceeds the 5 MB limit")
+            for redirect_number in range(4):
+                async with client.stream("GET", current_url) as response:
+                    if response.is_redirect:
+                        location = response.headers.get("location")
+                        if not location or redirect_number == 3:
+                            raise HTTPException(status_code=502, detail="GitHub returned an invalid archive redirect")
+                        next_url = response.url.join(location)
+                        if next_url.scheme != "https" or next_url.host not in allowed_hosts:
+                            raise HTTPException(status_code=502, detail="GitHub archive redirected to an unsupported host")
+                        current_url = str(next_url)
+                        continue
+                    if response.status_code == 404:
+                        raise HTTPException(status_code=404, detail="Public GitHub repository or ref not found")
+                    if response.status_code == 403:
+                        raise HTTPException(status_code=429, detail="GitHub rate limit or access restriction reached")
+                    if response.status_code >= 400:
+                        raise HTTPException(status_code=502, detail="GitHub could not provide the repository archive")
+                    if response.url.host not in allowed_hosts:
+                        raise HTTPException(status_code=502, detail="GitHub archive came from an unsupported host")
+                    content_length = response.headers.get("content-length")
+                    if content_length:
+                        try:
+                            if int(content_length) > MAX_ARCHIVE_BYTES:
+                                raise HTTPException(status_code=413, detail="GitHub repository archive exceeds the 5 MB limit")
+                        except ValueError:
+                            raise HTTPException(status_code=502, detail="GitHub returned an invalid content length")
+                    async for chunk in response.aiter_bytes():
+                        archive_buffer.extend(chunk)
+                        if len(archive_buffer) > MAX_ARCHIVE_BYTES:
+                            raise HTTPException(status_code=413, detail="GitHub repository archive exceeds the 5 MB limit")
+                    break
+            else:
+                raise HTTPException(status_code=502, detail="Too many GitHub archive redirects")
     except HTTPException:
         raise
     except httpx.HTTPError as exc:
