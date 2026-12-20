@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -32,11 +32,11 @@ class TaskCreate(BaseModel):
 
     @field_validator("title", "goal")
     @classmethod
-    def text_fields_must_not_be_blank(cls, value: str) -> str:
+    def text_fields_must_not_be_blank(cls, value: str, info: ValidationInfo) -> str:
         value = value.strip()
-        minimum = 3 if cls.__name__ == "TaskCreate" and value is not None else 1
-        if not value:
-            raise ValueError("value must not be blank")
+        minimum = 3 if info.field_name == "title" else 10
+        if len(value) < minimum:
+            raise ValueError(f"{info.field_name} must contain at least {minimum} non-space characters")
         return value
 
     @field_validator("context")
