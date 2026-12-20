@@ -249,6 +249,16 @@ def test_workspace_invitation_is_plan_limited_and_can_be_accepted(client):
     assert any(row["email"] == "teammate@example.com" and row["role"] == "member"
                for row in members.json()["items"])
 
+    removed = client.delete(
+        f"/auth/workspaces/{workspace_id}/members/{teammate['user']['id']}",
+        headers=owner_headers,
+    )
+    assert removed.status_code == 200
+    after_removal = client.get(
+        f"/auth/workspaces/{workspace_id}/members", headers=owner_headers
+    )
+    assert all(row["email"] != "teammate@example.com" for row in after_removal.json()["items"])
+
 
 def test_workspace_invitation_requires_matching_email(client):
     owner = register(client)
