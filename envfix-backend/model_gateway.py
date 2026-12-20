@@ -3,7 +3,6 @@
 Only fixed provider API hosts are contacted. Credentials are decrypted just in
 time and are never returned, logged or placed in URLs.
 """
-import math
 import uuid
 from typing import Any, Optional
 from urllib.parse import quote
@@ -177,7 +176,7 @@ async def generate(
                 status_code=400,
                 detail="Configure both input and output token prices on this provider connection before using a cost limit",
             )
-        estimated_input_tokens = max(1, math.ceil(len(payload.prompt.encode("utf-8")) / 2))
+        estimated_input_tokens = max(1, len(payload.prompt.encode("utf-8")))
         preflight_estimate = (
             estimated_input_tokens * input_rate
             + payload.max_output_tokens * output_rate
