@@ -20,6 +20,7 @@ from execution_runtime import (
     fail_task,
     heartbeat_task,
     recover_expired_leases,
+    _safe_error_summary,
     utcnow,
 )
 
@@ -138,3 +139,19 @@ def test_expired_lease_after_final_attempt_fails_task(runtime_task):
     db.refresh(task)
     assert counts == {"recovered": 0, "failed": 1, "cancelled": 0}
     assert task.status == "failed"
+
+
+
+def test_error_summary_redacts_common_api_credentials():
+    message = "Request failed: Bearer abc.def.ghi api_key=secret-value sk-abcdefghijklmnop"
+    safe = _safe_error_summary(message)
+    assert "abc.def.ghi" not in safe
+    assert "secret-value" not in safe
+    assert "sk-abcdefghijklmnop" not in safe
+
+
+def test_complete_task_rejects_oversized_result(runtime_task):
+    db, task_id = runtime_task
+    claim_next_task(db, "worker-a")
+    with pytest.raises(ValueError):
+        complete_task(db, task_id, "worker-a", {"large": "x" * 70000})
