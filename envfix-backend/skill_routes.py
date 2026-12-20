@@ -5,6 +5,7 @@ package scripts or treats package instructions as trusted system policy.
 """
 import re
 import uuid
+from urllib.parse import quote
 from typing import Optional
 
 import httpx
@@ -83,6 +84,8 @@ def _skill_summary(skill: models.SkillPackage, include_files: bool = False) -> d
         "description": skill.description,
         "version": skill.version,
         "source_filename": skill.source_filename,
+        "source_type": skill.source_type,
+        "source_url": skill.source_url,
         "sha256_digest": skill.sha256_digest,
         "risk_flags": skill.risk_flags_json or [],
         "review_status": skill.review_status,
@@ -128,6 +131,8 @@ async def import_skill(
         description=parsed.description,
         version=parsed.version,
         source_filename=filename,
+        source_type="upload",
+        source_url=None,
         sha256_digest=parsed.sha256_digest,
         manifest_json=parsed.manifest,
         files_json=parsed.files,
@@ -229,6 +234,11 @@ async def import_skill_from_github(
         description=parsed.description,
         version=parsed.version,
         source_filename=f"{owner}-{repository_name}-{parsed.slug}.skill",
+        source_type="github",
+        source_url=(
+            f"https://github.com/{owner}/{repository_name}/tree/{quote(payload.ref, safe='/')}"
+            + (f"/{quote(payload.skill_path.strip('/'), safe='/')}" if payload.skill_path else "")
+        ),
         sha256_digest=parsed.sha256_digest,
         manifest_json=parsed.manifest,
         files_json=parsed.files,
