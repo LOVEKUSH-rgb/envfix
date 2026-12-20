@@ -95,6 +95,7 @@ def get_workspace_billing(
         "subscription_status": workspace.subscription_status,
         "current_period_end": workspace.current_period_end,
         "billing_configured": _stripe_configured(),
+        "has_customer": bool(workspace.stripe_customer_id),
     }
 
 
