@@ -20,6 +20,7 @@ from skill_routes import router as skill_router, catalog_router as skill_catalog
 from provider_routes import router as provider_router
 from model_gateway import router as model_gateway_router
 from tool_gateway_routes import router as tool_gateway_router
+from task_lifecycle_routes import router as task_lifecycle_router
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
@@ -33,6 +34,7 @@ app.include_router(skill_catalog_router)
 app.include_router(provider_router)
 app.include_router(model_gateway_router)
 app.include_router(tool_gateway_router)
+app.include_router(task_lifecycle_router)
 
 @app.get("/health", tags=["operations"])
 def health_check():
