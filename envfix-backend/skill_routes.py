@@ -9,7 +9,7 @@ from typing import Optional
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -35,16 +35,18 @@ class GitHubSkillImportRequest(BaseModel):
     ref: str = "main"
     skill_path: Optional[str] = None
 
-    @classmethod
-    def model_validate(cls, value):
-        return super().model_validate(value)
-
+    @field_validator("repository")
     @classmethod
     def validate_repository(cls, value):
-        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", value):
+        if (
+            not isinstance(value, str)
+            or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", value)
+            or any(part in {".", ".."} for part in value.split("/"))
+        ):
             raise ValueError("repository must be a public GitHub owner/repository path")
         return value
 
+    @field_validator("ref")
     @classmethod
     def validate_ref(cls, value):
         if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,128}", value) or ".." in value:
