@@ -2,6 +2,12 @@
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy import inspect
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from database import Base  # noqa: E402
+import models  # noqa: F401,E402
 
 revision = "20261220_billing"
 down_revision = None
@@ -10,6 +16,8 @@ depends_on = None
 
 
 def upgrade():
+    # Bootstrap existing application tables on a new database; create_all is additive.
+    Base.metadata.create_all(bind=op.get_bind())
     inspector = inspect(op.get_bind())
     columns = {column["name"] for column in inspector.get_columns("organizations")}
     additions = [
