@@ -77,6 +77,32 @@ Example task body:
 
 This milestone is a durable task registry, **not yet an autonomous agent runner**. Tasks remain queued until a worker runtime is introduced. It does not call model providers, execute skills, or access external tools. The task and its creation/cancellation events are persisted in the database. Apply schema changes with `alembic upgrade head`.
 
+## Workspace skill library (initial package-ingestion milestone)
+
+All endpoints require a signed-in user who belongs to the target workspace.
+
+- `POST /api/workspaces/{workspace_id}/skills/import`: multipart upload of a ZIP or `.skill` archive.
+- `POST /api/workspaces/{workspace_id}/skills/import/github`: import one skill from a public GitHub repository using `repository`, optional `ref` and optional `skill_path`.
+- `GET /api/workspaces/{workspace_id}/skills`: list/search workspace skills; supports `q`, `enabled`, `limit` and `offset`.
+- `GET /api/workspaces/{workspace_id}/skills/{skill_id}`: inspect manifest and package files.
+- `POST /api/workspaces/{workspace_id}/skills/{skill_id}/enable`: requires `{"acknowledge_untrusted": true}`.
+- `POST /api/workspaces/{workspace_id}/skills/{skill_id}/disable`: disable a workspace skill.
+- `DELETE /api/workspaces/{workspace_id}/skills/{skill_id}`: remove a workspace skill.
+
+GitHub import example:
+
+```json
+{
+  "repository": "IdentityCop/car-negotiation-skill",
+  "ref": "main",
+  "skill_path": ""
+}
+```
+
+If a repository contains multiple skills, set `skill_path` to the selected skill directory, such as `skills/car-negotiation`. Only public GitHub repositories are supported by this initial importer.
+
+**Safety boundary:** package files are stored as inert UTF-8 text. The importer does not run scripts, install dependencies, or grant tools. It rejects unsafe archive paths, symlinks, encrypted entries, oversized/compression-bomb files, common credential files and detected hard-coded keys. Text is scanned for risky instruction patterns. Imported packages start disabled; enabling requires explicit acknowledgement that their content is untrusted. This library is not yet connected to an agent runtime.
+
 ### Worker runtime primitives
 
 The backend also includes `execution_runtime.py`, which provides trusted worker code with:
