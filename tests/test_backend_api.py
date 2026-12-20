@@ -15,12 +15,14 @@ BACKEND_DIR = Path(__file__).resolve().parents[1] / "envfix-backend"
 sys.path.insert(0, str(BACKEND_DIR))
 
 import models  # noqa: E402
+import auth_routes  # noqa: E402
 from database import Base, get_db  # noqa: E402
 from main import app  # noqa: E402
 
 
 @pytest.fixture()
 def client():
+    auth_routes._login_failure_buckets.clear()
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -41,6 +43,7 @@ def client():
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+    auth_routes._login_failure_buckets.clear()
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
 
