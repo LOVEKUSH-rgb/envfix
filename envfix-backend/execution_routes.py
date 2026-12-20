@@ -88,12 +88,13 @@ class TaskResponse(BaseModel):
 
 
 def _require_workspace_member(db: Session, workspace_id: int, user: models.User) -> None:
-    membership = db.query(models.OrganizationMembership.id).filter(
+    membership = db.query(models.OrganizationMembership).filter(
         models.OrganizationMembership.org_id == workspace_id,
         models.OrganizationMembership.user_id == user.id,
     ).first()
     if not membership:
         raise HTTPException(status_code=404, detail="Workspace not found")
+    return membership
 
 
 def _append_event(db, task, event_type, message, actor_user_id=None, payload=None):
@@ -155,7 +156,7 @@ def create_task(
     user: models.User = Depends(current_user),
 ):
     """Create a durable queued task for the configured execution worker."""
-    _require_workspace_member(db, workspace_id, user)
+    membership = _require_workspace_member(db, workspace_id, user)
 
     if idempotency_key is not None:
         idempotency_key = idempotency_key.strip()
@@ -171,6 +172,8 @@ def create_task(
     if payload.budget_limit_usd is not None and not payload.provider_connection_id:
         raise HTTPException(status_code=400, detail="Select a provider connection when setting a task budget")
     if payload.provider_connection_id:
+        if membership.role not in {"owner", "admin"}:
+            raise HTTPException(status_code=403, detail="Workspace owner or admin role required to queue paid model tasks")
         connection = db.query(models.ProviderConnection).filter(
             models.ProviderConnection.id == payload.provider_connection_id,
             models.ProviderConnection.workspace_id == workspace_id,
