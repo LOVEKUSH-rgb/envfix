@@ -96,6 +96,17 @@ def _require_workspace_member(db: Session, workspace_id: int, user: models.User)
         raise HTTPException(status_code=404, detail="Workspace not found")
 
 
+def _require_workspace_admin(db: Session, workspace_id: int, user: models.User) -> None:
+    membership = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.user_id == user.id,
+    ).first()
+    if not membership:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    if membership.role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Workspace owner or admin role required")
+
+
 def _get_skill(db: Session, workspace_id: int, skill_id: str) -> models.SkillPackage:
     skill = db.query(models.SkillPackage).filter(
         models.SkillPackage.id == skill_id,
@@ -394,7 +405,7 @@ def enable_skill(
     db: Session = Depends(get_db),
     user: models.User = Depends(current_user),
 ):
-    _require_workspace_member(db, workspace_id, user)
+    _require_workspace_admin(db, workspace_id, user)
     if not payload.acknowledge_untrusted:
         raise HTTPException(
             status_code=400,
@@ -415,7 +426,7 @@ def disable_skill(
     db: Session = Depends(get_db),
     user: models.User = Depends(current_user),
 ):
-    _require_workspace_member(db, workspace_id, user)
+    _require_workspace_admin(db, workspace_id, user)
     skill = _get_skill(db, workspace_id, skill_id)
     skill.enabled = False
     skill.review_status = "disabled"
@@ -431,7 +442,7 @@ def delete_skill(
     db: Session = Depends(get_db),
     user: models.User = Depends(current_user),
 ):
-    _require_workspace_member(db, workspace_id, user)
+    _require_workspace_admin(db, workspace_id, user)
     skill = _get_skill(db, workspace_id, skill_id)
     db.delete(skill)
     db.commit()
