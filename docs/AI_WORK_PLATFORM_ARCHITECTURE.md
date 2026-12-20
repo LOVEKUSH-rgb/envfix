@@ -91,6 +91,8 @@ Work Receipts, Cost and Quality Analytics
 - [x] Defend against path traversal, symlinks, encrypted entries, duplicate paths, ZIP bombs, oversized files and unsupported binary content.
 - [x] Reject common credential files and hard-coded API/private-key patterns.
 - [x] Scan package text for prompt override, secret access, shell execution, destructive command and exfiltration indicators.
+- [x] Ship an original starter catalog across research, software, education, business, writing, data, travel and consumer domains.
+- [x] Search and inspect built-in catalog entries and install them into a workspace.
 - [x] Store package manifests and UTF-8 files in a workspace-scoped library.
 - [x] List, inspect, enable, disable and delete imported packages.
 - [x] Require explicit acknowledgement that imported package content is untrusted before enabling.
