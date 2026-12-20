@@ -77,6 +77,26 @@ Example task body:
 
 This milestone is a durable task registry, **not yet an autonomous agent runner**. Tasks remain queued until a worker runtime is introduced. It does not call model providers, execute skills, or access external tools. The task and its creation/cancellation events are persisted in the database. Apply schema changes with `alembic upgrade head`.
 
+## Workspace model-provider credential vault
+
+Workspace owners and admins can register their own cloud-provider API keys. Supported providers in this initial vault are OpenAI, Anthropic, Google Gemini and Groq.
+
+- `GET /api/workspaces/{workspace_id}/providers`: list safe connection metadata only.
+- `POST /api/workspaces/{workspace_id}/providers`: save an encrypted provider key, label and default model.
+- `POST /api/workspaces/{workspace_id}/providers/{connection_id}/enable`: enable a connection.
+- `POST /api/workspaces/{workspace_id}/providers/{connection_id}/disable`: disable a connection.
+- `DELETE /api/workspaces/{workspace_id}/providers/{connection_id}`: delete a connection.
+
+Before accepting keys, configure a stable Fernet encryption key in the backend deployment environment. Generate one locally:
+
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Set the generated value as `ENVFIX_CREDENTIAL_ENCRYPTION_KEY` in your hosting provider's secret manager. Never commit it to Git, send it in chat, or put it in frontend code. Back it up securely: changing or losing this key makes existing encrypted provider credentials unreadable. The API returns only a masked key hint and never returns the raw or encrypted key.
+
+This milestone stores and manages credentials; it does **not yet call model APIs**. The model gateway, usage accounting, model routing and budget enforcement are follow-up work.
+
 ## Built-in skill catalog
 
 EnvFix ships a small provider-neutral starter catalog across research, software development, education, business, writing, data analysis, travel and consumer negotiation.
