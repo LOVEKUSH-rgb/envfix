@@ -28,10 +28,10 @@ SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SECRET_FILE_NAMES = {".env", ".env.local", ".env.production", "id_rsa", "id_ed25519", "credentials.json"}
 SECRET_PATTERNS = (
     re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----"),
-    re.compile(r"\\bgh[pousr]_[A-Za-z0-9]{30,}\\b"),
-    re.compile(r"\\bAKIA[0-9A-Z]{16}\\b"),
-    re.compile(r"\\bxox[baprs]-[A-Za-z0-9-]{20,}\\b"),
-    re.compile(r"\\bsk-[A-Za-z0-9_-]{24,}\\b"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{20,}\b"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{24,}\b"),
 )
 RISK_PATTERNS = {
     "prompt_override": re.compile(
@@ -73,7 +73,7 @@ class ParsedSkillPackage:
 
 
 def _safe_archive_path(name: str) -> str:
-    if not name or "\x00" in name or "\\" in name:
+    if not name or "\x00" in name or "\" in name:
         raise SkillPackageError("Archive contains an invalid path")
     path = PurePosixPath(name)
     if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
