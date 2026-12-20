@@ -80,7 +80,7 @@ def test_rejects_invalid_skill_slug():
 def test_rejects_non_utf8_package_files():
     archive = make_archive([
         ("SKILL.md", "---\nname: text-only\ndescription: Text only.\n---\n"),
-        ("image.bin", b"\\xff\\xfe"),
+        ("image.bin", bytes([255, 254])),
     ])
     with pytest.raises(SkillPackageError, match="UTF-8"):
         parse_skill_archive(archive)
