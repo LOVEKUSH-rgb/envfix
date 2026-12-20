@@ -267,9 +267,10 @@ def run_task_once(
     worker_id: str,
     executor: TaskExecutor,
     lease_seconds: int = 90,
+    require_provider_connection: bool = False,
 ) -> Optional[str]:
     """Claim and execute one task using an explicitly supplied trusted executor."""
-    task = claim_next_task(db, worker_id, lease_seconds)
+    task = claim_next_task(db, worker_id, lease_seconds, require_provider_connection)
     if task is None:
         return None
     task_id = task.id
