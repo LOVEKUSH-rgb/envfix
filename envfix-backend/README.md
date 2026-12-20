@@ -37,6 +37,7 @@ The API is available at http://localhost:8000, its health probe is http://localh
 - `GET /auth/workspaces/{id}/members`: list workspace members.
 - `POST /auth/workspaces/{id}/invitations`: create a seven-day, email-bound invitation link (owner/admin only).
 - `POST /auth/invitations/accept`: accept an invitation while signed in with the invited email address.
+- `POST /auth/workspaces/{id}/teams/{team_id}/rotate-key`: rotate a team CLI API key (owner/admin only); the new key is shown once.
 
 Invitation links are returned for the workspace admin to share manually; outbound email delivery is not configured. Free and Pro workspaces are limited to one member, Team to ten, and Business to fifty.
 - `GET /billing/plans`: publish tier metadata.
