@@ -2,12 +2,13 @@ import os
 import uuid
 from datetime import datetime, timezone
 import secrets
+import hashlib
 from typing import List
 from fastapi import FastAPI, Depends, HTTPException, Security
 from fastapi.security import APIKeyHeader
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
-from sqlalchemy import func, desc
+from sqlalchemy import func, desc, or_, and_
 
 from database import engine, Base, get_db
 import models
@@ -38,7 +39,11 @@ app.add_middleware(
 api_key_header = APIKeyHeader(name="X-API-Key")
 
 def get_team_by_api_key(api_key: str = Security(api_key_header), db: Session = Depends(get_db)) -> models.Team:
-    team = db.query(models.Team).filter(models.Team.api_key == api_key).first()
+    key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+    team = db.query(models.Team).filter(or_(
+        models.Team.api_key_hash == key_hash,
+        and_(models.Team.api_key_hash.is_(None), models.Team.api_key == api_key),
+    )).first()
     if not team:
         raise HTTPException(status_code=401, detail="Invalid API Key")
     return team
