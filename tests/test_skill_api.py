@@ -1,0 +1,182 @@
+"""Tests for the workspace skill library API."""
+import sys
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+BACKEND_DIR = Path(__file__).resolve().parents[1] / "envfix-backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+import auth_routes  # noqa: E402
+from database import Base, get_db  # noqa: E402
+from main import app  # noqa: E402
+
+
+@pytest.fixture()
+def client():
+    auth_routes._login_failure_buckets.clear()
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    testing_session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    def override_get_db():
+        db = testing_session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+    auth_routes._login_failure_buckets.clear()
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+
+def register(client, email):
+    response = client.post("/auth/register", json={
+        "full_name": "Skill Tester",
+        "email": email,
+        "password": "a-strong-test-password-123",
+        "workspace_name": "Skill Workspace",
+    })
+    assert response.status_code == 201, response.text
+    account = response.json()
+    return account, {"Authorization": f"Bearer {account['access_token']}"}
+
+
+def skill_archive(slug="research-helper", version="1.0.0"):
+    buffer = BytesIO()
+    with ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            "research-helper/SKILL.md",
+            f"---\nname: {slug}\ndescription: Help users conduct structured research.\nmetadata:\n  version: {version}\n---\n# Research Helper\n",
+        )
+        archive.writestr(
+            "research-helper/references/source-quality.md",
+            "# Source quality\nPrefer primary sources.\n",
+        )
+    return buffer.getvalue()
+
+
+def import_skill(client, workspace_id, headers, content=None, filename="research-helper.skill"):
+    return client.post(
+        f"/api/workspaces/{workspace_id}/skills/import",
+        headers=headers,
+        files={"file": (filename, content or skill_archive(), "application/zip")},
+    )
+
+
+def test_import_review_enable_disable_and_delete_skill(client):
+    account, headers = register(client, "skill-owner@example.com")
+    workspace_id = account["workspace"]["id"]
+
+    imported = import_skill(client, workspace_id, headers)
+    assert imported.status_code == 201, imported.text
+    skill = imported.json()
+    assert skill["slug"] == "research-helper"
+    assert skill["enabled"] is False
+    assert skill["review_status"] == "pending_review"
+
+    detail = client.get(
+        f"/api/workspaces/{workspace_id}/skills/{skill['id']}",
+        headers=headers,
+    )
+    assert detail.status_code == 200
+    assert "references/source-quality.md" in detail.json()["files"]
+
+    missing_ack = client.post(
+        f"/api/workspaces/{workspace_id}/skills/{skill['id']}/enable",
+        headers=headers,
+        json={"acknowledge_untrusted": False},
+    )
+    assert missing_ack.status_code == 400
+
+    enabled = client.post(
+        f"/api/workspaces/{workspace_id}/skills/{skill['id']}/enable",
+        headers=headers,
+        json={"acknowledge_untrusted": True},
+    )
+    assert enabled.status_code == 200
+    assert enabled.json()["enabled"] is True
+    assert enabled.json()["review_status"] == "acknowledged_untrusted"
+
+    listed = client.get(
+        f"/api/workspaces/{workspace_id}/skills?enabled=true",
+        headers=headers,
+    )
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+
+    disabled = client.post(
+        f"/api/workspaces/{workspace_id}/skills/{skill['id']}/disable",
+        headers=headers,
+    )
+    assert disabled.status_code == 200
+    assert disabled.json()["enabled"] is False
+
+    deleted = client.delete(
+        f"/api/workspaces/{workspace_id}/skills/{skill['id']}",
+        headers=headers,
+    )
+    assert deleted.status_code == 204
+
+
+def test_skill_library_is_workspace_isolated(client):
+    owner, owner_headers = register(client, "skill-owner2@example.com")
+    _, outsider_headers = register(client, "skill-outsider@example.com")
+    workspace_id = owner["workspace"]["id"]
+    skill = import_skill(client, workspace_id, owner_headers).json()
+
+    response = client.get(
+        f"/api/workspaces/{workspace_id}/skills",
+        headers=outsider_headers,
+    )
+    assert response.status_code == 404
+    response = client.get(
+        f"/api/workspaces/{workspace_id}/skills/{skill['id']}",
+        headers=outsider_headers,
+    )
+    assert response.status_code == 404
+
+
+def test_duplicate_skill_version_is_rejected(client):
+    account, headers = register(client, "skill-duplicate@example.com")
+    workspace_id = account["workspace"]["id"]
+    first = import_skill(client, workspace_id, headers)
+    second = import_skill(client, workspace_id, headers)
+    assert first.status_code == 201
+    assert second.status_code == 409
+
+
+def test_invalid_archive_and_filename_are_rejected(client):
+    account, headers = register(client, "skill-invalid@example.com")
+    workspace_id = account["workspace"]["id"]
+
+    invalid = import_skill(client, workspace_id, headers, content=b"not a zip")
+    assert invalid.status_code == 422
+
+    invalid_name = import_skill(
+        client, workspace_id, headers,
+        content=skill_archive("another-skill"),
+        filename="not-a-skill.exe",
+    )
+    assert invalid_name.status_code == 415
+
+
+def test_skill_routes_require_authentication(client):
+    response = client.get("/api/workspaces/1/skills")
+    assert response.status_code == 401
