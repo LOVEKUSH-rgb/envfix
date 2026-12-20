@@ -337,7 +337,7 @@ def list_workspace_members(
     rows = db.query(models.OrganizationMembership).filter(
         models.OrganizationMembership.org_id == workspace_id
     ).all()
-    return {"items": [
+    return {"current_user_role": membership.role, "items": [
         {"user_id": row.user.id, "email": row.user.email,
          "full_name": row.user.full_name, "role": row.role,
          "joined_at": row.created_at}
