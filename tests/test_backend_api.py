@@ -1,5 +1,6 @@
 """Integration tests for EnvFix SaaS account and workspace APIs."""
 import sys
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlparse, parse_qs
@@ -284,3 +285,67 @@ def test_team_api_key_rotation_invalidates_previous_key(client):
     }
     assert client.post("/events", headers={"X-API-Key": old_key}, json=payload).status_code == 401
     assert client.post("/events", headers={"X-API-Key": new_key}, json=payload).status_code == 200
+
+
+
+def test_production_email_verification_blocks_login_until_verified(client, monkeypatch):
+    monkeypatch.setenv("ENVFIX_REQUIRE_EMAIL_VERIFICATION", "true")
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM", "noreply@example.test")
+    sent = []
+    monkeypatch.setattr("auth_routes._send_email", lambda recipient, subject, body: sent.append(body))
+
+    response = client.post("/auth/register", json={
+        "full_name": "Verify User",
+        "email": "verify@example.com",
+        "password": "a-strong-test-password-123",
+        "workspace_name": "Verify Workspace",
+    })
+    assert response.status_code == 201
+    assert response.json()["verification_required"] is True
+    assert "access_token" not in response.json()
+    token = re.search(r"verify=([A-Za-z0-9_-]+)", sent[0]).group(1)
+
+    blocked = client.post("/auth/login", json={
+        "email": "verify@example.com",
+        "password": "a-strong-test-password-123",
+    })
+    assert blocked.status_code == 403
+
+    verified = client.get("/auth/verify-email", params={"token": token})
+    assert verified.status_code == 200
+    login = client.post("/auth/login", json={
+        "email": "verify@example.com",
+        "password": "a-strong-test-password-123",
+    })
+    assert login.status_code == 200
+
+
+def test_password_reset_uses_single_use_expiring_token(client, monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM", "noreply@example.test")
+    sent = []
+    monkeypatch.setattr("auth_routes._send_email", lambda recipient, subject, body: sent.append(body))
+    register(client, "reset@example.com")
+
+    request = client.post("/auth/password/forgot", json={"email": "reset@example.com"})
+    assert request.status_code == 200
+    token = re.search(r"reset=([A-Za-z0-9_-]+)", sent[0]).group(1)
+
+    changed = client.post("/auth/password/reset", json={
+        "token": token,
+        "new_password": "a-new-strong-password-456",
+    })
+    assert changed.status_code == 200
+    assert client.post("/auth/password/reset", json={
+        "token": token,
+        "new_password": "another-new-password-789",
+    }).status_code == 400
+    assert client.post("/auth/login", json={
+        "email": "reset@example.com",
+        "password": "a-strong-test-password-123",
+    }).status_code == 401
+    assert client.post("/auth/login", json={
+        "email": "reset@example.com",
+        "password": "a-new-strong-password-456",
+    }).status_code == 200
