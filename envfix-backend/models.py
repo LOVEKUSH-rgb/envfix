@@ -196,3 +196,24 @@ class SkillPackage(Base):
     enabled = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+
+class ProviderConnection(Base):
+    """Encrypted workspace-scoped connection to a cloud model provider."""
+    __tablename__ = "provider_connections"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "provider", "label", name="uq_provider_workspace_provider_label"),
+    )
+
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    provider = Column(String(32), nullable=False)
+    label = Column(String(80), nullable=False)
+    default_model = Column(String(120), nullable=False)
+    encrypted_api_key = Column(Text, nullable=False)
+    key_hint = Column(String(16), nullable=False)
+    is_enabled = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
