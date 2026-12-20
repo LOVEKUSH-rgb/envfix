@@ -106,3 +106,40 @@ def test_health_probe_is_available(client):
 def test_protected_account_routes_require_authentication(client):
     assert client.get("/auth/me").status_code == 401
     assert client.get("/auth/overview").status_code == 401
+
+
+
+def test_billing_requires_authentication(client):
+    assert client.get("/billing/workspace/1").status_code == 401
+    assert client.post("/billing/checkout", json={"workspace_id": 1, "plan": "pro"}).status_code == 401
+
+
+def test_billing_status_and_disabled_checkout(client, monkeypatch):
+    monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
+    monkeypatch.delenv("STRIPE_WEBHOOK_SECRET", raising=False)
+    account = register(client)
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    workspace_id = account["workspace"]["id"]
+
+    status_response = client.get(f"/billing/workspace/{workspace_id}", headers=headers)
+    assert status_response.status_code == 200
+    assert status_response.json()["plan"] == "free"
+    assert status_response.json()["billing_configured"] is False
+
+    checkout = client.post(
+        "/billing/checkout",
+        headers=headers,
+        json={"workspace_id": workspace_id, "plan": "pro"},
+    )
+    assert checkout.status_code == 503
+
+
+def test_billing_rejects_unknown_plan(client):
+    account = register(client)
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    response = client.post(
+        "/billing/checkout",
+        headers=headers,
+        json={"workspace_id": account["workspace"]["id"], "plan": "enterprise"},
+    )
+    assert response.status_code == 422
