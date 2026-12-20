@@ -300,6 +300,13 @@ def reset_password(payload: PasswordResetConfirm, db: Session = Depends(get_db))
     db.commit()
     return {"status": "password_updated", "message": "Password updated. Sign in with your new password."}
 
+@router.post("/auth/logout")
+def logout(user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    """Revoke all active sessions for this account."""
+    user.auth_version += 1
+    db.commit()
+    return {"status": "signed_out", "message": "All active sessions have been revoked."}
+
 @router.get("/auth/me")
 def me(user: models.User = Depends(current_user), db: Session = Depends(get_db)):
     return {"user": _user_data(user), "workspaces": _memberships(user, db)}
