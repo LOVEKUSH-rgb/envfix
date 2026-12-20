@@ -67,6 +67,12 @@ class TaskResponse(BaseModel):
     context: dict[str, Any]
     budget_limit_usd: Optional[float]
     max_steps: int
+    max_attempts: int
+    attempt_count: int
+    worker_id: Optional[str]
+    lease_expires_at: Optional[datetime]
+    heartbeat_at: Optional[datetime]
+    next_attempt_at: Optional[datetime]
     result: Optional[dict[str, Any]]
     error_summary: Optional[str]
     created_at: datetime
@@ -106,6 +112,12 @@ def _task_response(task, include_events=False):
         "context": task.context_json or {},
         "budget_limit_usd": task.budget_limit_usd,
         "max_steps": task.max_steps,
+        "max_attempts": task.max_attempts,
+        "attempt_count": task.attempt_count,
+        "worker_id": task.worker_id,
+        "lease_expires_at": task.lease_expires_at,
+        "heartbeat_at": task.heartbeat_at,
+        "next_attempt_at": task.next_attempt_at,
         "result": task.result_json,
         "error_summary": task.error_summary,
         "created_at": task.created_at,
