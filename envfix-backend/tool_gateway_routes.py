@@ -1,0 +1,367 @@
+"""Workspace-scoped tool registry, permission grants and human approval control plane.
+
+This module deliberately does not execute tools. It establishes the authorization
+and approval records that a later isolated tool runner must enforce.
+"""
+import json
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.orm import Session
+
+import models
+from auth_routes import current_user
+from database import get_db
+
+router = APIRouter(prefix="/api/workspaces/{workspace_id}/tools", tags=["tool gateway"])
+
+# Only tools explicitly registered here can receive grants or approval requests.
+TOOL_REGISTRY = {
+    "workspace.tasks.list": {
+        "description": "List recent tasks in the current workspace.",
+        "category": "workspace",
+        "risk": "read",
+        "approval_required": False,
+        "execution_available": False,
+    },
+    "workspace.tasks.read": {
+        "description": "Read one task and its event history in the current workspace.",
+        "category": "workspace",
+        "risk": "read",
+        "approval_required": False,
+        "execution_available": False,
+    },
+    "workspace.skills.list": {
+        "description": "List installed skill packages in the current workspace.",
+        "category": "skills",
+        "risk": "read",
+        "approval_required": False,
+        "execution_available": False,
+    },
+    "workspace.files.write": {
+        "description": "Write or replace a file in an explicitly selected workspace project.",
+        "category": "files",
+        "risk": "write",
+        "approval_required": True,
+        "execution_available": False,
+    },
+    "browser.navigate": {
+        "description": "Navigate an isolated browser to a user-approved destination.",
+        "category": "browser",
+        "risk": "external",
+        "approval_required": True,
+        "execution_available": False,
+    },
+}
+
+SENSITIVE_ARGUMENT_KEYS = {
+    "api_key", "apikey", "access_token", "refresh_token", "token",
+    "password", "secret", "authorization", "credential", "private_key",
+}
+
+
+class GrantCreate(BaseModel):
+    user_id: int = Field(gt=0)
+    tool_name: str = Field(min_length=3, max_length=120)
+    enabled: bool = True
+
+
+class ApprovalCreate(BaseModel):
+    tool_name: str = Field(min_length=3, max_length=120)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    reason: str = Field(min_length=8, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def reason_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 8:
+            raise ValueError("reason must contain at least 8 non-space characters")
+        return value
+
+    @field_validator("arguments")
+    @classmethod
+    def arguments_are_bounded_and_secret_free(cls, value: dict[str, Any]) -> dict[str, Any]:
+        try:
+            encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("arguments must contain JSON-compatible values") from exc
+        if len(encoded.encode("utf-8")) > 16384:
+            raise ValueError("arguments must be 16 KB or smaller")
+
+        def inspect_keys(item):
+            if isinstance(item, dict):
+                for key, child in item.items():
+                    if str(key).lower().replace("-", "_") in SENSITIVE_ARGUMENT_KEYS:
+                        raise ValueError("arguments must not contain credentials or secret fields")
+                    inspect_keys(child)
+            elif isinstance(item, list):
+                for child in item:
+                    inspect_keys(child)
+
+        inspect_keys(value)
+        return value
+
+
+def _membership(db: Session, workspace_id: int, user: models.User):
+    membership = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.user_id == user.id,
+    ).first()
+    if not membership:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return membership
+
+
+def _require_admin(membership):
+    if membership.role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Workspace owner or admin role required")
+
+
+def _registered_tool(tool_name: str):
+    tool = TOOL_REGISTRY.get(tool_name)
+    if not tool:
+        raise HTTPException(status_code=404, detail="Registered tool not found")
+    return tool
+
+
+def _audit(db, workspace_id, actor_id, tool_name, event_type, summary, approval_id=None, metadata=None):
+    db.add(models.ToolAuditEvent(
+        workspace_id=workspace_id,
+        actor_user_id=actor_id,
+        approval_id=approval_id,
+        tool_name=tool_name,
+        event_type=event_type,
+        summary=summary,
+        metadata_json=metadata or {},
+    ))
+
+
+def _approval_data(item):
+    return {
+        "id": item.id,
+        "workspace_id": item.workspace_id,
+        "requested_by_user_id": item.requested_by_user_id,
+        "reviewed_by_user_id": item.reviewed_by_user_id,
+        "tool_name": item.tool_name,
+        "arguments": item.arguments_json or {},
+        "reason": item.reason,
+        "status": item.status,
+        "expires_at": item.expires_at,
+        "reviewed_at": item.reviewed_at,
+        "created_at": item.created_at,
+    }
+
+
+@router.get("/catalog")
+def list_tool_catalog(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    _membership(db, workspace_id, user)
+    grants = db.query(models.WorkspaceToolGrant).filter(
+        models.WorkspaceToolGrant.workspace_id == workspace_id,
+        models.WorkspaceToolGrant.user_id == user.id,
+        models.WorkspaceToolGrant.is_enabled.is_(True),
+    ).all()
+    granted = {item.tool_name for item in grants}
+    return [
+        {"name": name, **definition, "granted_to_current_user": name in granted}
+        for name, definition in TOOL_REGISTRY.items()
+    ]
+
+
+@router.get("/grants")
+def list_tool_grants(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    membership = _membership(db, workspace_id, user)
+    _require_admin(membership)
+    rows = db.query(models.WorkspaceToolGrant).filter(
+        models.WorkspaceToolGrant.workspace_id == workspace_id
+    ).order_by(models.WorkspaceToolGrant.created_at.desc()).limit(500).all()
+    return [{
+        "id": row.id, "user_id": row.user_id, "tool_name": row.tool_name,
+        "is_enabled": row.is_enabled, "granted_by_user_id": row.granted_by_user_id,
+        "created_at": row.created_at, "updated_at": row.updated_at,
+    } for row in rows]
+
+
+@router.post("/grants", status_code=status.HTTP_200_OK)
+def set_tool_grant(
+    workspace_id: int,
+    payload: GrantCreate,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    membership = _membership(db, workspace_id, user)
+    _require_admin(membership)
+    _registered_tool(payload.tool_name)
+    target = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.user_id == payload.user_id,
+    ).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Workspace member not found")
+
+    grant = db.query(models.WorkspaceToolGrant).filter(
+        models.WorkspaceToolGrant.workspace_id == workspace_id,
+        models.WorkspaceToolGrant.user_id == payload.user_id,
+        models.WorkspaceToolGrant.tool_name == payload.tool_name,
+    ).first()
+    if grant is None:
+        grant = models.WorkspaceToolGrant(
+            id=str(uuid.uuid4()), workspace_id=workspace_id, user_id=payload.user_id,
+            tool_name=payload.tool_name, granted_by_user_id=user.id,
+            is_enabled=payload.enabled,
+        )
+        db.add(grant)
+    else:
+        grant.is_enabled = payload.enabled
+        grant.granted_by_user_id = user.id
+
+    _audit(db, workspace_id, user.id, payload.tool_name,
+           "tool.grant_enabled" if payload.enabled else "tool.grant_disabled",
+           "Workspace tool permission updated.",
+           metadata={"target_user_id": payload.user_id, "enabled": payload.enabled})
+    db.commit()
+    db.refresh(grant)
+    return {"id": grant.id, "user_id": grant.user_id, "tool_name": grant.tool_name,
+            "is_enabled": grant.is_enabled, "granted_by_user_id": grant.granted_by_user_id}
+
+
+@router.post("/approvals", status_code=status.HTTP_201_CREATED)
+def request_tool_approval(
+    workspace_id: int,
+    payload: ApprovalCreate,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    _membership(db, workspace_id, user)
+    definition = _registered_tool(payload.tool_name)
+    if not definition["approval_required"]:
+        raise HTTPException(status_code=400, detail="This registered tool does not require an approval request")
+    if not definition["execution_available"]:
+        # Do not imply that approval enables execution before a sandboxed runner exists.
+        pass
+    grant = db.query(models.WorkspaceToolGrant).filter(
+        models.WorkspaceToolGrant.workspace_id == workspace_id,
+        models.WorkspaceToolGrant.user_id == user.id,
+        models.WorkspaceToolGrant.tool_name == payload.tool_name,
+        models.WorkspaceToolGrant.is_enabled.is_(True),
+    ).first()
+    if not grant:
+        raise HTTPException(status_code=403, detail="A workspace admin must grant access to this tool first")
+
+    approval = models.ToolApproval(
+        id=str(uuid.uuid4()), workspace_id=workspace_id,
+        requested_by_user_id=user.id, tool_name=payload.tool_name,
+        arguments_json=payload.arguments, reason=payload.reason,
+        status="pending", expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+    )
+    db.add(approval)
+    db.flush()
+    _audit(db, workspace_id, user.id, payload.tool_name, "tool.approval_requested",
+           "Approval requested for a registered tool action.", approval_id=approval.id,
+           metadata={"risk": definition["risk"]})
+    db.commit()
+    db.refresh(approval)
+    return _approval_data(approval)
+
+
+@router.get("/approvals")
+def list_tool_approvals(
+    workspace_id: int,
+    status_filter: str | None = Query(default=None, alias="status", pattern="^(pending|approved|denied|expired)$"),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    membership = _membership(db, workspace_id, user)
+    query = db.query(models.ToolApproval).filter(models.ToolApproval.workspace_id == workspace_id)
+    if membership.role not in {"owner", "admin"}:
+        query = query.filter(models.ToolApproval.requested_by_user_id == user.id)
+    if status_filter:
+        query = query.filter(models.ToolApproval.status == status_filter)
+    rows = query.order_by(models.ToolApproval.created_at.desc()).limit(limit).all()
+    now = datetime.now(timezone.utc)
+    result = []
+    for row in rows:
+        if row.status == "pending" and row.expires_at <= now:
+            row.status = "expired"
+        result.append(_approval_data(row))
+    db.commit()
+    return result
+
+
+def _review_approval(workspace_id, approval_id, decision, db, user):
+    membership = _membership(db, workspace_id, user)
+    _require_admin(membership)
+    approval = db.query(models.ToolApproval).filter(
+        models.ToolApproval.id == approval_id,
+        models.ToolApproval.workspace_id == workspace_id,
+    ).first()
+    if not approval:
+        raise HTTPException(status_code=404, detail="Approval request not found")
+    if approval.status != "pending":
+        raise HTTPException(status_code=409, detail=f"Approval is already {approval.status}")
+    now = datetime.now(timezone.utc)
+    if approval.expires_at <= now:
+        approval.status = "expired"
+        db.commit()
+        raise HTTPException(status_code=409, detail="Approval request has expired")
+    if approval.requested_by_user_id == user.id:
+        raise HTTPException(status_code=403, detail="A different workspace admin must review this request")
+
+    approval.status = decision
+    approval.reviewed_by_user_id = user.id
+    approval.reviewed_at = now
+    _audit(db, workspace_id, user.id, approval.tool_name,
+           "tool.approval_" + decision,
+           "Workspace admin reviewed a tool approval request.",
+           approval_id=approval.id)
+    db.commit()
+    db.refresh(approval)
+    return _approval_data(approval)
+
+
+@router.post("/approvals/{approval_id}/approve")
+def approve_tool_request(
+    workspace_id: int, approval_id: str,
+    db: Session = Depends(get_db), user: models.User = Depends(current_user),
+):
+    return _review_approval(workspace_id, approval_id, "approved", db, user)
+
+
+@router.post("/approvals/{approval_id}/deny")
+def deny_tool_request(
+    workspace_id: int, approval_id: str,
+    db: Session = Depends(get_db), user: models.User = Depends(current_user),
+):
+    return _review_approval(workspace_id, approval_id, "denied", db, user)
+
+
+@router.get("/audit")
+def list_tool_audit(
+    workspace_id: int,
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    membership = _membership(db, workspace_id, user)
+    _require_admin(membership)
+    rows = db.query(models.ToolAuditEvent).filter(
+        models.ToolAuditEvent.workspace_id == workspace_id
+    ).order_by(models.ToolAuditEvent.created_at.desc(), models.ToolAuditEvent.id.desc()).limit(limit).all()
+    return [{
+        "id": row.id, "actor_user_id": row.actor_user_id, "approval_id": row.approval_id,
+        "tool_name": row.tool_name, "event_type": row.event_type,
+        "summary": row.summary, "metadata": row.metadata_json or {},
+        "created_at": row.created_at,
+    } for row in rows]
