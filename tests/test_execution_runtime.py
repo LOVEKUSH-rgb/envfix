@@ -155,3 +155,16 @@ def test_complete_task_rejects_oversized_result(runtime_task):
     claim_next_task(db, "worker-a")
     with pytest.raises(ValueError):
         complete_task(db, task_id, "worker-a", {"large": "x" * 70000})
+
+
+
+def test_worker_can_skip_tasks_without_provider_configuration(runtime_task):
+    db, task_id = runtime_task
+    claimed = claim_next_task(
+        db,
+        "model-worker",
+        require_provider_connection=True,
+    )
+    assert claimed is None
+    task = db.query(models.AgentTask).filter_by(id=task_id).one()
+    assert task.status == "queued"
