@@ -1,5 +1,6 @@
 """Account and workspace endpoints for EnvFix."""
 import uuid
+import os
 import secrets
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -170,12 +171,13 @@ def account_overview(user: models.User = Depends(current_user), db: Session = De
 
 @router.get("/billing/plans")
 def billing_plans():
-    return {"currency": "USD", "billing_status": "not_configured", "plans": [
+    configured = bool(os.getenv("STRIPE_SECRET_KEY") and os.getenv("STRIPE_WEBHOOK_SECRET"))
+    return {"currency": "USD", "billing_status": "configured" if configured else "not_configured", "plans": [
         {"id": "free", "name": "Free", "price_monthly": 0, "limits": {"events": 100, "members": 1},
          "features": ["Local diagnostics", "Core fix suggestions", "Personal history"]},
-        {"id": "pro", "name": "Pro", "price_monthly": 12, "limits": {"events": 2000, "members": 1},
+        {"id": "pro", "name": "Pro", "price_monthly": 12, "checkout_enabled": configured and bool(os.getenv("STRIPE_PRICE_ID_PRO")), "limits": {"events": 2000, "members": 1},
          "features": ["Cloud diagnostics", "Project insights", "Priority processing"]},
-        {"id": "team", "name": "Team", "price_monthly": 39, "limits": {"events": 10000, "members": 10},
+        {"id": "team", "name": "Team", "price_monthly": 39, "checkout_enabled": configured and bool(os.getenv("STRIPE_PRICE_ID_TEAM")), "limits": {"events": 10000, "members": 10},
          "features": ["Shared workspaces", "Team analytics", "Centralized usage"]},
-        {"id": "business", "name": "Business", "price_monthly": 99, "limits": {"events": 50000, "members": 50},
+        {"id": "business", "name": "Business", "price_monthly": 99, "checkout_enabled": configured and bool(os.getenv("STRIPE_PRICE_ID_BUSINESS")), "limits": {"events": 50000, "members": 50},
          "features": ["Organization analytics", "Policy controls", "Usage reporting"]}]}
