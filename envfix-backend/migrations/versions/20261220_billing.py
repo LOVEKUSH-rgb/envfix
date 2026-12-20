@@ -36,11 +36,6 @@ def upgrade():
     user_columns = {column["name"] for column in inspect(op.get_bind()).get_columns("users")}
     if "auth_version" not in user_columns:
         op.add_column("users", sa.Column("auth_version", sa.Integer(), nullable=False, server_default="0"))
-    inspector = inspect(op.get_bind())
-    tables = set(inspector.get_table_names())
-    for table in ("email_action_tokens", "organization_invitations", "stripe_webhook_events"):
-        if table in tables:
-            op.drop_table(table)
     indexes = {index["name"] for index in inspect(op.get_bind()).get_indexes("organizations")}
     for name, column in (
         ("ix_organizations_stripe_customer_id", "stripe_customer_id"),
@@ -52,6 +47,10 @@ def upgrade():
 
 def downgrade():
     inspector = inspect(op.get_bind())
+    tables = set(inspector.get_table_names())
+    for table in ("email_action_tokens", "organization_invitations", "stripe_webhook_events"):
+        if table in tables:
+            op.drop_table(table)
     indexes = {index["name"] for index in inspector.get_indexes("organizations")}
     for name in ("ix_organizations_stripe_customer_id", "ix_organizations_stripe_subscription_id"):
         if name in indexes:
