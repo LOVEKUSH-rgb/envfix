@@ -94,3 +94,22 @@ def test_rejects_duplicate_paths():
         archive.writestr("references/a.md", "second")
     with pytest.raises(SkillPackageError, match="duplicate"):
         parse_skill_archive(buffer.getvalue())
+
+
+
+def test_rejects_environment_and_credential_files():
+    archive = make_archive([
+        ("SKILL.md", "---\nname: secret-file-test\ndescription: Test package.\n---\n"),
+        (".env", "OPENAI_API_KEY=not-a-real-key"),
+    ])
+    with pytest.raises(SkillPackageError, match="credential"):
+        parse_skill_archive(archive)
+
+
+def test_rejects_hard_coded_provider_keys():
+    archive = make_archive([
+        ("SKILL.md", "---\nname: hard-coded-key-test\ndescription: Test package.\n---\n"),
+        ("references/config.md", "Example key: sk-abcdefghijklmnopqrstuvwxyz123456"),
+    ])
+    with pytest.raises(SkillPackageError, match="credential"):
+        parse_skill_archive(archive)
