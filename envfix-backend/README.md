@@ -232,3 +232,20 @@ python -m execution_worker
 ```
 
 The worker currently performs one provider model call per task. It has no browser, shell, filesystem, MCP or external application tools, and it does not yet implement multi-step agent planning, automatic provider routing or hard provider-side spend caps. Keep provider keys and the Fernet key in a secret manager for production.
+
+
+## Workspace tool gateway: permissions and approvals
+
+The first tool-gateway milestone adds a workspace-scoped registry and authorization control plane. It does **not** execute tools yet; every registry entry currently reports `execution_available: false`. A later isolated runner must re-check grants and approval state immediately before any side effect.
+
+- `GET /api/workspaces/{workspace_id}/tools/catalog`: list registered tools and whether the signed-in user has a grant.
+- `GET /api/workspaces/{workspace_id}/tools/grants`: list workspace grants (owner/admin only).
+- `POST /api/workspaces/{workspace_id}/tools/grants`: create or update a user's grant (owner/admin only). Body: `{"user_id": 12, "tool_name": "workspace.files.write", "enabled": true}`.
+- `POST /api/workspaces/{workspace_id}/tools/approvals`: request approval for a registered side-effecting tool. Requires an enabled grant; approval expires after 24 hours.
+- `GET /api/workspaces/{workspace_id}/tools/approvals`: list approval requests; members see only their own, workspace admins see all.
+- `POST /api/workspaces/{workspace_id}/tools/approvals/{approval_id}/approve` and `/deny`: admin review. The requester cannot approve their own request.
+- `GET /api/workspaces/{workspace_id}/tools/audit`: inspect permission and approval events (owner/admin only).
+
+The registry starts with read-only workspace task/skill capabilities and gated file-write/browser-navigation capabilities. Grants are workspace- and user-scoped. Approval arguments are bounded to 16 KB and reject common credential-bearing field names; secrets must never be passed as tool arguments. Audit entries record decisions and metadata, not provider credentials.
+
+Apply the schema with `alembic upgrade head`. This control plane is intentionally separate from execution: an approved request is **not** a command to run, and no browser, filesystem, shell, or external API tool is invoked by these endpoints.
