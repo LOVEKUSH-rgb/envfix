@@ -28,9 +28,9 @@ services:
       context: .
       dockerfile: Dockerfile
     environment:
-      ENVFIX_ENV: development
+      ENVFIX_ENV: ${ENVFIX_ENV:-development}
       REDIS_URL: ${REDIS_URL:-redis://cache:6379/0}
-      ENVFIX_AUTH_SECRET: ${ENVFIX_AUTH_SECRET:-local-development-secret-change-before-deploy-123456}
+      ENVFIX_AUTH_SECRET: ${ENVFIX_AUTH_SECRET:-}
       DATABASE_URL: postgresql+psycopg2://envfix:${POSTGRES_PASSWORD:-envfix_local_only}@db:5432/envfix_analytics
       ENVFIX_CORS_ORIGINS: ${ENVFIX_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       ENVFIX_WEB_URL: ${ENVFIX_WEB_URL:-http://localhost:5173}
