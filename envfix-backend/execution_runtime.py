@@ -7,7 +7,10 @@ A trusted application-level executor must be supplied to run_task_once().
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
-from sqlalchemy import and_, or_, update
+import json
+import re
+
+from sqlalchemy import or_, update
 from sqlalchemy.orm import Session
 
 import models
@@ -93,6 +96,8 @@ def heartbeat_task(
     worker_id: str,
     lease_seconds: int = 90,
 ) -> bool:
+    if lease_seconds < 10 or lease_seconds > 3600:
+        raise ValueError("lease_seconds must be between 10 and 3600")
     now = utcnow()
     result = db.execute(
         update(models.AgentTask)
@@ -117,6 +122,11 @@ def complete_task(
     worker_id: str,
     result_json: dict[str, Any],
 ) -> bool:
+    if not isinstance(result_json, dict):
+        raise TypeError("result_json must be a JSON object")
+    encoded_result = json.dumps(result_json, ensure_ascii=False)
+    if len(encoded_result.encode("utf-8")) > 65536:
+        raise ValueError("task result must be 64 KB or smaller")
     task = db.query(models.AgentTask).filter(
         models.AgentTask.id == task_id,
         models.AgentTask.worker_id == worker_id,
@@ -140,6 +150,15 @@ def complete_task(
            {"previous_status": previous_status})
     db.commit()
     return True
+
+
+def _safe_error_summary(value: str) -> str:
+    # Keep diagnostics useful without persisting common credential formats.
+    value = str(value)
+    value = re.sub(r"(?i)(bearer\\s+)[A-Za-z0-9._~+/-]+=*", r"\\1[REDACTED]", value)
+    value = re.sub(r"(?i)\\b(sk-[A-Za-z0-9_-]{12,})\\b", "[REDACTED_API_KEY]", value)
+    value = re.sub(r"(?i)(api[_-]?key\\s*[:=]\\s*)[^\\s,;]+", r"\\1[REDACTED]", value)
+    return value[:4000]
 
 
 def fail_task(
@@ -175,7 +194,7 @@ def fail_task(
         event_type = "task.failed"
         message = "Task exhausted its retry attempts."
 
-    task.error_summary = error_summary[:4000]
+    task.error_summary = _safe_error_summary(error_summary)
     task.worker_id = None
     task.lease_expires_at = None
     task.heartbeat_at = now
