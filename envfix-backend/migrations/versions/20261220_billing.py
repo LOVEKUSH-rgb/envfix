@@ -37,7 +37,11 @@ def upgrade():
     if "auth_version" not in user_columns:
         op.add_column("users", sa.Column("auth_version", sa.Integer(), nullable=False, server_default="0"))
     inspector = inspect(op.get_bind())
-    indexes = {index["name"] for index in inspector.get_indexes("organizations")}
+    tables = set(inspector.get_table_names())
+    for table in ("email_action_tokens", "organization_invitations", "stripe_webhook_events"):
+        if table in tables:
+            op.drop_table(table)
+    indexes = {index["name"] for index in inspect(op.get_bind()).get_indexes("organizations")}
     for name, column in (
         ("ix_organizations_stripe_customer_id", "stripe_customer_id"),
         ("ix_organizations_stripe_subscription_id", "stripe_subscription_id"),
@@ -53,6 +57,11 @@ def downgrade():
         if name in indexes:
             op.drop_index(name, table_name="organizations")
     columns = {column["name"] for column in inspect(op.get_bind()).get_columns("organizations")}
+    user_columns = {column["name"] for column in inspect(op.get_bind()).get_columns("users")}
+    if "auth_version" in user_columns:
+        op.drop_column("users", "auth_version")
+    if "email_verified" in user_columns:
+        op.drop_column("users", "email_verified")
     for name in ("current_period_end", "stripe_subscription_id", "stripe_customer_id",
                  "subscription_status", "plan"):
         if name in columns:
