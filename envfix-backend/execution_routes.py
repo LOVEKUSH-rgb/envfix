@@ -196,6 +196,7 @@ def create_task(
         context_json=payload.context,
         budget_limit_usd=payload.budget_limit_usd,
         max_steps=payload.max_steps,
+        max_attempts=1 if payload.provider_connection_id else 3,
         idempotency_key=idempotency_key,
     )
     try:
