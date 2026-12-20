@@ -31,6 +31,7 @@ def test_execute_with_heartbeat_refreshes_lease_while_executor_runs(monkeypatch)
         30,
         FakeSession,
         lambda task: (time.sleep(0.055) or {"ok": True}),
+        heartbeat_interval_seconds=0.01,
     )
 
     assert result == {"ok": True}
@@ -52,4 +53,5 @@ def test_execute_with_heartbeat_rejects_lost_lease(monkeypatch):
             30,
             FakeSession,
             lambda task: (time.sleep(0.04) or {"ok": True}),
+            heartbeat_interval_seconds=0.01,
         )
