@@ -73,7 +73,7 @@ class ParsedSkillPackage:
 
 
 def _safe_archive_path(name: str) -> str:
-    if not name or "\x00" in name or "\" in name:
+    if not name or "\x00" in name or "\\" in name:
         raise SkillPackageError("Archive contains an invalid path")
     path = PurePosixPath(name)
     if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
