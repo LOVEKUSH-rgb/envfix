@@ -326,7 +326,8 @@ def test_password_reset_uses_single_use_expiring_token(client, monkeypatch):
     monkeypatch.setenv("SMTP_FROM", "noreply@example.test")
     sent = []
     monkeypatch.setattr("auth_routes._send_email", lambda recipient, subject, body: sent.append(body))
-    register(client, "reset@example.com")
+    account = register(client, "reset@example.com")
+    old_headers = {"Authorization": "Bearer " + account["access_token"]}
 
     request = client.post("/auth/password/forgot", json={"email": "reset@example.com"})
     assert request.status_code == 200
@@ -337,6 +338,7 @@ def test_password_reset_uses_single_use_expiring_token(client, monkeypatch):
         "new_password": "a-new-strong-password-456",
     })
     assert changed.status_code == 200
+    assert client.get("/auth/me", headers=old_headers).status_code == 401
     assert client.post("/auth/password/reset", json={
         "token": token,
         "new_password": "another-new-password-789",
