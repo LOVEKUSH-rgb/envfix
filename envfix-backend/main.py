@@ -1,5 +1,6 @@
 import os
 import uuid
+from datetime import datetime, timezone
 from typing import List
 from fastapi import FastAPI, Depends, HTTPException, Security
 from fastapi.security import APIKeyHeader
@@ -11,12 +12,14 @@ from database import engine, Base, get_db
 import models
 import schemas
 from auth_routes import router as auth_router, current_user
+from billing_routes import router as billing_router
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="EnvFix SaaS API", version="0.6.0")
 app.include_router(auth_router)
+app.include_router(billing_router)
 
 @app.get("/health", tags=["operations"])
 def health_check():
@@ -91,10 +94,25 @@ def create_event(
     """
     Log a new envfix usage event.
     """
-    if team.plan == "trial":
+    workspace_plan = team.organization.plan if team.organization else team.plan
+    if workspace_plan == "trial":
         event_count = db.query(models.Event).filter(models.Event.team_id == team.id).count()
         if event_count >= team.trial_events_limit:
             raise HTTPException(status_code=403, detail="Trial limit reached — contact the developer to continue.")
+    else:
+        monthly_limits = {"free": 100, "pro": 2000, "team": 10000, "business": 50000}
+        limit = monthly_limits.get(workspace_plan, 100)
+        now = datetime.now(timezone.utc)
+        month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        monthly_count = db.query(models.Event).filter(
+            models.Event.team_id == team.id,
+            models.Event.created_at >= month_start,
+        ).count()
+        if monthly_count >= limit:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Monthly {workspace_plan} event limit reached ({limit}). Upgrade your workspace plan to continue.",
+            )
 
     new_event = models.Event(
         team_id=team.id,
