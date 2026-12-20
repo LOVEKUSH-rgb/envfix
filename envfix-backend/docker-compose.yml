@@ -25,6 +25,7 @@ services:
       DATABASE_URL: postgresql+psycopg2://envfix:${POSTGRES_PASSWORD:-envfix_local_only}@db:5432/envfix_analytics
       ENVFIX_CORS_ORIGINS: ${ENVFIX_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       ENVFIX_WEB_URL: ${ENVFIX_WEB_URL:-http://localhost:5173}
+      ENVFIX_API_URL: ${ENVFIX_API_URL:-http://localhost:8000}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       STRIPE_PRICE_ID_PRO: ${STRIPE_PRICE_ID_PRO:-}
