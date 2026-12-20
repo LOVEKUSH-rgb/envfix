@@ -25,6 +25,14 @@ MAX_FILE_BYTES = 1024 * 1024
 MAX_FILES = 100
 MAX_COMPRESSION_RATIO = 100
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+SECRET_FILE_NAMES = {".env", ".env.local", ".env.production", "id_rsa", "id_ed25519", "credentials.json"}
+SECRET_PATTERNS = (
+    re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----"),
+    re.compile(r"\\bgh[pousr]_[A-Za-z0-9]{30,}\\b"),
+    re.compile(r"\\bAKIA[0-9A-Z]{16}\\b"),
+    re.compile(r"\\bxox[baprs]-[A-Za-z0-9-]{20,}\\b"),
+    re.compile(r"\\bsk-[A-Za-z0-9_-]{24,}\\b"),
+)
 RISK_PATTERNS = {
     "prompt_override": re.compile(
         r"ignore (all |any )?(previous|prior|above) instructions|override (the )?system prompt|reveal (the )?system prompt",
@@ -163,6 +171,9 @@ def parse_skill_archive(archive_bytes: bytes) -> ParsedSkillPackage:
             relative = name[len(prefix):] if prefix else name
             if not relative or relative.startswith("/"):
                 raise SkillPackageError("Archive has an invalid root layout")
+            basename = PurePosixPath(relative).name.lower()
+            if basename in SECRET_FILE_NAMES or basename.startswith(".env."):
+                raise SkillPackageError("Skill packages must not contain credential or environment files")
             if relative in seen_paths:
                 raise SkillPackageError("Archive contains duplicate file paths")
             seen_paths.add(relative)
