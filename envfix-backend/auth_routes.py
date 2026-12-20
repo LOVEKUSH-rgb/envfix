@@ -3,16 +3,18 @@ import uuid
 import os
 import hashlib
 import smtplib
+import time
 from email.message import EmailMessage
 from urllib.parse import urlencode
 from datetime import datetime, timezone, timedelta
 from typing import Literal
 import secrets
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
+import redis
 import models
 from database import get_db
 from auth_security import create_access_token, hash_password, read_access_token, verify_password
@@ -161,12 +163,58 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
             "workspace": {"id": org.id, "name": org.name, "role": "owner"},
             "team": {"id": team.id, "name": team.name, "api_key": team.api_key}}
 
+_login_failure_buckets = {}
+
+def _login_rate_limit(email: str, client_ip: str, success: bool = False):
+    identities = [hashlib.sha256(value.lower().encode("utf-8")).hexdigest() for value in (email, client_ip)]
+    redis_url = os.getenv("REDIS_URL")
+    if not redis_url and os.getenv("ENVFIX_ENV", "development").lower() == "production":
+        raise HTTPException(status_code=503, detail="Shared login rate limiting is not configured")
+    if redis_url:
+        try:
+            store = redis.Redis.from_url(redis_url, decode_responses=True, socket_timeout=2)
+            keys = [f"envfix:login:{identity}" for identity in identities]
+            if success:
+                store.delete(*keys)
+                return
+            counts = []
+            for key in keys:
+                count = store.incr(key)
+                if count == 1:
+                    store.expire(key, 900)
+                counts.append(count)
+            if max(counts) > 10:
+                raise HTTPException(status_code=429, detail="Too many login attempts. Try again in 15 minutes.")
+            return
+        except redis.RedisError as exc:
+            raise HTTPException(status_code=503, detail="Login protection is temporarily unavailable") from exc
+    now = time.time()
+    keys = [f"{identity}" for identity in identities]
+    if success:
+        for key in keys:
+            _login_failure_buckets.pop(key, None)
+        return
+    counts = []
+    for key in keys:
+        start, count = _login_failure_buckets.get(key, (now, 0))
+        if now - start >= 900:
+            start, count = now, 0
+        count += 1
+        _login_failure_buckets[key] = (start, count)
+        counts.append(count)
+    if max(counts) > 10:
+        raise HTTPException(status_code=429, detail="Too many login attempts. Try again in 15 minutes.")
+
 @router.post("/auth/login")
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
     email = str(payload.email).strip().lower()
+    client_ip = request.client.host if request.client else "unknown"
+    _login_rate_limit(email, client_ip)
     user = db.query(models.User).filter(models.User.email == email).first()
     if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
+        _login_rate_limit(email, client_ip, success=False)
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
+    _login_rate_limit(email, client_ip, success=True)
     if os.getenv("ENVFIX_REQUIRE_EMAIL_VERIFICATION", "false").lower() == "true" and not user.email_verified:
         raise HTTPException(status_code=403, detail="Verify your email before signing in")
     expires = 86400
