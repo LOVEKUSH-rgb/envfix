@@ -33,6 +33,7 @@ def claim_next_task(
     db: Session,
     worker_id: str,
     lease_seconds: int = 90,
+    require_provider_connection: bool = False,
 ) -> Optional[models.AgentTask]:
     """Atomically claim the oldest eligible queued task.
 
@@ -46,12 +47,15 @@ def claim_next_task(
         raise ValueError("lease_seconds must be between 10 and 3600")
 
     now = utcnow()
+    eligible = [
+        models.AgentTask.status == "queued",
+        or_(models.AgentTask.next_attempt_at.is_(None), models.AgentTask.next_attempt_at <= now),
+    ]
+    if require_provider_connection:
+        eligible.append(models.AgentTask.provider_connection_id.is_not(None))
     candidate = (
         db.query(models.AgentTask)
-        .filter(
-            models.AgentTask.status == "queued",
-            or_(models.AgentTask.next_attempt_at.is_(None), models.AgentTask.next_attempt_at <= now),
-        )
+        .filter(*eligible)
         .order_by(models.AgentTask.created_at.asc(), models.AgentTask.id.asc())
         .with_for_update(skip_locked=True)
         .first()
@@ -65,6 +69,7 @@ def claim_next_task(
             models.AgentTask.id == candidate.id,
             models.AgentTask.status == "queued",
             or_(models.AgentTask.next_attempt_at.is_(None), models.AgentTask.next_attempt_at <= now),
+            *([models.AgentTask.provider_connection_id.is_not(None)] if require_provider_connection else []),
         )
         .values(
             status="running",
@@ -271,6 +276,9 @@ def run_task_once(
     task_input = {
         "id": task.id,
         "workspace_id": task.workspace_id,
+        "provider_connection_id": task.provider_connection_id,
+        "skill_package_id": task.skill_package_id,
+        "budget_limit_usd": task.budget_limit_usd,
         "title": task.title,
         "goal": task.goal,
         "context": task.context_json or {},
