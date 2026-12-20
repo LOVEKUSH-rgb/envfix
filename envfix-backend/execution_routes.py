@@ -1,0 +1,245 @@
+"""Workspace-scoped durable task registry for EnvFix.
+
+This first slice persists work requests and audit events. It deliberately does
+not execute model calls or external tools; a worker/runtime comes later.
+"""
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+import models
+from auth_routes import current_user
+from database import get_db
+
+router = APIRouter(prefix="/api/workspaces/{workspace_id}/tasks", tags=["agent tasks"])
+TERMINAL_STATUSES = {"succeeded", "failed", "cancelled"}
+
+
+class TaskCreate(BaseModel):
+    title: str = Field(min_length=3, max_length=160)
+    goal: str = Field(min_length=10, max_length=20000)
+    context: dict[str, Any] = Field(default_factory=dict)
+    budget_limit_usd: Optional[float] = Field(default=None, gt=0, le=1000)
+    max_steps: int = Field(default=25, ge=1, le=100)
+
+    @field_validator("context")
+    @classmethod
+    def context_must_be_bounded_json(cls, value: dict[str, Any]) -> dict[str, Any]:
+        try:
+            encoded = json.dumps(value, ensure_ascii=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("context must contain JSON-compatible values") from exc
+        if len(encoded.encode("utf-8")) > 32768:
+            raise ValueError("context must be 32 KB or smaller")
+        return value
+
+
+class TaskEventResponse(BaseModel):
+    id: int
+    event_type: str
+    message: str
+    payload: dict[str, Any]
+    created_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TaskResponse(BaseModel):
+    id: str
+    workspace_id: int
+    created_by_user_id: int
+    title: str
+    goal: str
+    status: str
+    context: dict[str, Any]
+    budget_limit_usd: Optional[float]
+    max_steps: int
+    result: Optional[dict[str, Any]]
+    error_summary: Optional[str]
+    created_at: datetime
+    updated_at: datetime
+    started_at: Optional[datetime]
+    completed_at: Optional[datetime]
+    events: list[TaskEventResponse] = Field(default_factory=list)
+
+
+def _require_workspace_member(db: Session, workspace_id: int, user: models.User) -> None:
+    membership = db.query(models.OrganizationMembership.id).filter(
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.user_id == user.id,
+    ).first()
+    if not membership:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+
+
+def _append_event(db, task, event_type, message, actor_user_id=None, payload=None):
+    db.add(models.AgentTaskEvent(
+        task_id=task.id,
+        actor_user_id=actor_user_id,
+        event_type=event_type,
+        message=message,
+        payload=payload or {},
+    ))
+
+
+def _task_response(task, include_events=False):
+    result = {
+        "id": task.id,
+        "workspace_id": task.workspace_id,
+        "created_by_user_id": task.created_by_user_id,
+        "title": task.title,
+        "goal": task.goal,
+        "status": task.status,
+        "context": task.context_json or {},
+        "budget_limit_usd": task.budget_limit_usd,
+        "max_steps": task.max_steps,
+        "result": task.result_json,
+        "error_summary": task.error_summary,
+        "created_at": task.created_at,
+        "updated_at": task.updated_at,
+        "started_at": task.started_at,
+        "completed_at": task.completed_at,
+    }
+    if include_events:
+        result["events"] = [
+            {
+                "id": event.id,
+                "event_type": event.event_type,
+                "message": event.message,
+                "payload": event.payload or {},
+                "created_at": event.created_at,
+            }
+            for event in sorted(task.events, key=lambda item: item.id)
+        ]
+    return result
+
+
+@router.post("", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
+def create_task(
+    workspace_id: int,
+    payload: TaskCreate,
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    """Create a durable queued task; a future worker will execute it."""
+    _require_workspace_member(db, workspace_id, user)
+
+    if idempotency_key is not None:
+        idempotency_key = idempotency_key.strip()
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise HTTPException(status_code=400, detail="Idempotency-Key must be 1-128 characters")
+        existing = db.query(models.AgentTask).filter(
+            models.AgentTask.workspace_id == workspace_id,
+            models.AgentTask.idempotency_key == idempotency_key,
+        ).first()
+        if existing:
+            return _task_response(existing, include_events=True)
+
+    task = models.AgentTask(
+        id=str(uuid.uuid4()),
+        workspace_id=workspace_id,
+        created_by_user_id=user.id,
+        title=payload.title.strip(),
+        goal=payload.goal.strip(),
+        status="queued",
+        context_json=payload.context,
+        budget_limit_usd=payload.budget_limit_usd,
+        max_steps=payload.max_steps,
+        idempotency_key=idempotency_key,
+    )
+    db.add(task)
+    db.flush()
+    _append_event(
+        db, task, "task.created", "Task added to the execution queue.",
+        actor_user_id=user.id,
+        payload={"status": "queued", "max_steps": task.max_steps},
+    )
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if idempotency_key:
+            existing = db.query(models.AgentTask).filter(
+                models.AgentTask.workspace_id == workspace_id,
+                models.AgentTask.idempotency_key == idempotency_key,
+            ).first()
+            if existing:
+                return _task_response(existing, include_events=True)
+        raise HTTPException(status_code=409, detail="Task conflicts with an existing request")
+
+    db.refresh(task)
+    return _task_response(task, include_events=True)
+
+
+@router.get("", response_model=list[TaskResponse])
+def list_tasks(
+    workspace_id: int,
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    _require_workspace_member(db, workspace_id, user)
+    tasks = db.query(models.AgentTask).filter(
+        models.AgentTask.workspace_id == workspace_id
+    ).order_by(models.AgentTask.created_at.desc()).offset(offset).limit(limit).all()
+    return [_task_response(task) for task in tasks]
+
+
+@router.get("/{task_id}", response_model=TaskResponse)
+def get_task(
+    workspace_id: int,
+    task_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    _require_workspace_member(db, workspace_id, user)
+    task = db.query(models.AgentTask).filter(
+        models.AgentTask.id == task_id,
+        models.AgentTask.workspace_id == workspace_id,
+    ).first()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return _task_response(task, include_events=True)
+
+
+@router.post("/{task_id}/cancel", response_model=TaskResponse)
+def cancel_task(
+    workspace_id: int,
+    task_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    _require_workspace_member(db, workspace_id, user)
+    task = db.query(models.AgentTask).filter(
+        models.AgentTask.id == task_id,
+        models.AgentTask.workspace_id == workspace_id,
+    ).first()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    previous_status = task.status
+    if task.status == "queued":
+        task.status = "cancelled"
+        task.completed_at = datetime.now(timezone.utc)
+    elif task.status == "running":
+        task.status = "cancel_requested"
+    elif task.status in TERMINAL_STATUSES or task.status == "cancel_requested":
+        return _task_response(task, include_events=True)
+
+    _append_event(
+        db, task,
+        "task.cancel_requested" if task.status == "cancel_requested" else "task.cancelled",
+        "Cancellation requested." if task.status == "cancel_requested" else "Queued task cancelled.",
+        actor_user_id=user.id,
+        payload={"previous_status": previous_status, "status": task.status},
+    )
+    db.commit()
+    db.refresh(task)
+    return _task_response(task, include_events=True)
