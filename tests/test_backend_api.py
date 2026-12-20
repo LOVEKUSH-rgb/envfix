@@ -1,6 +1,7 @@
 """Integration tests for EnvFix SaaS account and workspace APIs."""
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -161,3 +162,40 @@ def test_free_workspace_monthly_event_quota(client):
     limited = client.post("/events", headers=headers, json=payload)
     assert limited.status_code == 429
     assert "Monthly free event limit" in limited.json()["detail"]
+
+
+
+def test_checkout_creates_workspace_scoped_stripe_session(client, monkeypatch):
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_example")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test_example")
+    monkeypatch.setenv("STRIPE_PRICE_ID_PRO", "price_pro_test")
+    account = register(client)
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    captured = {}
+
+    def fake_create(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(url="https://checkout.stripe.test/session", id="cs_test_123")
+
+    monkeypatch.setattr("billing_routes.stripe.checkout.Session.create", fake_create)
+    response = client.post(
+        "/billing/checkout",
+        headers=headers,
+        json={"workspace_id": account["workspace"]["id"], "plan": "pro"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["checkout_url"] == "https://checkout.stripe.test/session"
+    assert captured["metadata"]["workspace_id"] == str(account["workspace"]["id"])
+    assert captured["metadata"]["plan"] == "pro"
+    assert captured["line_items"][0]["price"] == "price_pro_test"
+
+
+def test_stripe_webhook_rejects_invalid_signature(client, monkeypatch):
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_example")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test_example")
+    response = client.post(
+        "/billing/webhook",
+        content=b'{"id":"evt_fake","type":"checkout.session.completed","data":{"object":{}}}',
+        headers={"Stripe-Signature": "t=1,v1=invalid"},
+    )
+    assert response.status_code == 400
