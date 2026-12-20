@@ -77,11 +77,15 @@ Work Receipts, Cost and Quality Analytics
 - [ ] Checkpoints and per-action idempotency records.
 - [ ] Per-run step, wall-clock and spend enforcement.
 
-### Milestone 3 — Model gateway and work receipts
-- Provider adapter contract and normalized usage telemetry.
-- Model selection/fallback policy.
-- Run-level budget reservations and actual cost accounting.
-- Tool-call evidence and independent verification records.
+### Milestone 3 — Model gateway and work receipts (credential vault implemented)
+- [x] Encrypted workspace-scoped provider connection records.
+- [x] Safe list/create/enable/disable/delete APIs for OpenAI, Anthropic, Gemini and Groq credentials.
+- [x] Fernet encryption at rest with an externally configured stable key.
+- [x] Native dashboard UI for connecting providers without displaying saved keys.
+- [ ] Provider adapters and normalized request/response contracts.
+- [ ] Model selection, fallback and capability-aware routing.
+- [ ] Token usage ingestion, price tables and run-level budget reservations.
+- [ ] Work receipts, tool-call evidence and independent verification records.
 
 ### Milestone 4 — Skill engine (package ingestion and workspace library implemented)
 - [x] Parse `SKILL.md` YAML frontmatter and validate portable skill metadata.
