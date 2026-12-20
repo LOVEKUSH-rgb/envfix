@@ -51,6 +51,8 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
         if skill is None:
             raise ValueError("The selected workspace skill is missing or disabled")
         skill_slug = skill.slug
+        if skill.risk_flags_json:
+            raise ValueError("Selected skill contains high-risk instruction indicators and cannot be executed")
         skill_text = (skill.files_json or {}).get("SKILL.md", "")
         if not skill_text:
             raise ValueError("Selected skill package has no SKILL.md")
