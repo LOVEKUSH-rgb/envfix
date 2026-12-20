@@ -164,7 +164,7 @@ Tasks can now be associated with a workspace provider connection and an optional
 }
 ```
 
-The task API validates that selected provider connections and skills belong to the same workspace and are enabled. Paid model tasks are configured for one attempt to avoid automatic duplicate provider charges after ambiguous worker failures.
+The task API validates that selected provider connections and skills belong to the same workspace and are enabled. Only workspace owners/admins can queue paid model tasks or call the direct model-generation endpoint; ordinary members can inspect workspace usage and task history. Paid model tasks are configured for one attempt to avoid automatic duplicate provider charges after ambiguous worker failures.
 
 Run the worker as a separate process from the backend directory:
 
