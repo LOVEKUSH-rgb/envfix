@@ -7,6 +7,7 @@ import stripe
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 import models
 from auth_routes import current_user
@@ -141,7 +142,10 @@ async def stripe_webhook(
     except (ValueError, stripe.SignatureVerificationError) as exc:
         raise HTTPException(status_code=400, detail="Invalid webhook signature or payload") from exc
 
+    event_id = event["id"]
     event_type = event["type"]
+    if db.query(models.StripeWebhookEvent).filter(models.StripeWebhookEvent.event_id == event_id).first():
+        return {"received": True, "processed": True, "duplicate": True}
     obj = event["data"]["object"]
     metadata = obj.get("metadata") or {}
     workspace_id = metadata.get("workspace_id")
@@ -160,8 +164,8 @@ async def stripe_webhook(
     if event_type == "checkout.session.completed":
         workspace.stripe_customer_id = obj.get("customer") or workspace.stripe_customer_id
         workspace.stripe_subscription_id = obj.get("subscription") or workspace.stripe_subscription_id
-        workspace.plan = metadata.get("plan", workspace.plan)
-        workspace.subscription_status = "active"
+        # Grant paid entitlements only after the subscription lifecycle webhook confirms status.
+        workspace.subscription_status = "pending"
     elif event_type in ("customer.subscription.updated", "customer.subscription.deleted"):
         workspace.stripe_customer_id = obj.get("customer") or workspace.stripe_customer_id
         workspace.stripe_subscription_id = obj.get("id") or workspace.stripe_subscription_id
@@ -180,5 +184,10 @@ async def stripe_webhook(
     else:
         return {"received": True, "processed": False}
 
-    db.commit()
+    db.add(models.StripeWebhookEvent(event_id=event_id, event_type=event_type))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return {"received": True, "processed": True, "duplicate": True}
     return {"received": True, "processed": True}
