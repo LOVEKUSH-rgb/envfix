@@ -168,3 +168,29 @@ class AgentTaskEvent(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
 
     task = relationship("AgentTask", back_populates="events")
+
+
+
+class SkillPackage(Base):
+    """Imported skill package stored as inert, inspectable text in a workspace."""
+    __tablename__ = "skill_packages"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "slug", "version", name="uq_skill_workspace_slug_version"),
+    )
+
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    slug = Column(String(64), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    description = Column(Text, nullable=False)
+    version = Column(String(64), nullable=False)
+    source_filename = Column(String(255), nullable=False)
+    sha256_digest = Column(String(64), nullable=False)
+    manifest_json = Column(JSON, nullable=False)
+    files_json = Column(JSON, nullable=False)
+    risk_flags_json = Column(JSON, nullable=False, default=list)
+    review_status = Column(String(32), nullable=False, default="pending_review")
+    enabled = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
