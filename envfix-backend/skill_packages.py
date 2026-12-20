@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from hashlib import sha256
+import json
 from io import BytesIO
 from pathlib import PurePosixPath
 import re
@@ -89,6 +90,10 @@ def _read_manifest(skill_md: str) -> tuple[dict[str, Any], str]:
         raise SkillPackageError(f"Invalid SKILL.md YAML frontmatter: {exc}") from exc
     if not isinstance(manifest, dict):
         raise SkillPackageError("SKILL.md frontmatter must be a YAML mapping")
+    try:
+        json.dumps(manifest, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise SkillPackageError("SKILL.md frontmatter must contain JSON-compatible YAML values") from exc
 
     slug = manifest.get("name")
     description = manifest.get("description")
@@ -150,6 +155,7 @@ def parse_skill_archive(archive_bytes: bytes) -> ParsedSkillPackage:
         skill_path = skill_entries[0][1]
         prefix = skill_path[:-len("SKILL.md")]
         files: dict[str, str] = {}
+        seen_paths = set()
         digest = sha256()
         for item, name in safe_entries:
             if prefix and not name.startswith(prefix):
@@ -157,6 +163,9 @@ def parse_skill_archive(archive_bytes: bytes) -> ParsedSkillPackage:
             relative = name[len(prefix):] if prefix else name
             if not relative or relative.startswith("/"):
                 raise SkillPackageError("Archive has an invalid root layout")
+            if relative in seen_paths:
+                raise SkillPackageError("Archive contains duplicate file paths")
+            seen_paths.add(relative)
             try:
                 raw = archive.read(item)
                 text = raw.decode("utf-8")
