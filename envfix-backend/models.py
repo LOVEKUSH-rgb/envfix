@@ -132,6 +132,8 @@ class AgentTask(Base):
     id = Column(String(36), primary_key=True)
     workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    provider_connection_id = Column(String(36), ForeignKey("provider_connections.id", ondelete="SET NULL"), nullable=True, index=True)
+    skill_package_id = Column(String(36), ForeignKey("skill_packages.id", ondelete="SET NULL"), nullable=True, index=True)
     title = Column(String(160), nullable=False)
     goal = Column(Text, nullable=False)
     status = Column(String(32), nullable=False, default="queued", index=True)
