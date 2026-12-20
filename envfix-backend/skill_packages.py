@@ -146,7 +146,7 @@ def select_skill_from_repository_archive(
                 candidates.append((item, safe_name))
 
         if skill_path:
-            requested = _safe_archive_path(skill_path.strip("/"))
+            requested = _safe_archive_path(skill_path.rstrip("/"))
             if requested.endswith("/SKILL.md"):
                 requested = requested[:-len("/SKILL.md")].rstrip("/")
             matches = [
@@ -170,6 +170,8 @@ def select_skill_from_repository_archive(
             raise SkillPackageError("Repository archive has an invalid root directory")
         package_prefix = selected_path[:-len("SKILL.md")]
         output = BytesIO()
+        selected_total = 0
+        selected_paths = set()
         with ZipFile(output, "w") as target:
             for item in files:
                 safe_name = _safe_archive_path(item.filename)
@@ -178,6 +180,20 @@ def select_skill_from_repository_archive(
                 relative = safe_name[len(package_prefix):]
                 if not relative:
                     continue
+                if relative in selected_paths:
+                    raise SkillPackageError("GitHub skill directory contains duplicate paths")
+                selected_paths.add(relative)
+                if item.flag_bits & 0x1:
+                    raise SkillPackageError("Encrypted ZIP entries are not supported")
+                if item.file_size > MAX_FILE_BYTES:
+                    raise SkillPackageError(f"File '{relative}' exceeds the 1 MB per-file limit")
+                selected_total += item.file_size
+                if selected_total > MAX_TOTAL_UNCOMPRESSED_BYTES:
+                    raise SkillPackageError("Uncompressed skill package exceeds the 5 MB limit")
+                if item.file_size and item.compress_size == 0:
+                    raise SkillPackageError("Archive contains an invalid compression entry")
+                if item.compress_size and item.file_size / item.compress_size > MAX_COMPRESSION_RATIO:
+                    raise SkillPackageError("Archive compression ratio exceeds the safety limit")
                 copied = ZipInfo(relative, date_time=item.date_time)
                 copied.compress_type = ZIP_DEFLATED
                 copied.external_attr = item.external_attr
