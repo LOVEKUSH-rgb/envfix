@@ -81,7 +81,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     org = models.Organization(name=payload.workspace_name.strip(), admin_api_key=_new_key())
     db.add_all([user, org])
     db.flush()
-    team = models.Team(name="Engineering", api_key=_new_key(), org_id=org.id)
+    team = models.Team(name="Engineering", api_key=_new_key(), org_id=org.id, plan=org.plan)
     db.add_all([models.OrganizationMembership(user_id=user.id, org_id=org.id, role="owner"), team])
     db.commit()
     db.refresh(user)
@@ -116,7 +116,7 @@ def create_workspace(payload: WorkspaceCreate, user: models.User = Depends(curre
     db.add(org)
     db.flush()
     db.add_all([models.OrganizationMembership(user_id=user.id, org_id=org.id, role="owner"),
-                models.Team(name="Engineering", api_key=_new_key(), org_id=org.id)])
+                models.Team(name="Engineering", api_key=_new_key(), org_id=org.id, plan=org.plan)])
     db.commit()
     db.refresh(org)
     return {"id": org.id, "name": org.name, "role": "owner", "created_at": org.created_at}
@@ -262,6 +262,7 @@ def create_workspace_team(
         avg_manual_fix_minutes=payload.avg_manual_fix_minutes,
         hourly_rate=payload.hourly_rate,
         api_key=secrets.token_urlsafe(32),
+        plan=db.query(models.Organization).filter(models.Organization.id == workspace_id).first().plan,
     )
     db.add(team)
     db.commit()
