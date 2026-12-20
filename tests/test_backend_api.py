@@ -97,6 +97,12 @@ def test_workspace_team_creation_is_scoped_to_membership(client):
     assert denied.status_code == 404
 
 
+def test_health_probe_is_available(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+
 def test_protected_account_routes_require_authentication(client):
     assert client.get("/auth/me").status_code == 401
     assert client.get("/auth/overview").status_code == 401
