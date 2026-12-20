@@ -4,10 +4,10 @@ Raw provider keys are accepted only at creation, encrypted before persistence,
 and never returned by any response.
 """
 import uuid
-from typing import Literal
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -24,6 +24,14 @@ class ProviderConnectionCreate(BaseModel):
     label: str = Field(min_length=2, max_length=80)
     default_model: str = Field(min_length=2, max_length=120)
     api_key: SecretStr
+    input_cost_per_million_usd: Optional[float] = Field(default=None, ge=0, le=10000)
+    output_cost_per_million_usd: Optional[float] = Field(default=None, ge=0, le=10000)
+
+    @model_validator(mode="after")
+    def pricing_must_be_configured_together(self):
+        if (self.input_cost_per_million_usd is None) != (self.output_cost_per_million_usd is None):
+            raise ValueError("Configure both input and output token prices, or leave both empty")
+        return self
 
     @field_validator("label", "default_model")
     @classmethod
@@ -66,6 +74,8 @@ def _connection_response(connection: models.ProviderConnection) -> dict:
         "provider": connection.provider,
         "label": connection.label,
         "default_model": connection.default_model,
+        "input_cost_per_million_usd": connection.input_cost_per_million_usd,
+        "output_cost_per_million_usd": connection.output_cost_per_million_usd,
         "key_hint": connection.key_hint,
         "is_enabled": connection.is_enabled,
         "created_at": connection.created_at,
@@ -107,6 +117,8 @@ def create_provider_connection(
         provider=payload.provider,
         label=payload.label,
         default_model=payload.default_model,
+        input_cost_per_million_usd=payload.input_cost_per_million_usd,
+        output_cost_per_million_usd=payload.output_cost_per_million_usd,
         encrypted_api_key=encrypted,
         key_hint=provider_key_hint(secret),
         is_enabled=True,
