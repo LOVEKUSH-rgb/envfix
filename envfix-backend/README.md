@@ -31,6 +31,9 @@ The API is available at http://localhost:8000, its health probe is http://localh
 
 ## Account endpoints
 - `POST /auth/register`: create user, owner membership, workspace, and starter team.
+- `GET /auth/verify-email`: consume a single-use email verification link.
+- `POST /auth/verification/resend`: request another verification email.
+- `POST /auth/password/forgot` and `POST /auth/password/reset`: request and consume a single-use, one-hour password reset link.
 - `POST /auth/login`: verify credentials and issue a signed bearer token.
 - `GET /auth/me`: return current user and workspaces.
 - `GET /auth/workspaces` and `POST /auth/workspaces`: list/create workspaces.
@@ -49,7 +52,7 @@ Invitation links are returned for the workspace admin to share manually; outboun
 ## Stripe setup (optional)
 Create recurring products/prices in Stripe, then configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID_PRO`, `STRIPE_PRICE_ID_TEAM`, `STRIPE_PRICE_ID_BUSINESS`, and `ENVFIX_WEB_URL`. Configure a Stripe webhook endpoint at `/billing/webhook` for `checkout.session.completed`, `customer.subscription.updated`, and `customer.subscription.deleted`. Checkout stays disabled until the secret key and webhook signing secret are present; each paid plan also needs its Price ID. Never expose Stripe secrets in the browser.
 
-Passwords use PBKDF2-HMAC-SHA256 with unique random salts. Access tokens are HMAC-signed and expire after 24 hours. Set `ENVFIX_ENV=production` and a stable, high-entropy `ENVFIX_AUTH_SECRET` (at least 32 bytes) in deployment. Production startup fails closed if the secret is missing or too short. The development fallback is ephemeral and invalidates sessions on process restart.
+Passwords use PBKDF2-HMAC-SHA256 with unique random salts. Access tokens are HMAC-signed and expire after 24 hours. Set `ENVFIX_REQUIRE_EMAIL_VERIFICATION=true` to require email verification before login or API use; configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, and `SMTP_USE_SSL`. Password reset uses the same SMTP configuration. Set `ENVFIX_API_URL` and `ENVFIX_WEB_URL` so email and invite links point to the deployed services. Set `ENVFIX_ENV=production` and a stable, high-entropy `ENVFIX_AUTH_SECRET` (at least 32 bytes) in deployment. Production startup fails closed if the secret is missing or too short. The development fallback is ephemeral and invalidates sessions on process restart.
 
 Set `DATABASE_URL` to PostgreSQL for persistent multi-instance deployments. SQLite remains the local default. Set `ENVFIX_CORS_ORIGINS` to a comma-separated allowlist of exact production frontend origins. Community fix submission and lookup are disabled unless `ENVFIX_COMMUNITY_FIXES_ENABLED=true`; do not enable until abuse controls and independent verification are deployed.
 
