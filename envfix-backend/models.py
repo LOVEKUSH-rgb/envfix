@@ -1,21 +1,18 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, JSON
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, JSON, UniqueConstraint
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from database import Base
 
 class Organization(Base):
     __tablename__ = "organizations"
-
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, nullable=False)
     admin_api_key = Column(String, unique=True, index=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
-
     teams = relationship("Team", back_populates="organization")
 
 class Team(Base):
     __tablename__ = "teams"
-
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, nullable=False)
     api_key = Column(String, unique=True, index=True, nullable=False)
@@ -26,14 +23,12 @@ class Team(Base):
     trial_started_at = Column(DateTime(timezone=True), server_default=func.now())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     org_id = Column(Integer, ForeignKey("organizations.id"), nullable=True)
-
     organization = relationship("Organization", back_populates="teams")
     events = relationship("Event", back_populates="team")
     doctor_scans = relationship("DoctorScan", back_populates="team")
 
 class Event(Base):
     __tablename__ = "events"
-
     id = Column(Integer, primary_key=True, index=True)
     team_id = Column(Integer, ForeignKey("teams.id"), nullable=False)
     error_type = Column(String, nullable=False)
@@ -44,24 +39,20 @@ class Event(Base):
     installation_id = Column(String, nullable=True)
     redacted_secrets_count = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
-
     team = relationship("Team", back_populates="events")
 
 class DoctorScan(Base):
     __tablename__ = "doctor_scans"
-
     id = Column(Integer, primary_key=True, index=True)
     team_id = Column(Integer, ForeignKey("teams.id"), nullable=False)
     installation_id = Column(String, nullable=False)
     is_clean = Column(Boolean, nullable=False)
-    check_results = Column(JSON, nullable=False) # e.g. [{"name": "Python", "ok": True}, ...]
+    check_results = Column(JSON, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
-
     team = relationship("Team", back_populates="doctor_scans")
 
 class CommunityFix(Base):
     __tablename__ = "community_fixes"
-
     id = Column(Integer, primary_key=True, index=True)
     error_signature = Column(String, index=True, nullable=False)
     category = Column(String, index=True, nullable=False)
@@ -69,3 +60,23 @@ class CommunityFix(Base):
     success_count = Column(Integer, default=0, nullable=False)
     failure_count = Column(Integer, default=0, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String(320), unique=True, index=True, nullable=False)
+    full_name = Column(String(120), nullable=False)
+    password_hash = Column(String(256), nullable=False)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class OrganizationMembership(Base):
+    __tablename__ = "organization_memberships"
+    __table_args__ = (UniqueConstraint("user_id", "org_id", name="uq_user_org_membership"),)
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(String(20), nullable=False, default="member")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    user = relationship("User")
+    organization = relationship("Organization")
