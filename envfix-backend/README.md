@@ -77,6 +77,19 @@ Example task body:
 
 This milestone is a durable task registry, **not yet an autonomous agent runner**. Tasks remain queued until a worker runtime is introduced. It does not call model providers, execute skills, or access external tools. The task and its creation/cancellation events are persisted in the database. Apply schema changes with `alembic upgrade head`.
 
+## Direct model gateway and usage history
+
+The workspace model gateway uses the encrypted provider connections:
+
+- `POST /api/workspaces/{workspace_id}/models/generate`: send one prompt to an enabled connection.
+- `GET /api/workspaces/{workspace_id}/models/usage`: inspect recent prompt/completion token usage and optional cost estimates.
+
+The gateway currently supports OpenAI Chat Completions, Anthropic Messages, Google Gemini generateContent and Groq's OpenAI-compatible endpoint. A request can choose the saved connection's default model or override it, and can bound output with `max_output_tokens` (1-8192). Provider-reported token usage is persisted per request.
+
+Optional input/output prices can be saved on a provider connection in USD per million tokens. These prices are supplied by the workspace administrator and must be kept current. When prices are configured, the gateway calculates an estimated cost from provider-reported token usage. The optional `preflight_cost_limit_usd` rejects requests whose conservative byte-based preflight estimate exceeds the limit; it is **not a guaranteed billing cap**. Provider tokenization, pricing changes, taxes and provider-side charges can differ. Without configured prices, token counts are still recorded but cost remains unavailable.
+
+The initial gateway is a direct single-model request API. Automatic model routing, fallback, streaming, multi-step agent runs, skill execution and hard workspace spending quotas are not implemented yet.
+
 ## Workspace model-provider credential vault
 
 Workspace owners and admins can register their own cloud-provider API keys. Supported providers in this initial vault are OpenAI, Anthropic, Google Gemini and Groq.
