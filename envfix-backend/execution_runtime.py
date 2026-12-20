@@ -79,7 +79,7 @@ def claim_next_task(
             heartbeat_at=now,
             started_at=candidate.started_at or now,
             updated_at=now,
-        )
+        ).execution_options(synchronize_session=False)
     )
     if result.rowcount != 1:
         db.rollback()

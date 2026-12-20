@@ -276,6 +276,9 @@ def parse_skill_archive(archive_bytes: bytes) -> ParsedSkillPackage:
 
     manifest, version = _read_manifest(files["SKILL.md"])
     all_text = "\n".join(files.values())
+    for pattern in SECRET_PATTERNS:
+        if pattern.search(all_text):
+            raise SkillPackageError("Skill packages must not contain hard-coded credentials")
     risk_flags = sorted(
         flag for flag, pattern in RISK_PATTERNS.items()
         if pattern.search(all_text)
