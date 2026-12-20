@@ -285,7 +285,6 @@ def run_task_once(
         "goal": task.goal,
         "context": task.context_json or {},
         "max_steps": task.max_steps,
-        "budget_limit_usd": task.budget_limit_usd,
     }
     try:
         output = executor(task_input)
