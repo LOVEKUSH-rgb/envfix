@@ -17,7 +17,6 @@ from credential_vault import encrypt_provider_secret, provider_key_hint
 from database import get_db
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/providers", tags=["model providers"])
-SUPPORTED_PROVIDERS = {"openai", "anthropic", "gemini", "groq"}
 
 
 class ProviderConnectionCreate(BaseModel):
@@ -95,7 +94,7 @@ def create_provider_connection(
     user: models.User = Depends(current_user),
 ):
     _require_workspace_admin(db, workspace_id, user)
-    secret = payload.api_key.get_secret_value()
+    secret = payload.api_key.get_secret_value().strip()
     try:
         encrypted = encrypt_provider_secret(secret)
     except RuntimeError as exc:
