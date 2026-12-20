@@ -10,6 +10,7 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 $env:ENVFIX_AUTH_SECRET = "replace-with-a-long-random-secret"
+alembic upgrade head
 uvicorn main:app --reload
 ```
 
@@ -33,7 +34,14 @@ The API is available at http://localhost:8000, its health probe is http://localh
 - `POST /auth/login`: verify credentials and issue a signed bearer token.
 - `GET /auth/me`: return current user and workspaces.
 - `GET /auth/workspaces` and `POST /auth/workspaces`: list/create workspaces.
-- `GET /billing/plans`: publish tier metadata only; no payment is processed.
+- `GET /billing/plans`: publish tier metadata.
+- `POST /billing/checkout`: create a hosted Stripe subscription checkout for a workspace owner/admin.
+- `POST /billing/portal?workspace_id=...`: open Stripe customer portal for subscription management.
+- `GET /billing/workspace/{workspace_id}`: show subscription status to workspace owners/admins.
+- `POST /billing/webhook`: verify Stripe signatures and synchronize subscription state.
+
+## Stripe setup (optional)
+Create recurring products/prices in Stripe, then configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID_PRO`, `STRIPE_PRICE_ID_TEAM`, `STRIPE_PRICE_ID_BUSINESS`, and `ENVFIX_WEB_URL`. Configure a Stripe webhook endpoint at `/billing/webhook` for `checkout.session.completed`, `customer.subscription.updated`, and `customer.subscription.deleted`. Checkout stays disabled until the secret key and webhook signing secret are present; each paid plan also needs its Price ID. Never expose Stripe secrets in the browser.
 
 Passwords use PBKDF2-HMAC-SHA256 with unique random salts. Access tokens are HMAC-signed and expire after 24 hours. Set `ENVFIX_ENV=production` and a stable, high-entropy `ENVFIX_AUTH_SECRET` (at least 32 bytes) in deployment. Production startup fails closed if the secret is missing or too short. The development fallback is ephemeral and invalidates sessions on process restart.
 
