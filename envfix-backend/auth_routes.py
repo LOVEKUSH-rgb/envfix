@@ -70,6 +70,8 @@ def current_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(b
                                         models.User.is_active.is_(True)).first()
     if not user:
         raise HTTPException(status_code=401, detail="Account unavailable")
+    if os.getenv("ENVFIX_REQUIRE_EMAIL_VERIFICATION", "false").lower() == "true" and not user.email_verified:
+        raise HTTPException(status_code=403, detail="Verify your email before using this account")
     return user
 
 def _send_email(recipient: str, subject: str, body: str):
