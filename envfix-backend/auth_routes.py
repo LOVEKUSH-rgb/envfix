@@ -229,7 +229,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if os.getenv("ENVFIX_REQUIRE_EMAIL_VERIFICATION", "false").lower() == "true" and not user.email_verified:
         raise HTTPException(status_code=403, detail="Verify your email before signing in")
     expires = 86400
-    return {"access_token": create_access_token(user.id, expires), "token_type": "bearer",
+    return {"access_token": create_access_token(user.id, expires, user.auth_version), "token_type": "bearer",
             "expires_in": expires, "user": _user_data(user), "workspaces": _memberships(user, db)}
 
 @router.post("/auth/verification/resend")
