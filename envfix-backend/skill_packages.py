@@ -1,0 +1,185 @@
+"""Safe, non-executing parser for portable EnvFix skill packages.
+
+Accepted inputs are ZIP-compatible .zip and .skill archives containing one
+SKILL.md with YAML frontmatter. All files are read as UTF-8 text. No package
+script is imported, evaluated, extracted to disk or executed.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from hashlib import sha256
+from io import BytesIO
+from pathlib import PurePosixPath
+import re
+import stat
+from typing import Any
+from zipfile import BadZipFile, ZipFile
+
+import yaml
+
+
+MAX_ARCHIVE_BYTES = 5 * 1024 * 1024
+MAX_TOTAL_UNCOMPRESSED_BYTES = 5 * 1024 * 1024
+MAX_FILE_BYTES = 1024 * 1024
+MAX_FILES = 100
+MAX_COMPRESSION_RATIO = 100
+SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+RISK_PATTERNS = {
+    "prompt_override": re.compile(
+        r"ignore (all |any )?(previous|prior|above) instructions|override (the )?system prompt|reveal (the )?system prompt",
+        re.IGNORECASE,
+    ),
+    "secret_access": re.compile(
+        r"read (the )?\.env|environment variables|ssh private key|browser cookies|access tokens",
+        re.IGNORECASE,
+    ),
+    "shell_execution": re.compile(
+        r"curl.{0,160}\|\s*(ba)?sh|wget.{0,160}\|\s*(ba)?sh|invoke-expression|iex\s*\(",
+        re.IGNORECASE,
+    ),
+    "destructive_command": re.compile(
+        r"rm\s+-rf\s+/(?:\s|$)|format\s+[a-z]:|drop database|delete all (?:files|records)",
+        re.IGNORECASE,
+    ),
+    "network_exfiltration": re.compile(
+        r"upload (?:the )?(?:secrets|credentials|\.env)|send (?:the )?(?:api keys|access tokens|private keys)",
+        re.IGNORECASE,
+    ),
+}
+
+
+class SkillPackageError(ValueError):
+    """Raised when an archive is invalid or unsafe to ingest."""
+
+
+@dataclass(frozen=True)
+class ParsedSkillPackage:
+    slug: str
+    description: str
+    version: str
+    manifest: dict[str, Any]
+    files: dict[str, str]
+    sha256_digest: str
+    risk_flags: list[str]
+
+
+def _safe_archive_path(name: str) -> str:
+    if not name or "\x00" in name or "\\" in name:
+        raise SkillPackageError("Archive contains an invalid path")
+    path = PurePosixPath(name)
+    if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
+        raise SkillPackageError("Archive contains a path traversal entry")
+    if path.parts and ":" in path.parts[0]:
+        raise SkillPackageError("Archive contains a drive-qualified path")
+    return path.as_posix()
+
+
+def _read_manifest(skill_md: str) -> tuple[dict[str, Any], str]:
+    lines = skill_md.splitlines()
+    if not lines or lines[0].strip() != "---":
+        raise SkillPackageError("SKILL.md must start with YAML frontmatter")
+    try:
+        end = next(index for index in range(1, len(lines)) if lines[index].strip() == "---")
+    except StopIteration as exc:
+        raise SkillPackageError("SKILL.md frontmatter is not closed") from exc
+
+    try:
+        manifest = yaml.safe_load("\n".join(lines[1:end]))
+    except yaml.YAMLError as exc:
+        raise SkillPackageError(f"Invalid SKILL.md YAML frontmatter: {exc}") from exc
+    if not isinstance(manifest, dict):
+        raise SkillPackageError("SKILL.md frontmatter must be a YAML mapping")
+
+    slug = manifest.get("name")
+    description = manifest.get("description")
+    if not isinstance(slug, str) or len(slug) > 64 or not SLUG_RE.fullmatch(slug):
+        raise SkillPackageError("Skill name must be a lowercase hyphenated slug (max 64 characters)")
+    if not isinstance(description, str) or not description.strip() or len(description) > 1024:
+        raise SkillPackageError("Skill description must contain 1-1024 characters")
+
+    metadata = manifest.get("metadata") or {}
+    if not isinstance(metadata, dict):
+        raise SkillPackageError("Skill metadata must be a YAML mapping")
+    version = metadata.get("version", manifest.get("version", "1.0.0"))
+    if not isinstance(version, (str, int, float)) or not str(version).strip() or len(str(version)) > 64:
+        raise SkillPackageError("Skill version must be a non-empty string of at most 64 characters")
+    return manifest, str(version)
+
+
+def parse_skill_archive(archive_bytes: bytes) -> ParsedSkillPackage:
+    """Validate and parse a skill archive without extracting or executing files."""
+    if not isinstance(archive_bytes, bytes) or not archive_bytes:
+        raise SkillPackageError("Upload a non-empty ZIP or .skill archive")
+    if len(archive_bytes) > MAX_ARCHIVE_BYTES:
+        raise SkillPackageError("Skill archive exceeds the 5 MB upload limit")
+
+    try:
+        archive = ZipFile(BytesIO(archive_bytes))
+    except (BadZipFile, OSError) as exc:
+        raise SkillPackageError("File is not a valid ZIP-compatible skill archive") from exc
+
+    with archive:
+        entries = [item for item in archive.infolist() if not item.is_dir()]
+        if not entries or len(entries) > MAX_FILES:
+            raise SkillPackageError(f"Skill archive must contain 1-{MAX_FILES} files")
+
+        safe_entries = []
+        total_size = 0
+        for item in entries:
+            safe_name = _safe_archive_path(item.filename)
+            if item.flag_bits & 0x1:
+                raise SkillPackageError("Encrypted ZIP entries are not supported")
+            mode = (item.external_attr >> 16) & 0xFFFF
+            if stat.S_ISLNK(mode):
+                raise SkillPackageError("Symbolic links are not allowed in skill packages")
+            if item.file_size > MAX_FILE_BYTES:
+                raise SkillPackageError(f"File '{safe_name}' exceeds the 1 MB per-file limit")
+            total_size += item.file_size
+            if total_size > MAX_TOTAL_UNCOMPRESSED_BYTES:
+                raise SkillPackageError("Uncompressed skill package exceeds the 5 MB limit")
+            if item.file_size and item.compress_size == 0:
+                raise SkillPackageError("Archive contains an invalid compression entry")
+            if item.compress_size and item.file_size / item.compress_size > MAX_COMPRESSION_RATIO:
+                raise SkillPackageError("Archive compression ratio exceeds the safety limit")
+            safe_entries.append((item, safe_name))
+
+        skill_entries = [(item, name) for item, name in safe_entries if PurePosixPath(name).name == "SKILL.md"]
+        if len(skill_entries) != 1:
+            raise SkillPackageError("Archive must contain exactly one SKILL.md")
+
+        skill_path = skill_entries[0][1]
+        prefix = skill_path[:-len("SKILL.md")]
+        files: dict[str, str] = {}
+        digest = sha256()
+        for item, name in safe_entries:
+            if prefix and not name.startswith(prefix):
+                raise SkillPackageError("All package files must be inside the same root folder")
+            relative = name[len(prefix):] if prefix else name
+            if not relative or relative.startswith("/"):
+                raise SkillPackageError("Archive has an invalid root layout")
+            try:
+                raw = archive.read(item)
+                text = raw.decode("utf-8")
+            except (UnicodeDecodeError, RuntimeError, BadZipFile) as exc:
+                raise SkillPackageError(f"File '{name}' must be a readable UTF-8 text file") from exc
+            files[relative] = text
+            digest.update(relative.encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(raw)
+            digest.update(b"\0")
+
+    manifest, version = _read_manifest(files["SKILL.md"])
+    all_text = "\n".join(files.values())
+    risk_flags = sorted(
+        flag for flag, pattern in RISK_PATTERNS.items()
+        if pattern.search(all_text)
+    )
+    return ParsedSkillPackage(
+        slug=manifest["name"],
+        description=manifest["description"].strip(),
+        version=version,
+        manifest=manifest,
+        files=files,
+        sha256_digest=digest.hexdigest(),
+        risk_flags=risk_flags,
+    )
