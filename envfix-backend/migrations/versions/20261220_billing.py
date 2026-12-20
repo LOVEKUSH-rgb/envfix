@@ -59,6 +59,9 @@ def downgrade():
         if name in indexes:
             op.drop_index(name, table_name="organizations")
     columns = {column["name"] for column in inspect(op.get_bind()).get_columns("organizations")}
+    team_columns = {column["name"] for column in inspect(op.get_bind()).get_columns("teams")}
+    if "api_key_hash" in team_columns:
+        op.drop_column("teams", "api_key_hash")
     user_columns = {column["name"] for column in inspect(op.get_bind()).get_columns("users")}
     if "auth_version" in user_columns:
         op.drop_column("users", "auth_version")
