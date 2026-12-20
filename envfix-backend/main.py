@@ -287,6 +287,8 @@ def associate_team_to_org(org_id: int, team_id: int, db: Session = Depends(get_d
     membership = db.query(models.OrganizationMembership).filter(models.OrganizationMembership.user_id == user.id, models.OrganizationMembership.org_id == org.id, models.OrganizationMembership.role.in_(["owner", "admin"])).first()
     if not membership:
         raise HTTPException(status_code=403, detail="Organization owner or admin role required")
+    if team.org_id not in (None, org.id):
+        raise HTTPException(status_code=403, detail="Team already belongs to another organization")
     team.org_id = org.id
     db.commit()
     return {"status": "ok"}
