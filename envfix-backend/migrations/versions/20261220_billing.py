@@ -39,6 +39,9 @@ def upgrade():
     user_columns = {column["name"] for column in inspect(op.get_bind()).get_columns("users")}
     if "auth_version" not in user_columns:
         op.add_column("users", sa.Column("auth_version", sa.Integer(), nullable=False, server_default="0"))
+    team_indexes = {index["name"] for index in inspect(op.get_bind()).get_indexes("teams")}
+    if "ix_teams_api_key_hash" not in team_indexes:
+        op.create_index("ix_teams_api_key_hash", "teams", ["api_key_hash"], unique=True)
     indexes = {index["name"] for index in inspect(op.get_bind()).get_indexes("organizations")}
     for name, column in (
         ("ix_organizations_stripe_customer_id", "stripe_customer_id"),
@@ -55,6 +58,9 @@ def downgrade():
         if table in tables:
             op.drop_table(table)
     indexes = {index["name"] for index in inspector.get_indexes("organizations")}
+    team_indexes = {index["name"] for index in inspect(op.get_bind()).get_indexes("teams")}
+    if "ix_teams_api_key_hash" in team_indexes:
+        op.drop_index("ix_teams_api_key_hash", table_name="teams")
     for name in ("ix_organizations_stripe_customer_id", "ix_organizations_stripe_subscription_id"):
         if name in indexes:
             op.drop_index(name, table_name="organizations")
