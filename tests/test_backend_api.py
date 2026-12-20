@@ -143,3 +143,21 @@ def test_billing_rejects_unknown_plan(client):
         json={"workspace_id": account["workspace"]["id"], "plan": "enterprise"},
     )
     assert response.status_code == 422
+
+
+
+def test_free_workspace_monthly_event_quota(client):
+    account = register(client)
+    headers = {"X-API-Key": account["team"]["api_key"]}
+    payload = {
+        "error_type": "ModuleNotFoundError",
+        "provider_used": "local",
+        "was_cache_hit": False,
+        "fix_applied": False,
+    }
+    for _ in range(100):
+        response = client.post("/events", headers=headers, json=payload)
+        assert response.status_code == 200, response.text
+    limited = client.post("/events", headers=headers, json=payload)
+    assert limited.status_code == 429
+    assert "Monthly free event limit" in limited.json()["detail"]
