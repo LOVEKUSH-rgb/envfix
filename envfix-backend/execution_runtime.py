@@ -155,9 +155,9 @@ def complete_task(
 def _safe_error_summary(value: str) -> str:
     # Keep diagnostics useful without persisting common credential formats.
     value = str(value)
-    value = re.sub(r"(?i)(bearer\\s+)[A-Za-z0-9._~+/-]+=*", r"\\1[REDACTED]", value)
-    value = re.sub(r"(?i)\\b(sk-[A-Za-z0-9_-]{12,})\\b", "[REDACTED_API_KEY]", value)
-    value = re.sub(r"(?i)(api[_-]?key\\s*[:=]\\s*)[^\\s,;]+", r"\\1[REDACTED]", value)
+    value = re.sub(r"(?i)(bearer\s+)[A-Za-z0-9._~+/-]+=*", r"\1[REDACTED]", value)
+    value = re.sub(r"(?i)\b(sk-[A-Za-z0-9_-]{12,})\b", "[REDACTED_API_KEY]", value)
+    value = re.sub(r"(?i)(api[_-]?key\s*[:=]\s*)[^\s,;]+", r"\1[REDACTED]", value)
     return value[:4000]
 
 
