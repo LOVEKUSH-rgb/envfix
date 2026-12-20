@@ -31,9 +31,15 @@ def upgrade():
             sa.Column("context_json", sa.JSON(), nullable=False),
             sa.Column("budget_limit_usd", sa.Float(), nullable=True),
             sa.Column("max_steps", sa.Integer(), nullable=False, server_default="25"),
+            sa.Column("max_attempts", sa.Integer(), nullable=False, server_default="3"),
+            sa.Column("attempt_count", sa.Integer(), nullable=False, server_default="0"),
             sa.Column("result_json", sa.JSON(), nullable=True),
             sa.Column("error_summary", sa.Text(), nullable=True),
             sa.Column("idempotency_key", sa.String(length=128), nullable=True),
+            sa.Column("worker_id", sa.String(length=128), nullable=True),
+            sa.Column("lease_expires_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("heartbeat_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("next_attempt_at", sa.DateTime(timezone=True), nullable=True),
             sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
             sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
             sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
@@ -48,6 +54,9 @@ def upgrade():
         ("ix_agent_tasks_created_by_user_id", ["created_by_user_id"]),
         ("ix_agent_tasks_status", ["status"]),
         ("ix_agent_tasks_created_at", ["created_at"]),
+        ("ix_agent_tasks_worker_id", ["worker_id"]),
+        ("ix_agent_tasks_lease_expires_at", ["lease_expires_at"]),
+        ("ix_agent_tasks_next_attempt_at", ["next_attempt_at"]),
     ):
         if name not in task_indexes:
             op.create_index(name, "agent_tasks", columns)
