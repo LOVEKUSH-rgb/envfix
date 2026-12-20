@@ -27,7 +27,7 @@ class ModelGenerateRequest(BaseModel):
     model: Optional[str] = Field(default=None, min_length=2, max_length=120)
     max_output_tokens: int = Field(default=1024, ge=1, le=8192)
     temperature: float = Field(default=0.2, ge=0, le=2)
-    max_cost_usd: Optional[float] = Field(default=None, gt=0, le=100)
+    preflight_cost_limit_usd: Optional[float] = Field(default=None, gt=0, le=100)
 
     @field_validator("prompt")
     @classmethod
@@ -171,7 +171,7 @@ async def generate(
     input_rate = connection.input_cost_per_million_usd
     output_rate = connection.output_cost_per_million_usd
     preflight_estimate = None
-    if payload.max_cost_usd is not None:
+    if payload.preflight_cost_limit_usd is not None:
         if input_rate is None or output_rate is None:
             raise HTTPException(
                 status_code=400,
@@ -182,10 +182,10 @@ async def generate(
             estimated_input_tokens * input_rate
             + payload.max_output_tokens * output_rate
         ) / 1_000_000
-        if preflight_estimate > payload.max_cost_usd:
+        if preflight_estimate > payload.preflight_cost_limit_usd:
             raise HTTPException(
                 status_code=400,
-                detail="The conservative preflight cost estimate exceeds max_cost_usd; reduce prompt/output tokens or increase the limit",
+                detail="The conservative preflight estimate exceeds preflight_cost_limit_usd; reduce prompt/output tokens or increase the limit",
             )
 
     try:
