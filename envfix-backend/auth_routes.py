@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 import redis
 import models
 from database import get_db
-from auth_security import create_access_token, hash_password, read_access_token, verify_password
+from auth_security import create_access_token, hash_password, read_access_token, read_access_token_version, verify_password
 
 router = APIRouter(tags=["SaaS accounts"])
 bearer = HTTPBearer(auto_error=False)
@@ -73,6 +73,8 @@ def current_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(b
                                         models.User.is_active.is_(True)).first()
     if not user:
         raise HTTPException(status_code=401, detail="Account unavailable")
+    if read_access_token_version(credentials.credentials) != user.auth_version:
+        raise HTTPException(status_code=401, detail="Session has been revoked; please sign in again")
     if os.getenv("ENVFIX_REQUIRE_EMAIL_VERIFICATION", "false").lower() == "true" and not user.email_verified:
         raise HTTPException(status_code=403, detail="Verify your email before using this account")
     return user
@@ -158,7 +160,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         return {"verification_required": True, "message": "Check your email to verify your account.",
                 "user": _user_data(user)}
     expires = 86400
-    return {"access_token": create_access_token(user.id, expires), "token_type": "bearer",
+    return {"access_token": create_access_token(user.id, expires, user.auth_version), "token_type": "bearer",
             "expires_in": expires, "user": _user_data(user),
             "workspace": {"id": org.id, "name": org.name, "role": "owner"},
             "team": {"id": team.id, "name": team.name, "api_key": team.api_key}}
@@ -287,6 +289,7 @@ def reset_password(payload: PasswordResetConfirm, db: Session = Depends(get_db))
     if not record:
         raise HTTPException(status_code=400, detail="Password reset link is invalid or expired")
     record.user.password_hash = hash_password(payload.new_password)
+    record.user.auth_version += 1
     now = datetime.now(timezone.utc)
     for outstanding in db.query(models.EmailActionToken).filter(
         models.EmailActionToken.user_id == record.user_id,
