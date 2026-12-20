@@ -37,7 +37,7 @@ def client():
 
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as test_client:
-        test_client.state.testing_session = testing_session
+        test_client.testing_session = testing_session
         yield test_client
     app.dependency_overrides.clear()
     auth_routes._login_failure_buckets.clear()
@@ -78,7 +78,7 @@ def test_admin_grant_request_review_and_audit_trail(client):
     requester, requester_headers = register(client, "tool-requester@example.com", "Other Workspace")
 
     # Add the requester as a member of the owner's workspace for this isolated test.
-    db = client.state.testing_session()
+    db = client.testing_session()
     db.add(models.OrganizationMembership(
         user_id=requester["user"]["id"], org_id=workspace_id, role="member"
     ))
