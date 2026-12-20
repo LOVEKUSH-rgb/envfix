@@ -146,7 +146,8 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     org = models.Organization(name=payload.workspace_name.strip(), admin_api_key=_new_key())
     db.add_all([user, org])
     db.flush()
-    team = models.Team(name="Engineering", api_key=_new_key(), org_id=org.id, plan=org.plan)
+    team_api_key = secrets.token_urlsafe(32)
+    team = models.Team(name="Engineering", api_key=_new_key(), api_key_hash=hashlib.sha256(team_api_key.encode("utf-8")).hexdigest(), org_id=org.id, plan=org.plan)
     db.add_all([models.OrganizationMembership(user_id=user.id, org_id=org.id, role="owner"), team])
     db.commit()
     db.refresh(user)
@@ -163,7 +164,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     return {"access_token": create_access_token(user.id, expires, user.auth_version), "token_type": "bearer",
             "expires_in": expires, "user": _user_data(user),
             "workspace": {"id": org.id, "name": org.name, "role": "owner"},
-            "team": {"id": team.id, "name": team.name, "api_key": team.api_key}}
+            "team": {"id": team.id, "name": team.name, "api_key": team_api_key}}
 
 _login_failure_buckets = {}
 
@@ -314,7 +315,7 @@ def create_workspace(payload: WorkspaceCreate, user: models.User = Depends(curre
     db.add(org)
     db.flush()
     db.add_all([models.OrganizationMembership(user_id=user.id, org_id=org.id, role="owner"),
-                models.Team(name="Engineering", api_key=_new_key(), org_id=org.id, plan=org.plan)])
+                models.Team(name="Engineering", api_key=_new_key(), api_key_hash=hashlib.sha256(secrets.token_urlsafe(32).encode("utf-8")).hexdigest(), org_id=org.id, plan=org.plan)])
     db.commit()
     db.refresh(org)
     return {"id": org.id, "name": org.name, "role": "owner", "created_at": org.created_at}
@@ -488,18 +489,20 @@ def create_workspace_team(
     ).first()
     if not membership:
         raise HTTPException(status_code=404, detail="Workspace not found or insufficient permissions")
+    team_api_key = secrets.token_urlsafe(32)
     team = models.Team(
         name=payload.name.strip(),
         org_id=workspace_id,
         avg_manual_fix_minutes=payload.avg_manual_fix_minutes,
         hourly_rate=payload.hourly_rate,
-        api_key=secrets.token_urlsafe(32),
+        api_key=_new_key(),
+        api_key_hash=hashlib.sha256(team_api_key.encode("utf-8")).hexdigest(),
         plan=db.query(models.Organization).filter(models.Organization.id == workspace_id).first().plan,
     )
     db.add(team)
     db.commit()
     db.refresh(team)
-    return {"id": team.id, "name": team.name, "api_key": team.api_key, "plan": team.plan}
+    return {"id": team.id, "name": team.name, "api_key": team_api_key, "plan": team.plan}
 
 
 @router.post("/auth/workspaces/{workspace_id}/teams/{team_id}/rotate-key")
@@ -522,9 +525,11 @@ def rotate_team_api_key(
     ).first()
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
-    team.api_key = secrets.token_urlsafe(32)
+    new_api_key = secrets.token_urlsafe(32)
+    team.api_key = _new_key()
+    team.api_key_hash = hashlib.sha256(new_api_key.encode("utf-8")).hexdigest()
     db.commit()
-    return {"team_id": team.id, "api_key": team.api_key}
+    return {"team_id": team.id, "api_key": new_api_key}
 
 
 @router.get("/auth/overview")
