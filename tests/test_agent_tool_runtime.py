@@ -105,10 +105,11 @@ def test_agent_can_read_task_events_with_cursor_and_workspace_scope(tool_db):
 def test_agent_can_read_bounded_skill_markdown_only(tool_db):
     db, user, workspace, _, _ = tool_db
     skill = models.SkillPackage(
-        id="agent-read-skill", workspace_id=workspace.id, slug="safe-guide",
-        name="Safe Guide", description="A harmless guide.", version="1.0.0",
-        enabled=True, review_status="approved",
-        files_json={"SKILL.md": "# Safe Guide\\nUse verified sources.", "extra.py": "print('never run')"},
+        id="agent-read-skill", workspace_id=workspace.id, created_by_user_id=user.id,
+        slug="safe-guide", name="Safe Guide", description="A harmless guide.", version="1.0.0",
+        source_filename="safe-guide.zip", source_type="upload", sha256_digest="a" * 64,
+        manifest_json={}, files_json={"SKILL.md": "# Safe Guide\\nUse verified sources.", "extra.py": "print('never run')"},
+        risk_flags_json=[], enabled=True, review_status="approved",
     )
     db.add(skill)
     db.commit()
