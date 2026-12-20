@@ -56,7 +56,8 @@ def create_team(team: schemas.TeamCreate, db: Session = Depends(get_db), user: m
         name=team.name,
         avg_manual_fix_minutes=team.avg_manual_fix_minutes,
         hourly_rate=team.hourly_rate,
-        api_key=secrets.token_urlsafe(32)
+        api_key=secrets.token_urlsafe(32),
+        plan=membership.organization.plan if membership.organization else "free"
     )
     db.add(new_team)
     db.commit()
@@ -293,7 +294,7 @@ def lookup_community_fix(signature: str, category: str, db: Session = Depends(ge
 def create_organization(org: schemas.OrganizationCreate, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
     new_org = models.Organization(
         name=org.name,
-        admin_api_key=str(uuid.uuid4())
+        admin_api_key=secrets.token_urlsafe(32)
     )
     db.add(new_org)
     db.flush()
