@@ -349,3 +349,16 @@ def test_password_reset_uses_single_use_expiring_token(client, monkeypatch):
         "email": "reset@example.com",
         "password": "a-new-strong-password-456",
     }).status_code == 200
+
+
+
+def test_login_rate_limit_blocks_repeated_bad_passwords(client):
+    register(client, "throttle@example.com")
+    payload = {"email": "throttle@example.com", "password": "incorrect-password"}
+    for _ in range(10):
+        assert client.post("/auth/login", json=payload).status_code == 401
+    blocked = client.post("/auth/login", json={
+        "email": "throttle@example.com",
+        "password": "a-strong-test-password-123",
+    })
+    assert blocked.status_code == 429
