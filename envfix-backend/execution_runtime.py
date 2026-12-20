@@ -1,0 +1,268 @@
+"""Durable task lease primitives.
+
+This module owns queue claiming, heartbeats, retries and terminal transitions.
+It intentionally does not choose a model or execute user-provided skill code.
+A trusted application-level executor must be supplied to run_task_once().
+"""
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Optional
+import uuid
+
+from sqlalchemy import and_, or_, update
+from sqlalchemy.orm import Session
+
+import models
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _event(db: Session, task: models.AgentTask, event_type: str, message: str, payload=None):
+    db.add(models.AgentTaskEvent(
+        task_id=task.id,
+        event_type=event_type,
+        message=message,
+        payload=payload or {},
+    ))
+
+
+def claim_next_task(
+    db: Session,
+    worker_id: str,
+    lease_seconds: int = 90,
+) -> Optional[models.AgentTask]:
+    """Atomically claim the oldest eligible queued task.
+
+    PostgreSQL workers use SELECT FOR UPDATE SKIP LOCKED. The conditional UPDATE
+    is also a compare-and-set guard for SQLite and other databases that ignore
+    row-level locking.
+    """
+    if not worker_id or len(worker_id) > 128:
+        raise ValueError("worker_id must contain 1-128 characters")
+    if lease_seconds < 10 or lease_seconds > 3600:
+        raise ValueError("lease_seconds must be between 10 and 3600")
+
+    now = utcnow()
+    candidate = (
+        db.query(models.AgentTask)
+        .filter(
+            models.AgentTask.status == "queued",
+            or_(models.AgentTask.next_attempt_at.is_(None), models.AgentTask.next_attempt_at <= now),
+        )
+        .order_by(models.AgentTask.created_at.asc(), models.AgentTask.id.asc())
+        .with_for_update(skip_locked=True)
+        .first()
+    )
+    if candidate is None:
+        return None
+
+    result = db.execute(
+        update(models.AgentTask)
+        .where(
+            models.AgentTask.id == candidate.id,
+            models.AgentTask.status == "queued",
+            or_(models.AgentTask.next_attempt_at.is_(None), models.AgentTask.next_attempt_at <= now),
+        )
+        .values(
+            status="running",
+            worker_id=worker_id,
+            attempt_count=models.AgentTask.attempt_count + 1,
+            lease_expires_at=now + timedelta(seconds=lease_seconds),
+            heartbeat_at=now,
+            started_at=candidate.started_at or now,
+            updated_at=now,
+        )
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        return None
+
+    _event(db, candidate, "task.claimed", "Worker claimed task.", {
+        "worker_id": worker_id,
+        "attempt": candidate.attempt_count + 1,
+        "lease_expires_at": (now + timedelta(seconds=lease_seconds)).isoformat(),
+    })
+    db.commit()
+    return db.query(models.AgentTask).filter(models.AgentTask.id == candidate.id).first()
+
+
+def heartbeat_task(
+    db: Session,
+    task_id: str,
+    worker_id: str,
+    lease_seconds: int = 90,
+) -> bool:
+    now = utcnow()
+    result = db.execute(
+        update(models.AgentTask)
+        .where(
+            models.AgentTask.id == task_id,
+            models.AgentTask.worker_id == worker_id,
+            models.AgentTask.status == "running",
+        )
+        .values(
+            heartbeat_at=now,
+            lease_expires_at=now + timedelta(seconds=lease_seconds),
+            updated_at=now,
+        )
+    )
+    db.commit()
+    return result.rowcount == 1
+
+
+def complete_task(
+    db: Session,
+    task_id: str,
+    worker_id: str,
+    result_json: dict[str, Any],
+) -> bool:
+    task = db.query(models.AgentTask).filter(
+        models.AgentTask.id == task_id,
+        models.AgentTask.worker_id == worker_id,
+        models.AgentTask.status.in_(["running", "cancel_requested"]),
+    ).with_for_update().first()
+    if task is None:
+        return False
+
+    now = utcnow()
+    cancelled = task.status == "cancel_requested"
+    previous_status = task.status
+    task.status = "cancelled" if cancelled else "succeeded"
+    task.result_json = None if cancelled else result_json
+    task.completed_at = now
+    task.worker_id = None
+    task.lease_expires_at = None
+    task.heartbeat_at = now
+    task.next_attempt_at = None
+    _event(db, task, "task.cancelled" if cancelled else "task.succeeded",
+           "Task stopped after cancellation request." if cancelled else "Task completed.",
+           {"previous_status": previous_status})
+    db.commit()
+    return True
+
+
+def fail_task(
+    db: Session,
+    task_id: str,
+    worker_id: str,
+    error_summary: str,
+    retry_delay_seconds: int = 10,
+) -> bool:
+    task = db.query(models.AgentTask).filter(
+        models.AgentTask.id == task_id,
+        models.AgentTask.worker_id == worker_id,
+        models.AgentTask.status.in_(["running", "cancel_requested"]),
+    ).with_for_update().first()
+    if task is None:
+        return False
+
+    now = utcnow()
+    if task.status == "cancel_requested":
+        task.status = "cancelled"
+        task.completed_at = now
+        event_type = "task.cancelled"
+        message = "Task cancelled while execution was stopping."
+    elif task.attempt_count < task.max_attempts:
+        delay = max(1, min(retry_delay_seconds, 3600))
+        task.status = "queued"
+        task.next_attempt_at = now + timedelta(seconds=delay)
+        event_type = "task.retry_scheduled"
+        message = "Task failed; retry scheduled."
+    else:
+        task.status = "failed"
+        task.completed_at = now
+        event_type = "task.failed"
+        message = "Task exhausted its retry attempts."
+
+    task.error_summary = error_summary[:4000]
+    task.worker_id = None
+    task.lease_expires_at = None
+    task.heartbeat_at = now
+    _event(db, task, event_type, message, {
+        "attempt": task.attempt_count,
+        "max_attempts": task.max_attempts,
+        "retry_at": task.next_attempt_at.isoformat() if task.next_attempt_at else None,
+    })
+    db.commit()
+    return True
+
+
+def recover_expired_leases(db: Session) -> dict[str, int]:
+    """Recover tasks whose worker lease expired after a process crash."""
+    now = utcnow()
+    expired = (
+        db.query(models.AgentTask)
+        .filter(
+            models.AgentTask.status.in_(["running", "cancel_requested"]),
+            models.AgentTask.lease_expires_at.is_not(None),
+            models.AgentTask.lease_expires_at <= now,
+        )
+        .with_for_update(skip_locked=True)
+        .all()
+    )
+    recovered = 0
+    failed = 0
+    cancelled = 0
+    for task in expired:
+        old_worker = task.worker_id
+        if task.status == "cancel_requested":
+            task.status = "cancelled"
+            task.completed_at = now
+            event_type = "task.cancelled"
+            cancelled += 1
+        elif task.attempt_count >= task.max_attempts:
+            task.status = "failed"
+            task.completed_at = now
+            task.error_summary = "Worker lease expired after the final attempt."
+            event_type = "task.failed"
+            failed += 1
+        else:
+            task.status = "queued"
+            task.next_attempt_at = now
+            task.error_summary = "Worker lease expired; task returned to the queue."
+            event_type = "task.lease_expired"
+            recovered += 1
+        task.worker_id = None
+        task.lease_expires_at = None
+        task.heartbeat_at = now
+        _event(db, task, event_type, "Recovered task after worker lease expiry.", {
+            "previous_worker_id": old_worker,
+            "attempt": task.attempt_count,
+            "status": task.status,
+        })
+    db.commit()
+    return {"recovered": recovered, "failed": failed, "cancelled": cancelled}
+
+
+TaskExecutor = Callable[[dict[str, Any]], dict[str, Any]]
+
+
+def run_task_once(
+    db: Session,
+    worker_id: str,
+    executor: TaskExecutor,
+    lease_seconds: int = 90,
+) -> Optional[str]:
+    """Claim and execute one task using an explicitly supplied trusted executor."""
+    task = claim_next_task(db, worker_id, lease_seconds)
+    if task is None:
+        return None
+    task_id = task.id
+    task_input = {
+        "id": task.id,
+        "workspace_id": task.workspace_id,
+        "title": task.title,
+        "goal": task.goal,
+        "context": task.context_json or {},
+        "max_steps": task.max_steps,
+        "budget_limit_usd": task.budget_limit_usd,
+    }
+    try:
+        output = executor(task_input)
+        if not isinstance(output, dict):
+            raise TypeError("Task executor must return a JSON object")
+        complete_task(db, task_id, worker_id, output)
+    except Exception as exc:
+        fail_task(db, task_id, worker_id, f"{type(exc).__name__}: {exc}")
+    return task_id
