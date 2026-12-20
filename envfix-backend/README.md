@@ -34,6 +34,11 @@ The API is available at http://localhost:8000, its health probe is http://localh
 - `POST /auth/login`: verify credentials and issue a signed bearer token.
 - `GET /auth/me`: return current user and workspaces.
 - `GET /auth/workspaces` and `POST /auth/workspaces`: list/create workspaces.
+- `GET /auth/workspaces/{id}/members`: list workspace members.
+- `POST /auth/workspaces/{id}/invitations`: create a seven-day, email-bound invitation link (owner/admin only).
+- `POST /auth/invitations/accept`: accept an invitation while signed in with the invited email address.
+
+Invitation links are returned for the workspace admin to share manually; outbound email delivery is not configured. Free and Pro workspaces are limited to one member, Team to ten, and Business to fifty.
 - `GET /billing/plans`: publish tier metadata.
 - `POST /billing/checkout`: create a hosted Stripe subscription checkout for a workspace owner/admin.
 - `POST /billing/portal?workspace_id=...`: open Stripe customer portal for subscription management.
