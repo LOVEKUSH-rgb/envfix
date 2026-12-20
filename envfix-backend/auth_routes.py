@@ -2,6 +2,8 @@
 import uuid
 import os
 import hashlib
+import smtplib
+from email.message import EmailMessage
 from datetime import datetime, timezone, timedelta
 from typing import Literal
 import secrets
@@ -22,6 +24,15 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=12, max_length=128)
     workspace_name: str = Field(min_length=2, max_length=120)
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    new_password: str = Field(min_length=12, max_length=128)
+
 
 class LoginRequest(BaseModel):
     email: EmailStr
@@ -61,6 +72,42 @@ def current_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(b
         raise HTTPException(status_code=401, detail="Account unavailable")
     return user
 
+def _send_email(recipient: str, subject: str, body: str):
+    host = os.getenv("SMTP_HOST")
+    sender = os.getenv("SMTP_FROM")
+    if not host or not sender:
+        raise RuntimeError("SMTP_HOST and SMTP_FROM must be configured")
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = sender
+    message["To"] = recipient
+    message.set_content(body)
+    port = int(os.getenv("SMTP_PORT", "587"))
+    username = os.getenv("SMTP_USERNAME")
+    password = os.getenv("SMTP_PASSWORD")
+    if os.getenv("SMTP_USE_SSL", "false").lower() == "true":
+        with smtplib.SMTP_SSL(host, port, timeout=15) as server:
+            if username:
+                server.login(username, password or "")
+            server.send_message(message)
+    else:
+        with smtplib.SMTP(host, port, timeout=15) as server:
+            server.starttls()
+            if username:
+                server.login(username, password or "")
+            server.send_message(message)
+
+
+def _create_email_token(db, user, purpose: str, hours: int = 24):
+    raw_token = secrets.token_urlsafe(32)
+    db.add(models.EmailActionToken(
+        user_id=user.id, purpose=purpose,
+        token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=hours),
+    ))
+    db.commit()
+    return raw_token
+
 def _user_data(user):
     return {"id": user.id, "email": user.email, "full_name": user.full_name,
             "created_at": user.created_at}
@@ -76,8 +123,12 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     email = str(payload.email).strip().lower()
     if db.query(models.User).filter(models.User.email == email).first():
         raise HTTPException(status_code=409, detail="An account with this email already exists")
+    require_verification = os.getenv("ENVFIX_REQUIRE_EMAIL_VERIFICATION", "false").lower() == "true"
+    if require_verification and (not os.getenv("SMTP_HOST") or not os.getenv("SMTP_FROM")):
+        raise HTTPException(status_code=503, detail="Email verification is not configured")
     user = models.User(email=email, full_name=payload.full_name.strip(),
-                       password_hash=hash_password(payload.password))
+                       password_hash=hash_password(payload.password),
+                       email_verified=not require_verification)
     org = models.Organization(name=payload.workspace_name.strip(), admin_api_key=_new_key())
     db.add_all([user, org])
     db.flush()
@@ -85,6 +136,12 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     db.add_all([models.OrganizationMembership(user_id=user.id, org_id=org.id, role="owner"), team])
     db.commit()
     db.refresh(user)
+    if require_verification:
+        raw_token = _create_email_token(db, user, "verify_email")
+        verify_url = f"{os.getenv('ENVFIX_WEB_URL', 'http://localhost:5173').rstrip('/')}/?verify={raw_token}"
+        _send_email(user.email, "Verify your EnvFix email", f"Verify your email: {verify_url}")
+        return {"verification_required": True, "message": "Check your email to verify your account.",
+                "user": _user_data(user)}
     expires = 86400
     return {"access_token": create_access_token(user.id, expires), "token_type": "bearer",
             "expires_in": expires, "user": _user_data(user),
