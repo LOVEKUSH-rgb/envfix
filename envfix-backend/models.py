@@ -212,8 +212,29 @@ class ProviderConnection(Base):
     provider = Column(String(32), nullable=False)
     label = Column(String(80), nullable=False)
     default_model = Column(String(120), nullable=False)
+    input_cost_per_million_usd = Column(Float, nullable=True)
+    output_cost_per_million_usd = Column(Float, nullable=True)
     encrypted_api_key = Column(Text, nullable=False)
     key_hint = Column(String(16), nullable=False)
     is_enabled = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+
+class ModelUsage(Base):
+    """Per-request token usage and optional price estimate for a workspace."""
+    __tablename__ = "model_usage"
+
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    provider_connection_id = Column(String(36), ForeignKey("provider_connections.id", ondelete="SET NULL"), nullable=True, index=True)
+    provider = Column(String(32), nullable=False)
+    model = Column(String(120), nullable=False)
+    prompt_tokens = Column(Integer, nullable=False, default=0)
+    completion_tokens = Column(Integer, nullable=False, default=0)
+    total_tokens = Column(Integer, nullable=False, default=0)
+    estimated_cost_usd = Column(Float, nullable=True)
+    request_id = Column(String(36), nullable=False, unique=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
