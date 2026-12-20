@@ -156,6 +156,8 @@ def select_skill_from_repository_archive(
             ]
             if not matches:
                 raise SkillPackageError("No SKILL.md found at the requested repository path")
+            if len(matches) > 1:
+                raise SkillPackageError("skill_path matches multiple skills; provide the full directory path")
             selected = matches[0]
         else:
             if len(candidates) != 1:
