@@ -10,7 +10,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1] / "envfix-backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from skill_packages import SkillPackageError, parse_skill_archive
+from skill_packages import SkillPackageError, parse_skill_archive, select_skill_from_repository_archive
 
 
 def make_archive(files, compression=ZIP_DEFLATED):
@@ -113,3 +113,28 @@ def test_rejects_hard_coded_provider_keys():
     ])
     with pytest.raises(SkillPackageError, match="credential"):
         parse_skill_archive(archive)
+
+
+
+def test_selects_skill_from_github_repository_zipball():
+    repository_zip = make_archive([
+        ("owner-repo-abc123/skills/car-negotiation/SKILL.md", "---\nname: car-negotiation\ndescription: Help compare written vehicle purchase offers.\n---\n"),
+        ("owner-repo-abc123/skills/car-negotiation/references/quotes.md", "# Written quotes\n"),
+        ("owner-repo-abc123/skills/code-review/SKILL.md", "---\nname: code-review\ndescription: Review code changes.\n---\n"),
+    ])
+    selected = select_skill_from_repository_archive(
+        repository_zip,
+        "skills/car-negotiation",
+    )
+    parsed = parse_skill_archive(selected)
+    assert parsed.slug == "car-negotiation"
+    assert "references/quotes.md" in parsed.files
+
+
+def test_github_repository_with_multiple_skills_requires_path():
+    repository_zip = make_archive([
+        ("owner-repo-abc123/skills/one/SKILL.md", "---\nname: skill-one\ndescription: One skill.\n---\n"),
+        ("owner-repo-abc123/skills/two/SKILL.md", "---\nname: skill-two\ndescription: Two skill.\n---\n"),
+    ])
+    with pytest.raises(SkillPackageError, match="multiple skills"):
+        select_skill_from_repository_archive(repository_zip)
