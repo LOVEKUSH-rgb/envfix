@@ -25,8 +25,8 @@ class TaskCreate(BaseModel):
     title: str = Field(min_length=3, max_length=160)
     goal: str = Field(min_length=10, max_length=20000)
     context: dict[str, Any] = Field(default_factory=dict)
-    provider_connection_id: Optional[str] = None
-    skill_package_id: Optional[str] = None
+    provider_connection_id: Optional[str] = Field(default=None, max_length=36)
+    skill_package_id: Optional[str] = Field(default=None, max_length=36)
     budget_limit_usd: Optional[float] = Field(default=None, gt=0, le=1000)
     max_steps: int = Field(default=25, ge=1, le=100)
 
@@ -34,6 +34,7 @@ class TaskCreate(BaseModel):
     @classmethod
     def text_fields_must_not_be_blank(cls, value: str) -> str:
         value = value.strip()
+        minimum = 3 if cls.__name__ == "TaskCreate" and value is not None else 1
         if not value:
             raise ValueError("value must not be blank")
         return value
@@ -42,7 +43,7 @@ class TaskCreate(BaseModel):
     @classmethod
     def context_must_be_bounded_json(cls, value: dict[str, Any]) -> dict[str, Any]:
         try:
-            encoded = json.dumps(value, ensure_ascii=False)
+            encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
         except (TypeError, ValueError) as exc:
             raise ValueError("context must contain JSON-compatible values") from exc
         if len(encoded.encode("utf-8")) > 32768:
@@ -153,7 +154,7 @@ def create_task(
     db: Session = Depends(get_db),
     user: models.User = Depends(current_user),
 ):
-    """Create a durable queued task; a future worker will execute it."""
+    """Create a durable queued task for the configured execution worker."""
     _require_workspace_member(db, workspace_id, user)
 
     if idempotency_key is not None:
@@ -167,6 +168,8 @@ def create_task(
         if existing:
             return _task_response(existing, include_events=True)
 
+    if payload.budget_limit_usd is not None and not payload.provider_connection_id:
+        raise HTTPException(status_code=400, detail="Select a provider connection when setting a task budget")
     if payload.provider_connection_id:
         connection = db.query(models.ProviderConnection).filter(
             models.ProviderConnection.id == payload.provider_connection_id,
@@ -175,6 +178,11 @@ def create_task(
         ).first()
         if not connection:
             raise HTTPException(status_code=404, detail="Enabled provider connection not found")
+        if payload.budget_limit_usd is not None and (
+            connection.input_cost_per_million_usd is None
+            or connection.output_cost_per_million_usd is None
+        ):
+            raise HTTPException(status_code=400, detail="Configure provider token prices before setting a task budget")
     if payload.skill_package_id:
         skill = db.query(models.SkillPackage).filter(
             models.SkillPackage.id == payload.skill_package_id,
