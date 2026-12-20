@@ -38,6 +38,7 @@ Create a team in the web dashboard, copy its one-time API key, then run `envfix 
 - `POST /auth/verification/resend`: request another verification email.
 - `POST /auth/password/forgot` and `POST /auth/password/reset`: request and consume a single-use, one-hour password reset link.
 - `POST /auth/login`: verify credentials and issue a signed bearer token.
+- `POST /auth/logout`: revoke all active sessions for the current account.
 - `GET /auth/me`: return current user and workspaces.
 - `GET /auth/workspaces` and `POST /auth/workspaces`: list/create workspaces.
 - `GET /auth/workspaces/{id}/members`: list workspace members.
