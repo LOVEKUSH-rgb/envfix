@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 import models
 from auth_routes import current_user
 from database import get_db
+from model_router import choose_cost_optimized_connection
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/tasks", tags=["agent tasks"])
 TERMINAL_STATUSES = {"succeeded", "failed", "cancelled"}
@@ -26,6 +27,7 @@ class TaskCreate(BaseModel):
     goal: str = Field(min_length=10, max_length=20000)
     context: dict[str, Any] = Field(default_factory=dict)
     orchestration_enabled: bool = False
+    auto_route: bool = False
     provider_connection_id: Optional[str] = Field(default=None, max_length=36)
     skill_package_id: Optional[str] = Field(default=None, max_length=36)
     budget_limit_usd: Optional[float] = Field(default=None, gt=0, le=1000)
@@ -172,15 +174,49 @@ def create_task(
         if existing:
             return _task_response(existing, include_events=True)
 
-    if payload.budget_limit_usd is not None and not payload.provider_connection_id:
-        raise HTTPException(status_code=400, detail="Select a provider connection when setting a task budget")
-    if payload.skill_package_id and not payload.provider_connection_id:
-        raise HTTPException(status_code=400, detail="Select a provider connection when selecting a skill")
-    if payload.provider_connection_id:
+    selected_connection_id = payload.provider_connection_id
+    routing_metadata = None
+    if payload.auto_route:
+        if payload.provider_connection_id:
+            raise HTTPException(status_code=400, detail="Choose either auto_route or provider_connection_id, not both")
+        if membership.role not in {"owner", "admin"}:
+            raise HTTPException(status_code=403, detail="Workspace owner or admin role required to auto-route paid model tasks")
+        available_connections = db.query(models.ProviderConnection).filter(
+            models.ProviderConnection.workspace_id == workspace_id,
+            models.ProviderConnection.is_enabled.is_(True),
+        ).all()
+        context_text = json.dumps(payload.context, ensure_ascii=False, allow_nan=False)
+        prompt_bytes = len((payload.title + "\n" + payload.goal + "\n" + context_text).encode("utf-8"))
+        calls = 3 if payload.orchestration_enabled else min(4, payload.max_steps + 1)
+        output_tokens = 1024 if payload.orchestration_enabled else 2048
+        try:
+            route = choose_cost_optimized_connection(
+                available_connections, max(1, prompt_bytes), output_tokens,
+                calls=calls, budget_limit_usd=payload.budget_limit_usd,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        selected_connection_id = route.connection.id
+        routing_metadata = {
+            "strategy": "lowest_configured_estimated_cost",
+            "provider": route.connection.provider,
+            "model": route.connection.default_model,
+            "estimated_cost_usd": route.estimated_cost_usd,
+            "estimated_input_tokens": route.estimated_input_tokens,
+            "estimated_output_tokens": route.estimated_output_tokens,
+            "estimated_calls": route.calls,
+            "estimate_note": "Planning estimate based on configured prices and UTF-8 byte counts; actual usage is measured after execution.",
+        }
+
+    if payload.budget_limit_usd is not None and not selected_connection_id:
+        raise HTTPException(status_code=400, detail="Select a provider connection or enable auto_route when setting a task budget")
+    if payload.skill_package_id and not selected_connection_id:
+        raise HTTPException(status_code=400, detail="Select a provider connection or enable auto_route when selecting a skill")
+    if selected_connection_id:
         if membership.role not in {"owner", "admin"}:
             raise HTTPException(status_code=403, detail="Workspace owner or admin role required to queue paid model tasks")
         connection = db.query(models.ProviderConnection).filter(
-            models.ProviderConnection.id == payload.provider_connection_id,
+            models.ProviderConnection.id == selected_connection_id,
             models.ProviderConnection.workspace_id == workspace_id,
             models.ProviderConnection.is_enabled.is_(True),
         ).first()
@@ -204,7 +240,7 @@ def create_task(
         id=str(uuid.uuid4()),
         workspace_id=workspace_id,
         created_by_user_id=user.id,
-        provider_connection_id=payload.provider_connection_id,
+        provider_connection_id=selected_connection_id,
         skill_package_id=payload.skill_package_id,
         title=payload.title.strip(),
         goal=payload.goal.strip(),
@@ -222,7 +258,7 @@ def create_task(
         _append_event(
             db, task, "task.created", "Task added to the execution queue.",
             actor_user_id=user.id,
-            payload={"status": "queued", "max_steps": task.max_steps, "orchestration_enabled": task.orchestration_enabled},
+            payload={"status": "queued", "max_steps": task.max_steps, "orchestration_enabled": task.orchestration_enabled, "routing": routing_metadata},
         )
         db.commit()
     except IntegrityError:
