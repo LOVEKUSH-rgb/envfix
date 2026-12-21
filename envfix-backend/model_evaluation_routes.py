@@ -86,6 +86,10 @@ def _run_response(run: models.ModelEvaluationRun) -> dict:
         "max_cost_usd": run.max_cost_usd,
         "estimated_cost_usd": run.estimated_cost_usd,
         "actual_estimated_cost_usd": run.actual_estimated_cost_usd,
+        "cost_estimates_complete": all(
+            item.get("status") != "succeeded" or item.get("estimated_cost_usd") is not None
+            for item in (run.results_json or [])
+        ),
         "created_at": run.created_at,
         "completed_at": run.completed_at,
         "scoring_note": "Scores reflect only the deterministic checks supplied with each case; review outputs manually for semantic quality.",
@@ -201,11 +205,17 @@ async def create_evaluation(
                 cost = (
                     (input_tokens * connection.input_cost_per_million_usd
                      + output_tokens * connection.output_cost_per_million_usd) / 1_000_000
+                    if input_tokens or output_tokens else None
                 )
-                actual_total += cost
-                priced_usage_count += 1
-                if actual_total > payload.max_cost_usd:
+                if cost is None:
+                    # Missing provider usage means spend cannot be measured safely;
+                    # stop further paid calls rather than treating unknown as $0.
                     budget_exhausted = True
+                else:
+                    actual_total += cost
+                    priced_usage_count += 1
+                    if actual_total > payload.max_cost_usd:
+                        budget_exhausted = True
                 request_id = str(uuid.uuid4())
                 db.add(models.ModelUsage(
                     id=str(uuid.uuid4()), request_id=request_id, workspace_id=workspace_id,
