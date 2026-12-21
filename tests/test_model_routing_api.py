@@ -114,6 +114,7 @@ def test_quality_profiles_and_task_routing_use_real_workspace_evaluations(client
     assert task.status_code == 201, task.text
     data = task.json()
     assert data["provider_connection_id"] == openai["id"]
+    assert data["max_attempts"] == 1
     routing_event = next(event for event in data["events"] if event["event_type"] == "task.created")
     routing = routing_event["payload"]["routing"]
     assert routing["strategy"] == "quality_first"
