@@ -351,3 +351,17 @@ class WorkspaceChangeRequest(Base):
     status = Column(String(20), nullable=False, default="pending", index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class SkillPackageAuditEvent(Base):
+    """Append-only workspace audit trail for skill lifecycle decisions."""
+    __tablename__ = "skill_package_audit_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    skill_id = Column(String(36), nullable=True, index=True)
+    actor_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    event_type = Column(String(48), nullable=False, index=True)
+    summary = Column(String(500), nullable=False)
+    metadata_json = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)

@@ -143,6 +143,11 @@ def _skill_summary(skill: models.SkillPackage, include_files: bool = False) -> d
 
 
 
+
+
+def _record_skill_event(db, workspace_id, skill_id, actor_user_id, event_type, summary, metadata=None):
+    db.add(models.SkillPackageAuditEvent(workspace_id=workspace_id, skill_id=skill_id, actor_user_id=actor_user_id, event_type=event_type, summary=summary[:500], metadata_json=metadata or {}))
+
 @router.post("/install/{slug}", status_code=status.HTTP_201_CREATED)
 def install_builtin_skill(
     workspace_id: int,
@@ -386,6 +391,13 @@ def list_skills(
     return [_skill_summary(skill) for skill in skills]
 
 
+@router.get("/audit")
+def list_skill_audit(workspace_id: int, limit: int = Query(default=100, ge=1, le=200), db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    """List workspace skill lifecycle receipts, including events for deleted versions."""
+    _require_workspace_member(db, workspace_id, user)
+    events = db.query(models.SkillPackageAuditEvent).filter(models.SkillPackageAuditEvent.workspace_id == workspace_id).order_by(models.SkillPackageAuditEvent.created_at.desc()).limit(limit).all()
+    return [{"id": event.id, "skill_id": event.skill_id, "actor_user_id": event.actor_user_id, "event_type": event.event_type, "summary": event.summary, "metadata": event.metadata_json or {}, "created_at": event.created_at} for event in events]
+
 @router.get("/{skill_id}")
 def get_skill(
     workspace_id: int,
@@ -396,6 +408,48 @@ def get_skill(
     _require_workspace_member(db, workspace_id, user)
     return _skill_summary(_get_skill(db, workspace_id, skill_id), include_files=True)
 
+
+@router.post("/{skill_id}/versions", status_code=status.HTTP_201_CREATED)
+async def create_skill_version(workspace_id: int, skill_id: str, file: UploadFile = File(...), db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    """Create a new immutable version; existing package content is never overwritten."""
+    _require_workspace_admin(db, workspace_id, user)
+    current = _get_skill(db, workspace_id, skill_id)
+    filename = (file.filename or "skill.zip").split("/")[-1][:255]
+    if not filename.lower().endswith((".zip", ".skill")):
+        raise HTTPException(status_code=415, detail="Upload a .zip or .skill package")
+    try:
+        archive_bytes = await file.read(MAX_ARCHIVE_BYTES + 1)
+        if len(archive_bytes) > MAX_ARCHIVE_BYTES:
+            raise HTTPException(status_code=413, detail="Skill archive exceeds the 5 MB upload limit")
+        parsed = parse_skill_archive(archive_bytes)
+    except SkillPackageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    finally:
+        await file.close()
+    if parsed.slug != current.slug:
+        raise HTTPException(status_code=422, detail="A new version must keep the existing skill slug")
+    if parsed.version == current.version:
+        raise HTTPException(status_code=409, detail="This skill version already exists")
+    version = models.SkillPackage(id=str(uuid.uuid4()), workspace_id=workspace_id, created_by_user_id=user.id, slug=parsed.slug, name=current.name, description=parsed.description, version=parsed.version, source_filename=filename, source_type="upload", source_url=current.source_url, sha256_digest=parsed.sha256_digest, manifest_json=parsed.manifest, files_json=parsed.files, risk_flags_json=parsed.risk_flags, review_status="pending_review", enabled=False)
+    try:
+        db.add(version)
+        db.flush()
+        _record_skill_event(db, workspace_id, version.id, user.id, "version_created", f"Created skill version {version.version}", {"slug": version.slug, "version": version.version, "sha256_digest": version.sha256_digest})
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This skill name and version already exist in the workspace") from exc
+    db.refresh(version)
+    return _skill_summary(version)
+
+
+@router.get("/{skill_id}/history")
+def skill_history(workspace_id: int, skill_id: str, limit: int = Query(default=50, ge=1, le=100), db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    _require_workspace_member(db, workspace_id, user)
+    skill = _get_skill(db, workspace_id, skill_id)
+    versions = db.query(models.SkillPackage).filter(models.SkillPackage.workspace_id == workspace_id, models.SkillPackage.slug == skill.slug).order_by(models.SkillPackage.created_at.desc()).limit(limit).all()
+    events = db.query(models.SkillPackageAuditEvent).filter(models.SkillPackageAuditEvent.workspace_id == workspace_id, models.SkillPackageAuditEvent.skill_id.in_([item.id for item in versions])).order_by(models.SkillPackageAuditEvent.created_at.desc()).limit(limit).all()
+    return {"slug": skill.slug, "versions": [_skill_summary(item) for item in versions], "events": [{"id": event.id, "skill_id": event.skill_id, "actor_user_id": event.actor_user_id, "event_type": event.event_type, "summary": event.summary, "metadata": event.metadata_json or {}, "created_at": event.created_at} for event in events]}
 
 @router.post("/{skill_id}/enable")
 def enable_skill(
@@ -419,6 +473,7 @@ def enable_skill(
         )
     skill.enabled = True
     skill.review_status = "acknowledged_untrusted"
+    _record_skill_event(db, workspace_id, skill.id, user.id, "enabled", f"Enabled skill {skill.slug}", {"version": skill.version})
     db.commit()
     db.refresh(skill)
     return _skill_summary(skill)
@@ -435,6 +490,7 @@ def disable_skill(
     skill = _get_skill(db, workspace_id, skill_id)
     skill.enabled = False
     skill.review_status = "disabled"
+    _record_skill_event(db, workspace_id, skill.id, user.id, "disabled", f"Disabled skill {skill.slug}", {"version": skill.version})
     db.commit()
     db.refresh(skill)
     return _skill_summary(skill)
@@ -449,6 +505,7 @@ def delete_skill(
 ):
     _require_workspace_admin(db, workspace_id, user)
     skill = _get_skill(db, workspace_id, skill_id)
+    _record_skill_event(db, workspace_id, skill.id, user.id, "deleted", f"Deleted skill {skill.slug}", {"version": skill.version})
     db.delete(skill)
     db.commit()
     return None
