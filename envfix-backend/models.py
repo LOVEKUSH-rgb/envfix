@@ -290,3 +290,64 @@ class ToolAuditEvent(Base):
     summary = Column(String(500), nullable=False)
     metadata_json = Column(JSON, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+
+
+class WorkspaceProject(Base):
+    """Workspace-scoped logical project containing versioned text files."""
+    __tablename__ = "workspace_projects"
+
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    description = Column(Text, nullable=False, default="")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class WorkspaceProjectFile(Base):
+    """Current text-file snapshot; contents are data and are never executed by EnvFix."""
+    __tablename__ = "workspace_project_files"
+    __table_args__ = (UniqueConstraint("project_id", "path", name="uq_project_file_path"),)
+
+    id = Column(String(36), primary_key=True)
+    project_id = Column(String(36), ForeignKey("workspace_projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    path = Column(String(240), nullable=False)
+    content = Column(Text, nullable=False)
+    sha256_digest = Column(String(64), nullable=False)
+    version = Column(Integer, nullable=False, default=1)
+    updated_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class WorkspaceProjectRevision(Base):
+    """Immutable content snapshot for project file history and rollback."""
+    __tablename__ = "workspace_project_revisions"
+
+    id = Column(String(36), primary_key=True)
+    project_id = Column(String(36), ForeignKey("workspace_projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    file_id = Column(String(36), ForeignKey("workspace_project_files.id", ondelete="CASCADE"), nullable=False, index=True)
+    version = Column(Integer, nullable=False)
+    path = Column(String(240), nullable=False)
+    content = Column(Text, nullable=False)
+    sha256_digest = Column(String(64), nullable=False)
+    change_request_id = Column(String(36), ForeignKey("workspace_change_requests.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class WorkspaceChangeRequest(Base):
+    """Proposed file writes, held inert until a different workspace admin approves them."""
+    __tablename__ = "workspace_change_requests"
+
+    id = Column(String(36), primary_key=True)
+    project_id = Column(String(36), ForeignKey("workspace_projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    requested_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    reviewed_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    title = Column(String(160), nullable=False)
+    reason = Column(String(500), nullable=False)
+    changes_json = Column(JSON, nullable=False)
+    status = Column(String(20), nullable=False, default="pending", index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
