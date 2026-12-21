@@ -9,7 +9,10 @@ BACKEND_DIR = Path(__file__).resolve().parents[1] / "envfix-backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from model_router import (\n    build_quality_profiles, choose_cost_optimized_connection,\n    choose_routed_connection, rank_connections_by_cost,\n)
+from model_router import (
+    build_quality_profiles, choose_cost_optimized_connection,
+    choose_routed_connection, rank_connections_by_cost,
+)
 
 
 def connection(identifier, provider, model, input_rate, output_rate):
