@@ -25,6 +25,7 @@ class TaskCreate(BaseModel):
     title: str = Field(min_length=3, max_length=160)
     goal: str = Field(min_length=10, max_length=20000)
     context: dict[str, Any] = Field(default_factory=dict)
+    orchestration_enabled: bool = False
     provider_connection_id: Optional[str] = Field(default=None, max_length=36)
     skill_package_id: Optional[str] = Field(default=None, max_length=36)
     budget_limit_usd: Optional[float] = Field(default=None, gt=0, le=1000)
@@ -70,6 +71,7 @@ class TaskResponse(BaseModel):
     goal: str
     status: str
     context: dict[str, Any]
+    orchestration_enabled: bool
     budget_limit_usd: Optional[float]
     max_steps: int
     max_attempts: int
@@ -118,6 +120,7 @@ def _task_response(task, include_events=False):
         "goal": task.goal,
         "status": task.status,
         "context": task.context_json or {},
+        "orchestration_enabled": task.orchestration_enabled,
         "budget_limit_usd": task.budget_limit_usd,
         "max_steps": task.max_steps,
         "max_attempts": task.max_attempts,
@@ -207,6 +210,7 @@ def create_task(
         goal=payload.goal.strip(),
         status="queued",
         context_json=payload.context,
+        orchestration_enabled=payload.orchestration_enabled,
         budget_limit_usd=payload.budget_limit_usd,
         max_steps=payload.max_steps,
         max_attempts=1 if payload.provider_connection_id else 3,
@@ -218,7 +222,7 @@ def create_task(
         _append_event(
             db, task, "task.created", "Task added to the execution queue.",
             actor_user_id=user.id,
-            payload={"status": "queued", "max_steps": task.max_steps},
+            payload={"status": "queued", "max_steps": task.max_steps, "orchestration_enabled": task.orchestration_enabled},
         )
         db.commit()
     except IntegrityError:
