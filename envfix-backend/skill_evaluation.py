@@ -45,7 +45,7 @@ def evaluate_skill_package(skill: Any) -> dict[str, Any]:
          and len(files) <= MAX_SKILL_FILES
          and sum(len(v) for v in files.values() if isinstance(v, str)) <= MAX_TOTAL_TEXT_CHARS, 10,
          "Reduce package size to the supported text limits."),
-        ("manifest", bool(manifest.get("name")) and bool(metadata.get("version") or manifest.get("version")), 5,
+        ("manifest", bool(manifest.get("name")) and bool(metadata.get("version") or manifest.get("version")), 10,
          "Include a valid name and version in the skill manifest."),
     ]
     score = 0
