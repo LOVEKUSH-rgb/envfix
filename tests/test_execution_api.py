@@ -230,3 +230,87 @@ def test_task_can_opt_into_multi_agent_orchestration(client):
     )
     assert detail.status_code == 200
     assert detail.json()["orchestration_enabled"] is True
+
+
+def test_task_auto_routes_to_lowest_configured_cost_provider(client, monkeypatch):
+    from cryptography.fernet import Fernet
+    monkeypatch.setenv("ENVFIX_CREDENTIAL_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
+    account, headers = register(client, "auto-route@example.com")
+    workspace_id = account["workspace"]["id"]
+
+    def add_provider(provider, label, input_rate, output_rate):
+        response = client.post(
+            f"/api/workspaces/{workspace_id}/providers",
+            headers=headers,
+            json={
+                "provider": provider,
+                "label": label,
+                "default_model": f"{provider}-model",
+                "api_key": "sk-fake-auto-route-key-123456",
+                "input_cost_per_million_usd": input_rate,
+                "output_cost_per_million_usd": output_rate,
+            },
+        )
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    add_provider("openai", "Expensive", 10, 30)
+    affordable = add_provider("groq", "Affordable", 0.2, 0.5)
+    payload = create_payload()
+    payload["auto_route"] = True
+    payload["budget_limit_usd"] = 0.01
+    created = client.post(
+        f"/api/workspaces/{workspace_id}/tasks",
+        headers=headers,
+        json=payload,
+    )
+    assert created.status_code == 201, created.text
+    task = created.json()
+    assert task["provider_connection_id"] == affordable["id"]
+    routing = task["events"][0]["payload"]["routing"]
+    assert routing["strategy"] == "lowest_configured_estimated_cost"
+    assert routing["provider"] == "groq"
+    assert routing["estimated_cost_usd"] < 0.01
+    assert "actual usage is measured" in routing["estimate_note"]
+
+
+def test_task_auto_route_requires_priced_connection(client, monkeypatch):
+    from cryptography.fernet import Fernet
+    monkeypatch.setenv("ENVFIX_CREDENTIAL_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
+    account, headers = register(client, "auto-route-unpriced@example.com")
+    workspace_id = account["workspace"]["id"]
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/providers",
+        headers=headers,
+        json={
+            "provider": "openai",
+            "label": "Unpriced",
+            "default_model": "unknown-model",
+            "api_key": "sk-fake-auto-route-key-123456",
+        },
+    )
+    assert response.status_code == 201, response.text
+    payload = create_payload()
+    payload["auto_route"] = True
+    rejected = client.post(
+        f"/api/workspaces/{workspace_id}/tasks",
+        headers=headers,
+        json=payload,
+    )
+    assert rejected.status_code == 400
+    assert "configured input and output prices" in rejected.json()["detail"]
+
+
+def test_task_rejects_conflicting_manual_and_automatic_routing(client):
+    account, headers = register(client, "auto-route-conflict@example.com")
+    workspace_id = account["workspace"]["id"]
+    payload = create_payload()
+    payload["auto_route"] = True
+    payload["provider_connection_id"] = "manual-connection"
+    rejected = client.post(
+        f"/api/workspaces/{workspace_id}/tasks",
+        headers=headers,
+        json=payload,
+    )
+    assert rejected.status_code == 400
+    assert "either auto_route or provider_connection_id" in rejected.json()["detail"]
