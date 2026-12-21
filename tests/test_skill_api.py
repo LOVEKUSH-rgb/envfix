@@ -313,3 +313,13 @@ def test_skill_version_requires_workspace_admin_and_same_slug(client):
     )
     assert wrong_slug.status_code == 422
 
+
+def test_workspace_skill_audit_feed_preserves_delete_receipt(client):
+    account, headers = register(client, "skill-audit-delete@example.com")
+    workspace_id = account["workspace"]["id"]
+    skill = import_skill(client, workspace_id, headers).json()
+    deleted = client.delete(f"/api/workspaces/{workspace_id}/skills/{skill['id']}", headers=headers)
+    assert deleted.status_code == 204
+    audit = client.get(f"/api/workspaces/{workspace_id}/skills/audit", headers=headers)
+    assert audit.status_code == 200
+    assert any(event["event_type"] == "deleted" and event["skill_id"] == skill["id"] for event in audit.json())
