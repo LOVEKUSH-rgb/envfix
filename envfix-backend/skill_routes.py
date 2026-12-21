@@ -19,6 +19,7 @@ import models
 from auth_routes import current_user
 from database import get_db
 from builtin_skills import BUILTIN_SKILLS, catalog_summary, find_builtin_skill
+from skill_evaluation import evaluate_skill_package
 from skill_packages import (
     MAX_ARCHIVE_BYTES,
     SkillPackageError,
@@ -397,6 +398,19 @@ def list_skill_audit(workspace_id: int, limit: int = Query(default=100, ge=1, le
     _require_workspace_member(db, workspace_id, user)
     events = db.query(models.SkillPackageAuditEvent).filter(models.SkillPackageAuditEvent.workspace_id == workspace_id).order_by(models.SkillPackageAuditEvent.created_at.desc()).limit(limit).all()
     return [{"id": event.id, "skill_id": event.skill_id, "actor_user_id": event.actor_user_id, "event_type": event.event_type, "summary": event.summary, "metadata": event.metadata_json or {}, "created_at": event.created_at} for event in events]
+
+@router.get("/{skill_id}/evaluation")
+def evaluate_workspace_skill(
+    workspace_id: int,
+    skill_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    """Return deterministic quality findings; evaluation never changes trust or permissions."""
+    _require_workspace_member(db, workspace_id, user)
+    skill = _get_skill(db, workspace_id, skill_id)
+    return evaluate_skill_package(skill)
+
 
 @router.get("/{skill_id}")
 def get_skill(
