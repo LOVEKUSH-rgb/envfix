@@ -40,10 +40,11 @@ def test_router_ignores_connections_without_complete_price_data():
 def test_router_filters_candidates_that_exceed_budget():
     cheap = connection("a", "openai", "cheap", 1, 1)
     pricey = connection("b", "anthropic", "pricey", 100, 100)
-    result = choose_cost_optimized_connection([pricey, cheap], 1000, 1000, budget_limit_usd=0.00001)
+    # 1,000 estimated input + 1,000 output tokens at $1/M each = $0.002.
+    result = choose_cost_optimized_connection([pricey, cheap], 1000, 1000, budget_limit_usd=0.003)
     assert result.connection.id == "a"
     with pytest.raises(ValueError, match="fits the task budget"):
-        choose_cost_optimized_connection([pricey], 1000, 1000, budget_limit_usd=0.00001)
+        choose_cost_optimized_connection([pricey], 1000, 1000, budget_limit_usd=0.003)
 
 
 def test_router_uses_deterministic_tie_breaking():
