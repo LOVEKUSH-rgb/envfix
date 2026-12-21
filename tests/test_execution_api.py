@@ -268,7 +268,7 @@ def test_task_auto_routes_to_lowest_configured_cost_provider(client, monkeypatch
     task = created.json()
     assert task["provider_connection_id"] == affordable["id"]
     routing = task["events"][0]["payload"]["routing"]
-    assert routing["strategy"] == "lowest_configured_estimated_cost"
+    assert routing["strategy"] == "cost_optimized"
     assert routing["provider"] == "groq"
     assert routing["estimated_cost_usd"] < 0.01
     assert "actual usage is measured" in routing["estimate_note"]
