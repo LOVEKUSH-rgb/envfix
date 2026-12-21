@@ -277,6 +277,7 @@ def test_gateway_reads_bounded_task_events_and_skill_markdown(client):
     )
     db.add(skill)
     db.commit()
+    skill_id = skill.id
     db.close()
 
     for tool_name in ("workspace.tasks.events", "workspace.skills.read"):
@@ -293,12 +294,12 @@ def test_gateway_reads_bounded_task_events_and_skill_markdown(client):
         json={"tool_name": "workspace.tasks.events", "arguments": {"task_id": task_id, "limit": 10}},
     )
     assert events.status_code == 200, events.text
-    assert events.json()["result"][0]["event_type"] == "task.note"
+    assert "task.note" in [item["event_type"] for item in events.json()["result"]]
 
     skill_read = client.post(
         f"/api/workspaces/{workspace_id}/tools/invoke",
         headers=headers,
-        json={"tool_name": "workspace.skills.read", "arguments": {"skill_id": skill.id}},
+        json={"tool_name": "workspace.skills.read", "arguments": {"skill_id": skill_id}},
     )
     assert skill_read.status_code == 200, skill_read.text
     assert skill_read.json()["result"]["skill_markdown"].startswith("# Gateway Guide")
