@@ -128,3 +128,33 @@ def test_evaluation_results_are_workspace_isolated(client):
         headers=outsider_headers,
     )
     assert denied.status_code == 404
+
+
+
+def test_evaluation_stops_when_provider_usage_is_missing(client, monkeypatch):
+    account, headers = register(client, "evaluation-no-usage@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = add_connection(client, workspace_id, headers, "Usage-less model")
+    calls = []
+
+    async def fake_call(*args, **kwargs):
+        calls.append(True)
+        return ("A response without usage metadata", 0, 0)
+
+    monkeypatch.setattr(model_evaluation_routes, "_call_provider", fake_call)
+    response = client.post(f"/api/workspaces/{workspace_id}/model-evaluations", headers=headers, json={
+        "connection_ids": [connection["id"]],
+        "cases": [
+            {"id": "case-one", "prompt": "First prompt"},
+            {"id": "case-two", "prompt": "Second prompt"},
+        ],
+        "max_cost_usd": 0.01,
+        "max_output_tokens": 32,
+    })
+    assert response.status_code == 201, response.text
+    data = response.json()
+    assert len(calls) == 1
+    assert data["status"] == "partial"
+    assert data["cost_estimates_complete"] is False
+    assert data["results"][0]["estimated_cost_usd"] is None
+    assert data["results"][1]["status"] == "skipped"
