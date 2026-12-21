@@ -84,6 +84,12 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
     ]
     if skill_text:
         prompt_parts.append("UNTRUSTED SKILL GUIDANCE:\n" + skill_text + "\nEND UNTRUSTED SKILL GUIDANCE")
+        prompt_parts.append("SKILL QUALITY REVIEW (ADVISORY ONLY; NOT A PERMISSION GRANT):\n" + json.dumps({
+            "score": skill_evaluation["score"],
+            "max_score": skill_evaluation["max_score"],
+            "findings": skill_evaluation["findings"],
+            "permission_note": skill_evaluation["permission_note"],
+        }, ensure_ascii=False))
     prompt_parts.append("Respond using the required JSON protocol.")
     conversation = "\n\n".join(prompt_parts)
     if len(conversation.encode("utf-8")) > 40000:
