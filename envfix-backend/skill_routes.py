@@ -402,7 +402,7 @@ def get_skill(
     return _skill_summary(_get_skill(db, workspace_id, skill_id), include_files=True)
 
 
-@router.post("/{skill_id}/versions", status_code=status.HTTP_201_CREATED)
+@router.get("/audit")\ndef list_skill_audit(workspace_id: int, limit: int = Query(default=100, ge=1, le=200), db: Session = Depends(get_db), user: models.User = Depends(current_user)):\n    """List workspace skill lifecycle receipts, including events for deleted versions."""\n    _require_workspace_member(db, workspace_id, user)\n    events = db.query(models.SkillPackageAuditEvent).filter(models.SkillPackageAuditEvent.workspace_id == workspace_id).order_by(models.SkillPackageAuditEvent.created_at.desc()).limit(limit).all()\n    return [{"id": event.id, "skill_id": event.skill_id, "actor_user_id": event.actor_user_id, "event_type": event.event_type, "summary": event.summary, "metadata": event.metadata_json or {}, "created_at": event.created_at} for event in events]\n\n@router.post("/{skill_id}/versions", status_code=status.HTTP_201_CREATED)
 async def create_skill_version(workspace_id: int, skill_id: str, file: UploadFile = File(...), db: Session = Depends(get_db), user: models.User = Depends(current_user)):
     """Create a new immutable version; existing package content is never overwritten."""
     _require_workspace_admin(db, workspace_id, user)
