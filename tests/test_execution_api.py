@@ -77,6 +77,7 @@ def test_task_create_detail_and_event_history(client):
     task = created.json()
     assert task["status"] == "queued"
     assert task["workspace_id"] == workspace_id
+    assert task["orchestration_enabled"] is False
     assert task["events"][0]["event_type"] == "task.created"
 
     detail = client.get(
@@ -207,3 +208,25 @@ def test_task_event_history_supports_bounded_cursor_pagination(client):
         f"/api/workspaces/{workspace_id}/tasks/not-a-task/events",
         headers=headers,
     ).status_code == 404
+
+
+def test_task_can_opt_into_multi_agent_orchestration(client):
+    account, headers = register(client, "orchestration-api@example.com")
+    workspace_id = account["workspace"]["id"]
+    payload = create_payload()
+    payload["orchestration_enabled"] = True
+    created = client.post(
+        f"/api/workspaces/{workspace_id}/tasks",
+        headers=headers,
+        json=payload,
+    )
+    assert created.status_code == 201, created.text
+    task = created.json()
+    assert task["orchestration_enabled"] is True
+    assert task["events"][0]["payload"]["orchestration_enabled"] is True
+    detail = client.get(
+        f"/api/workspaces/{workspace_id}/tasks/{task['id']}",
+        headers=headers,
+    )
+    assert detail.status_code == 200
+    assert detail.json()["orchestration_enabled"] is True

@@ -142,3 +142,37 @@ def test_executor_rejects_task_budget_without_provider_prices(executor_db, monke
             "goal": "Prepare a short evidence-based competitor brief.",
             "context": {},
         }, db)
+
+
+def test_executor_runs_bounded_agent_team_and_aggregates_usage(executor_db, monkeypatch):
+    db, workspace_id, user_id, connection_id, skill_id = executor_db
+    calls = []
+
+    async def fake_call(provider, api_key, model, prompt, max_output_tokens, temperature, system_prompt=None):
+        calls.append(prompt)
+        return f"Report {len(calls)}", 10, 5
+
+    monkeypatch.setattr(agent_executor, "_call_provider", fake_call)
+    result = agent_executor.execute_model_task({
+        "id": "task-orchestrated",
+        "workspace_id": workspace_id,
+        "created_by_user_id": user_id,
+        "provider_connection_id": connection_id,
+        "skill_package_id": skill_id,
+        "budget_limit_usd": 0.1,
+        "orchestration_enabled": True,
+        "title": "Research competitors",
+        "goal": "Prepare a short evidence-based competitor brief.",
+        "context": {"market": "developer tools"},
+        "max_steps": 5,
+    }, db)
+
+    assert len(calls) == 3
+    assert result["content"] == "Report 3"
+    assert result["orchestration"]["enabled"] is True
+    assert result["orchestration"]["agents_used"] == 3
+    assert [item["role"] for item in result["orchestration"]["agents"]] == [
+        "analyst", "reviewer", "synthesizer"
+    ]
+    assert result["usage"]["total_tokens"] == 45
+    assert db.query(models.ModelUsage).one().total_tokens == 45

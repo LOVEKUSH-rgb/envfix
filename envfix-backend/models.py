@@ -138,6 +138,7 @@ class AgentTask(Base):
     goal = Column(Text, nullable=False)
     status = Column(String(32), nullable=False, default="queued", index=True)
     context_json = Column(JSON, nullable=False, default=dict)
+    orchestration_enabled = Column(Boolean, nullable=False, default=False)
     budget_limit_usd = Column(Float, nullable=True)
     max_steps = Column(Integer, nullable=False, default=25)
     max_attempts = Column(Integer, nullable=False, default=3)
