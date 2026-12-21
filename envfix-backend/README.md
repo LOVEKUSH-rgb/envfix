@@ -88,7 +88,7 @@ The gateway currently supports OpenAI Chat Completions, Anthropic Messages, Goog
 
 Optional input/output prices can be saved on a provider connection in USD per million tokens. These prices are supplied by the workspace administrator and must be kept current. When prices are configured, the gateway calculates an estimated cost from provider-reported token usage. The optional `preflight_cost_limit_usd` rejects requests whose conservative byte-based preflight estimate exceeds the limit; it is **not a guaranteed billing cap**. Provider tokenization, pricing changes, taxes and provider-side charges can differ. Without configured prices, token counts are still recorded but cost remains unavailable.
 
-The initial gateway is a direct single-model request API. Automatic model routing, fallback, streaming, multi-step agent runs, skill execution and hard workspace spending quotas are not implemented yet.
+The initial gateway is a direct single-model request API. Cost-aware automatic routing is available for durable tasks when workspace admins opt in. Provider fallback, streaming, multi-step agent runs, skill execution and hard provider-side spending quotas are not implemented yet.
 
 ## Workspace model-provider credential vault
 
@@ -108,7 +108,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 Set the generated value as `ENVFIX_CREDENTIAL_ENCRYPTION_KEY` in your hosting provider's secret manager. Never commit it to Git, send it in chat, or put it in frontend code. Back it up securely: changing or losing this key makes existing encrypted provider credentials unreadable. The API returns only a masked key hint and never returns the raw or encrypted key.
 
-Provider credentials are stored encrypted and used by the model gateway. Automatic model routing, fallback, capability-aware selection and hard workspace spending quotas remain follow-up work.
+Provider credentials are stored encrypted and used by the model gateway. Cost-aware automatic routing is available for durable tasks. Provider fallback, capability/quality-aware routing and hard provider-side spending quotas remain follow-up work.
 
 ## Built-in skill catalog
 
@@ -175,7 +175,7 @@ python -m execution_worker
 
 The worker must use the same `DATABASE_URL` and `ENVFIX_CREDENTIAL_ENCRYPTION_KEY` as the API service. Optional settings are `ENVFIX_WORKER_ID`, `ENVFIX_WORKER_POLL_SECONDS` and `ENVFIX_WORKER_LEASE_SECONDS`.
 
-The current executor performs one model call per task and can include one explicitly selected enabled skill's `SKILL.md` guidance. It has no browser, shell, filesystem, MCP or external application tools. It does not autonomously perform multi-step actions. Tasks without a provider connection remain queued for later configuration. A task budget is checked using the configured token prices and a conservative preflight estimate; this is not a guaranteed provider billing cap.
+The current executor performs one model call per task and can include one explicitly selected enabled skill's `SKILL.md` guidance. It has no browser, shell, filesystem, MCP or external application tools. It does not autonomously perform multi-step actions. Tasks without a provider connection remain queued for later configuration. Durable tasks can opt into deterministic cost-aware provider selection using workspace-configured prices. A task budget is checked using the configured token prices and a conservative preflight estimate; this is not a guaranteed provider billing cap.
 
 ### Worker runtime primitives
 
