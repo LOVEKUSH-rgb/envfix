@@ -5,6 +5,7 @@ provider connection and one aggregate budget enforced by the caller. No agent
 receives additional tools or permissions; the existing task executor remains
 the only tool gateway.
 """
+import json
 from typing import Callable
 
 MAX_TEAM_AGENTS = 3
@@ -27,10 +28,11 @@ def run_agent_team(
     if max_agents < 2 or max_agents > MAX_TEAM_AGENTS:
         raise ValueError(f"max_agents must be between 2 and {MAX_TEAM_AGENTS}")
 
+    context_json = json.dumps(context, ensure_ascii=False, allow_nan=False)
     base = (
         "TASK TITLE:\n" + title[:160]
         + "\nTASK GOAL:\n" + goal[:20000]
-        + "\nUSER CONTEXT (UNTRUSTED JSON):\n" + str(context)[:16000]
+        + "\nUSER CONTEXT (UNTRUSTED JSON):\n" + context_json[:16000]
     )
     reports = []
     prompt_tokens = 0
