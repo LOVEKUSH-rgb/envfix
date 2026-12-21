@@ -1,0 +1,214 @@
+"""Tests for database-backed, approval-gated project workspace files."""
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+BACKEND_DIR = Path(__file__).resolve().parents[1] / "envfix-backend"
+sys.path.insert(0, str(BACKEND_DIR))
+
+import auth_routes  # noqa: E402
+import models  # noqa: E402
+from database import Base, get_db  # noqa: E402
+from main import app  # noqa: E402
+
+
+@pytest.fixture()
+def client():
+    auth_routes._login_failure_buckets.clear()
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    testing_session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    def override_get_db():
+        db = testing_session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
+        test_client.testing_session = testing_session
+        yield test_client
+    app.dependency_overrides.clear()
+    auth_routes._login_failure_buckets.clear()
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+
+def register(client, email, workspace_name):
+    response = client.post("/auth/register", json={
+        "full_name": "Project Tester", "email": email,
+        "password": "a-strong-test-password-123", "workspace_name": workspace_name,
+    })
+    assert response.status_code == 201, response.text
+    account = response.json()
+    return account, {"Authorization": f"Bearer {account['access_token']}"}
+
+
+def add_member(client, workspace_id, member):
+    db = client.testing_session()
+    db.add(models.OrganizationMembership(
+        user_id=member["user"]["id"], org_id=workspace_id, role="member"
+    ))
+    db.commit()
+    db.close()
+
+
+def create_project(client, workspace_id, headers):
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/projects",
+        headers=headers,
+        json={"name": "Demo App", "description": "An approved project workspace."},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def stage(client, workspace_id, project_id, headers, path="README.md", content="# Demo\n",
+          expected_version=0):
+    return client.post(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/change-requests",
+        headers=headers,
+        json={
+            "title": "Create project documentation",
+            "reason": "Add the initial project documentation for review.",
+            "changes": [{"path": path, "content": content, "expected_version": expected_version}],
+        },
+    )
+
+
+def test_project_change_requires_different_admin_approval_and_creates_revision(client):
+    owner, owner_headers = register(client, "project-owner@example.com", "Project Workspace")
+    member, member_headers = register(client, "project-member@example.com", "Member Workspace")
+    workspace_id = owner["workspace"]["id"]
+    add_member(client, workspace_id, member)
+    project_id = create_project(client, workspace_id, owner_headers)
+
+    request = stage(client, workspace_id, project_id, member_headers)
+    assert request.status_code == 201, request.text
+    request_id = request.json()["id"]
+    assert request.json()["status"] == "pending"
+
+    # A staged change is not visible as a project file before approval.
+    files = client.get(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/files", headers=owner_headers
+    )
+    assert files.status_code == 200 and files.json() == []
+
+    self_approval = client.post(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/change-requests/{request_id}/approve",
+        headers=member_headers,
+    )
+    assert self_approval.status_code == 403
+
+    approved = client.post(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/change-requests/{request_id}/approve",
+        headers=owner_headers,
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "applied"
+
+    read = client.get(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/files/README.md",
+        headers=owner_headers,
+    )
+    assert read.status_code == 200
+    assert read.json()["content"] == "# Demo\n"
+    assert read.json()["version"] == 1
+
+    history = client.get(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/files/revisions?path=README.md",
+        headers=owner_headers,
+    )
+    assert history.status_code == 200
+    assert len(history.json()) == 1
+    assert history.json()[0]["version"] == 1
+
+
+def test_change_request_uses_optimistic_version_and_blocks_unsafe_paths(client):
+    owner, headers = register(client, "project-validation@example.com", "Validation Workspace")
+    workspace_id = owner["workspace"]["id"]
+    project_id = create_project(client, workspace_id, headers)
+
+    traversal = stage(client, workspace_id, project_id, headers, path="../outside.txt")
+    assert traversal.status_code == 422
+
+    secret_file = stage(client, workspace_id, project_id, headers, path=".env")
+    assert secret_file.status_code == 422
+
+    stale = stage(client, workspace_id, project_id, headers, expected_version=1)
+    assert stale.status_code == 409
+
+
+def test_approved_file_can_be_rolled_back_only_through_new_approval(client):
+    owner, owner_headers = register(client, "rollback-owner@example.com", "Rollback Workspace")
+    member, member_headers = register(client, "rollback-member@example.com", "Member Workspace")
+    workspace_id = owner["workspace"]["id"]
+    add_member(client, workspace_id, member)
+    project_id = create_project(client, workspace_id, owner_headers)
+
+    first = stage(client, workspace_id, project_id, member_headers, content="version one\n")
+    assert first.status_code == 201, first.text
+    first_approved = client.post(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/change-requests/{first.json()['id']}/approve",
+        headers=owner_headers,
+    )
+    assert first_approved.status_code == 200
+
+    second = stage(client, workspace_id, project_id, member_headers, content="version two\n", expected_version=1)
+    assert second.status_code == 201, second.text
+    second_approved = client.post(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/change-requests/{second.json()['id']}/approve",
+        headers=owner_headers,
+    )
+    assert second_approved.status_code == 200
+
+    history = client.get(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/files/revisions?path=README.md",
+        headers=owner_headers,
+    ).json()
+    version_one = next(item for item in history if item["version"] == 1)
+
+    rollback = client.post(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/rollback",
+        headers=member_headers,
+        json={"revision_id": version_one["id"], "reason": "Restore the previous stable project version."},
+    )
+    assert rollback.status_code == 201, rollback.text
+    assert rollback.json()["status"] == "pending"
+
+    before_approval = client.get(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/files/README.md",
+        headers=owner_headers,
+    )
+    assert before_approval.json()["content"] == "version two\n"
+
+    applied = client.post(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/change-requests/{rollback.json()['id']}/approve",
+        headers=owner_headers,
+    )
+    assert applied.status_code == 200, applied.text
+    after = client.get(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/files/README.md",
+        headers=owner_headers,
+    )
+    assert after.json()["content"] == "version one\n"
+    assert after.json()["version"] == 3
+
+
+def test_workspace_membership_is_required_for_project_access(client):
+    owner, owner_headers = register(client, "project-private@example.com", "Private Workspace")
+    outsider, outsider_headers = register(client, "project-outsider@example.com", "Other Workspace")
+    workspace_id = owner["workspace"]["id"]
+    project_id = create_project(client, workspace_id, owner_headers)
+    response = client.get(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}",
+        headers=outsider_headers,
+    )
+    assert response.status_code == 404
