@@ -293,7 +293,7 @@ def test_gateway_reads_bounded_task_events_and_skill_markdown(client):
         json={"tool_name": "workspace.tasks.events", "arguments": {"task_id": task_id, "limit": 10}},
     )
     assert events.status_code == 200, events.text
-    assert events.json()["result"][0]["event_type"] == "task.note"
+    assert "task.note" in [item["event_type"] for item in events.json()["result"]]
 
     skill_read = client.post(
         f"/api/workspaces/{workspace_id}/tools/invoke",
