@@ -57,11 +57,13 @@ def rank_connections_by_cost(
         if budget_limit_usd is not None and estimate.estimated_cost_usd > budget_limit_usd:
             continue
         estimates.append(estimate)
+    # ID-first tie-breaking makes the result independent of input ordering
+    # and provider naming conventions.
     estimates.sort(key=lambda item: (
         item.estimated_cost_usd,
-        getattr(item.connection, "provider", ""),
-        getattr(item.connection, "default_model", ""),
-        getattr(item.connection, "id", ""),
+        str(getattr(item.connection, "id", "")),
+        str(getattr(item.connection, "provider", "")),
+        str(getattr(item.connection, "default_model", "")),
     ))
     return estimates
 
