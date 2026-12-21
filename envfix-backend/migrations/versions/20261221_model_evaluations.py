@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from sqlalchemy import inspect
 
 revision = "20261221_model_evaluations"
-down_revision = "20261221_skill_audit"
+down_revision = "20261221_agent_orchestration"
 branch_labels = None
 depends_on = None
 
