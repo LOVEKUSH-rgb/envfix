@@ -106,7 +106,7 @@ def test_evaluation_budget_guard_blocks_before_provider_call(client, monkeypatch
         "connection_ids": [connection["id"]],
         "cases": [{"id": "large", "prompt": "x" * 1000}],
         "max_cost_usd": 0.000001,
-        "max_output_tokens": 2048,
+        "max_output_tokens": 1024,
     })
     assert response.status_code == 400
     assert "exceeds max_cost_usd" in response.json()["detail"]["message"]
