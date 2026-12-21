@@ -245,3 +245,71 @@ def test_high_risk_skill_cannot_be_enabled(client):
         json={"acknowledge_untrusted": True},
     )
     assert response.status_code == 409
+
+
+def test_skill_versions_are_immutable_and_lifecycle_is_audited(client):
+    account, headers = register(client, "skill-version-history@example.com")
+    workspace_id = account["workspace"]["id"]
+    original_response = import_skill(client, workspace_id, headers)
+    assert original_response.status_code == 201, original_response.text
+    original = original_response.json()
+
+    created = client.post(
+        f"/api/workspaces/{workspace_id}/skills/{original['id']}/versions",
+        headers=headers,
+        files={"file": ("research-helper-v2.skill", skill_archive(version="2.0.0"), "application/zip")},
+    )
+    assert created.status_code == 201, created.text
+    new_version = created.json()
+    assert new_version["slug"] == original["slug"]
+    assert new_version["version"] == "2.0.0"
+    assert new_version["enabled"] is False
+    assert new_version["review_status"] == "pending_review"
+
+    unchanged = client.get(
+        f"/api/workspaces/{workspace_id}/skills/{original['id']}",
+        headers=headers,
+    )
+    assert unchanged.status_code == 200
+    assert unchanged.json()["version"] == "1.0.0"
+    assert unchanged.json()["enabled"] is False
+
+    enabled = client.post(
+        f"/api/workspaces/{workspace_id}/skills/{new_version['id']}/enable",
+        headers=headers,
+        json={"acknowledge_untrusted": True},
+    )
+    assert enabled.status_code == 200
+
+    history = client.get(
+        f"/api/workspaces/{workspace_id}/skills/{original['id']}/history",
+        headers=headers,
+    )
+    assert history.status_code == 200
+    payload = history.json()
+    assert payload["slug"] == "research-helper"
+    assert {item["version"] for item in payload["versions"]} == {"1.0.0", "2.0.0"}
+    event_types = {event["event_type"] for event in payload["events"]}
+    assert {"version_created", "enabled"} <= event_types
+
+
+def test_skill_version_requires_workspace_admin_and_same_slug(client):
+    account, headers = register(client, "skill-version-admin@example.com")
+    workspace_id = account["workspace"]["id"]
+    original = import_skill(client, workspace_id, headers).json()
+    outsider_account, outsider_headers = register(client, "skill-version-outsider@example.com")
+
+    denied = client.post(
+        f"/api/workspaces/{workspace_id}/skills/{original['id']}/versions",
+        headers=outsider_headers,
+        files={"file": ("v2.skill", skill_archive(version="2.0.0"), "application/zip")},
+    )
+    assert denied.status_code == 404
+
+    wrong_slug = client.post(
+        f"/api/workspaces/{workspace_id}/skills/{original['id']}/versions",
+        headers=headers,
+        files={"file": ("other.skill", skill_archive(slug="other-skill", version="2.0.0"), "application/zip")},
+    )
+    assert wrong_slug.status_code == 422
+
