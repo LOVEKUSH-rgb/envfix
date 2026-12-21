@@ -22,7 +22,7 @@ def test_team_runs_two_specialists_and_synthesizer_with_shared_findings():
 
     assert [item[0] for item in calls] == ["analyst", "reviewer", "synthesizer"]
     assert "analyst report" in calls[1][1]
-    assert "reviewer report" not in calls[2][1]
+    assert "reviewer report" in calls[2][1]
     assert "analyst report" in calls[2][1]
     assert result["agents_used"] == 3
     assert result["prompt_tokens"] == 30
