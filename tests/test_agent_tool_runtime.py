@@ -41,7 +41,7 @@ def tool_db():
 
 def grant(db, user, workspace, name):
     db.add(models.WorkspaceToolGrant(
-        id="grant-" + name, workspace_id=workspace.id, user_id=user.id,
+        id=f"grant-{workspace.id}-{name}", workspace_id=workspace.id, user_id=user.id,
         tool_name=name, granted_by_user_id=user.id, is_enabled=True,
     ))
     db.commit()
