@@ -250,3 +250,39 @@ The first tool-gateway milestone adds a workspace-scoped registry and authorizat
 The registry starts with executable read-only workspace task/skill capabilities and gated file-write/browser-navigation capabilities. The read-only invocation endpoint requires a per-user workspace grant. File writes and browser navigation remain unavailable: an approval record alone never executes them. Grants are workspace- and user-scoped. Approval arguments are bounded to 16 KB and reject common credential-bearing field names; secrets must never be passed as tool arguments. Audit entries record decisions and metadata, not provider credentials.
 
 Apply the schema with `alembic upgrade head`. This control plane is intentionally separate from execution: an approved request is **not** a command to run, and no browser, filesystem, shell, or external API tool is invoked by these endpoints.
+
+
+## Empirical model evaluation
+
+Workspace owners/admins can compare up to three enabled provider connections against the same user-authored benchmark suite:
+
+- `POST /api/workspaces/{workspace_id}/model-evaluations`: run 1-5 test cases against 1-3 selected connections.
+- `GET /api/workspaces/{workspace_id}/model-evaluations`: list recent runs.
+- `GET /api/workspaces/{workspace_id}/model-evaluations/{run_id}`: inspect one run and its outputs.
+
+Example request:
+
+```json
+{
+  "connection_ids": ["CONNECTION_UUID_A", "CONNECTION_UUID_B"],
+  "cases": [
+    {
+      "id": "structured-answer",
+      "prompt": "Return JSON with an answer field containing the number 42.",
+      "expected_contains": ["42"],
+      "require_json": true
+    },
+    {
+      "id": "explanation",
+      "prompt": "Explain why caching can reduce repeated API latency.",
+      "expected_contains": ["repeated"]
+    }
+  ],
+  "max_cost_usd": 0.05,
+  "max_output_tokens": 512
+}
+```
+
+The endpoint requires configured input/output prices for every selected connection and performs a conservative preflight estimate before making provider calls. It also checks the remaining estimate between calls and records benchmark usage in the normal model-usage ledger. Limits are 3 connections, 5 cases, 40 KB of combined prompts, 1,024 output tokens per case and a maximum explicit budget of USD 1. The budget is a protective estimate, **not a guaranteed provider billing cap**: provider tokenization, reported usage and price changes can differ. Runs and generated outputs are persisted in the workspace; treat benchmark prompts and outputs as workspace data.
+
+Scores are intentionally empirical and transparent: a case can check required text fragments and/or valid JSON. If no deterministic checks are supplied, the score is null. The API does not use a second model as an LLM judge, infer vendor-wide rankings, or claim semantic quality from simple checks. Every successful result is marked for manual review. Use the same representative cases across connections and inspect the outputs before choosing a model. Apply the schema with `alembic upgrade head`.
