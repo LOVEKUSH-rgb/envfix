@@ -149,6 +149,7 @@ def list_projects(workspace_id: int, db: Session = Depends(get_db),
 @router.get("/{project_id}")
 def get_project(workspace_id: int, project_id: str, db: Session = Depends(get_db),
                 user: models.User = Depends(current_user)):
+    _member(db, workspace_id, user)
     project = _project(db, workspace_id, project_id)
     count = db.query(models.WorkspaceProjectFile).filter(
         models.WorkspaceProjectFile.project_id == project_id
@@ -160,6 +161,7 @@ def get_project(workspace_id: int, project_id: str, db: Session = Depends(get_db
 @router.get("/{project_id}/files")
 def list_project_files(workspace_id: int, project_id: str, db: Session = Depends(get_db),
                        user: models.User = Depends(current_user)):
+    _member(db, workspace_id, user)
     _project(db, workspace_id, project_id)
     rows = db.query(models.WorkspaceProjectFile).filter(
         models.WorkspaceProjectFile.project_id == project_id
@@ -173,6 +175,7 @@ def list_project_files(workspace_id: int, project_id: str, db: Session = Depends
 def list_file_revisions(workspace_id: int, project_id: str, path: str = Query(min_length=1, max_length=240),
                         limit: int = Query(default=50, ge=1, le=100), db: Session = Depends(get_db),
                         user: models.User = Depends(current_user)):
+    _member(db, workspace_id, user)
     _project(db, workspace_id, project_id)
     safe = _safe_path(path)
     rows = db.query(models.WorkspaceProjectRevision).filter(
@@ -187,6 +190,7 @@ def list_file_revisions(workspace_id: int, project_id: str, path: str = Query(mi
 @router.get("/{project_id}/files/{file_path:path}")
 def read_project_file(workspace_id: int, project_id: str, file_path: str, db: Session = Depends(get_db),
                       user: models.User = Depends(current_user)):
+    _member(db, workspace_id, user)
     _project(db, workspace_id, project_id)
     safe = _safe_path(file_path)
     row = db.query(models.WorkspaceProjectFile).filter(
@@ -202,6 +206,7 @@ def read_project_file(workspace_id: int, project_id: str, file_path: str, db: Se
 @router.post("/{project_id}/change-requests", status_code=status.HTTP_201_CREATED)
 def create_change_request(workspace_id: int, project_id: str, payload: ChangeRequestCreate,
                           db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    _member(db, workspace_id, user)
     _project(db, workspace_id, project_id)
     seen = set()
     changes = []
@@ -360,6 +365,7 @@ def reject_change_request(workspace_id: int, project_id: str, request_id: str,
 @router.post("/{project_id}/rollback", status_code=status.HTTP_201_CREATED)
 def request_rollback(workspace_id: int, project_id: str, payload: RollbackRequest,
                      db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    _member(db, workspace_id, user)
     _project(db, workspace_id, project_id)
     revision = db.query(models.WorkspaceProjectRevision).filter(
         models.WorkspaceProjectRevision.id == payload.revision_id,
