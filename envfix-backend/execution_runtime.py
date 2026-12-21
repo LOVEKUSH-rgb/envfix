@@ -284,6 +284,7 @@ def run_task_once(
         "title": task.title,
         "goal": task.goal,
         "context": task.context_json or {},
+        "orchestration_enabled": task.orchestration_enabled,
         "max_steps": task.max_steps,
     }
     try:
