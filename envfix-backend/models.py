@@ -366,3 +366,21 @@ class SkillPackageAuditEvent(Base):
     summary = Column(String(500), nullable=False)
     metadata_json = Column(JSON, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+
+
+class ModelEvaluationRun(Base):
+    """Workspace-scoped, budget-capped empirical comparison of configured models."""
+    __tablename__ = "model_evaluation_runs"
+
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    status = Column(String(24), nullable=False, default="running", index=True)
+    connection_ids_json = Column(JSON, nullable=False, default=list)
+    suite_json = Column(JSON, nullable=False, default=list)
+    results_json = Column(JSON, nullable=False, default=list)
+    max_cost_usd = Column(Float, nullable=False)
+    estimated_cost_usd = Column(Float, nullable=False, default=0.0)
+    actual_estimated_cost_usd = Column(Float, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
