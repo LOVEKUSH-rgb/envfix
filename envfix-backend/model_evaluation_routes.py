@@ -44,10 +44,10 @@ class EvaluationCase(BaseModel):
 
 
 class EvaluationCreate(BaseModel):
-    connection_ids: list[str] = Field(min_length=1, max_length=4)
-    cases: list[EvaluationCase] = Field(min_length=1, max_length=10)
-    max_cost_usd: float = Field(gt=0, le=5)
-    max_output_tokens: int = Field(default=512, ge=16, le=2048)
+    connection_ids: list[str] = Field(min_length=1, max_length=3)
+    cases: list[EvaluationCase] = Field(min_length=1, max_length=5)
+    max_cost_usd: float = Field(gt=0, le=1)
+    max_output_tokens: int = Field(default=512, ge=16, le=1024)
 
     @field_validator("connection_ids")
     @classmethod
@@ -111,6 +111,10 @@ async def create_evaluation(
         raise HTTPException(status_code=400, detail="Configure input and output token prices for every connection before benchmarking")
 
     total_input_bytes = sum(len(case.prompt.encode("utf-8")) for case in payload.cases)
+    if total_input_bytes > 40000:
+        raise HTTPException(status_code=400, detail="The combined benchmark prompts must be 40 KB or smaller")
+    if sum(len(case.expected_contains) for case in payload.cases) > 50:
+        raise HTTPException(status_code=400, detail="A benchmark suite may contain at most 50 deterministic text checks")
     estimated_cost = sum(
         (total_input_bytes * c.input_cost_per_million_usd
          + len(payload.cases) * payload.max_output_tokens * c.output_cost_per_million_usd) / 1_000_000
@@ -144,7 +148,10 @@ async def create_evaluation(
     results = []
     actual_total = 0.0
     priced_usage_count = 0
+    budget_exhausted = False
     for connection in connections:
+        if budget_exhausted:
+            break
         try:
             api_key = decrypt_provider_secret(connection.encrypted_api_key)
         except RuntimeError:
@@ -155,6 +162,18 @@ async def create_evaluation(
             })
             continue
         for case in payload.cases:
+            per_call_estimate = (
+                len(case.prompt.encode("utf-8")) * connection.input_cost_per_million_usd
+                + payload.max_output_tokens * connection.output_cost_per_million_usd
+            ) / 1_000_000
+            if actual_total + per_call_estimate > payload.max_cost_usd:
+                results.append({
+                    "connection_id": connection.id, "provider": connection.provider,
+                    "model": connection.default_model, "case_id": case.id,
+                    "status": "skipped", "error": "Remaining benchmark budget is below the conservative estimate for this call",
+                })
+                budget_exhausted = True
+                break
             try:
                 output, input_tokens, output_tokens = await _call_provider(
                     connection.provider, api_key, connection.default_model,
@@ -185,6 +204,8 @@ async def create_evaluation(
                 )
                 actual_total += cost
                 priced_usage_count += 1
+                if actual_total > payload.max_cost_usd:
+                    budget_exhausted = True
                 request_id = str(uuid.uuid4())
                 db.add(models.ModelUsage(
                     id=str(uuid.uuid4()), request_id=request_id, workspace_id=workspace_id,
@@ -214,6 +235,16 @@ async def create_evaluation(
                     "status": "failed", "error": "Unexpected evaluation error",
                 })
 
+    if budget_exhausted:
+        completed_pairs = {(item.get("connection_id"), item.get("case_id")) for item in results}
+        for connection in connections:
+            for case in payload.cases:
+                if (connection.id, case.id) not in completed_pairs:
+                    results.append({
+                        "connection_id": connection.id, "provider": connection.provider,
+                        "model": connection.default_model, "case_id": case.id,
+                        "status": "skipped", "error": "Benchmark stopped at the configured budget boundary",
+                    })
     success_count = sum(1 for item in results if item["status"] == "succeeded")
     run.results_json = results
     run.actual_estimated_cost_usd = actual_total if priced_usage_count else None
