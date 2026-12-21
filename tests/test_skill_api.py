@@ -323,3 +323,36 @@ def test_workspace_skill_audit_feed_preserves_delete_receipt(client):
     audit = client.get(f"/api/workspaces/{workspace_id}/skills/audit", headers=headers)
     assert audit.status_code == 200
     assert any(event["event_type"] == "deleted" and event["skill_id"] == skill["id"] for event in audit.json())
+
+
+def test_skill_evaluation_endpoint_is_read_only_and_workspace_scoped(client):
+    account, headers = register(client, "skill-evaluation@example.com")
+    workspace_id = account["workspace"]["id"]
+    skill = import_skill(client, workspace_id, headers).json()
+
+    evaluated = client.get(
+        f"/api/workspaces/{workspace_id}/skills/{skill['id']}/evaluation",
+        headers=headers,
+    )
+    assert evaluated.status_code == 200, evaluated.text
+    result = evaluated.json()
+    assert result["skill_id"] == skill["id"]
+    assert result["max_score"] == 100
+    assert result["recommendation"] == "needs_revision"
+    assert "sole permission source" in result["permission_note"]
+
+    # Evaluating does not approve, enable, or otherwise mutate the package.
+    detail = client.get(
+        f"/api/workspaces/{workspace_id}/skills/{skill['id']}",
+        headers=headers,
+    )
+    assert detail.status_code == 200
+    assert detail.json()["enabled"] is False
+    assert detail.json()["review_status"] == "pending_review"
+
+    _, outsider_headers = register(client, "skill-evaluation-outsider@example.com")
+    denied = client.get(
+        f"/api/workspaces/{workspace_id}/skills/{skill['id']}/evaluation",
+        headers=outsider_headers,
+    )
+    assert denied.status_code == 404
