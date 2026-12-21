@@ -96,6 +96,7 @@ def test_agent_can_read_task_events_with_cursor_and_workspace_scope(tool_db):
         "task_id": task.id, "after_id": first.id, "limit": 10,
     })
     assert [item["id"] for item in events] == [second.id]
+    grant(db, user, other_workspace, "workspace.tasks.events")
     with pytest.raises(ValueError, match="Task not found"):
         invoke_agent_read_tool(db, other_workspace.id, user.id, "workspace.tasks.events", {
             "task_id": task.id,
