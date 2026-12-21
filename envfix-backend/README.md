@@ -88,7 +88,7 @@ The gateway currently supports OpenAI Chat Completions, Anthropic Messages, Goog
 
 Optional input/output prices can be saved on a provider connection in USD per million tokens. These prices are supplied by the workspace administrator and must be kept current. When prices are configured, the gateway calculates an estimated cost from provider-reported token usage. The optional `preflight_cost_limit_usd` rejects requests whose conservative byte-based preflight estimate exceeds the limit; it is **not a guaranteed billing cap**. Provider tokenization, pricing changes, taxes and provider-side charges can differ. Without configured prices, token counts are still recorded but cost remains unavailable.
 
-The initial gateway is a direct single-model request API. Automatic model routing, fallback, streaming, multi-step agent runs, skill execution and hard workspace spending quotas are not implemented yet.
+The initial gateway is a direct single-model request API. Cost-aware automatic routing is available for durable tasks when workspace admins opt in. Provider fallback, streaming, multi-step agent runs, skill execution and hard provider-side spending quotas are not implemented yet.
 
 ## Workspace model-provider credential vault
 
@@ -108,7 +108,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 Set the generated value as `ENVFIX_CREDENTIAL_ENCRYPTION_KEY` in your hosting provider's secret manager. Never commit it to Git, send it in chat, or put it in frontend code. Back it up securely: changing or losing this key makes existing encrypted provider credentials unreadable. The API returns only a masked key hint and never returns the raw or encrypted key.
 
-Provider credentials are stored encrypted and used by the model gateway. Automatic model routing, fallback, capability-aware selection and hard workspace spending quotas remain follow-up work.
+Provider credentials are stored encrypted and used by the model gateway. Cost-aware automatic routing is available for durable tasks. Provider fallback, capability/quality-aware routing and hard provider-side spending quotas remain follow-up work.
 
 ## Built-in skill catalog
 
@@ -175,7 +175,7 @@ python -m execution_worker
 
 The worker must use the same `DATABASE_URL` and `ENVFIX_CREDENTIAL_ENCRYPTION_KEY` as the API service. Optional settings are `ENVFIX_WORKER_ID`, `ENVFIX_WORKER_POLL_SECONDS` and `ENVFIX_WORKER_LEASE_SECONDS`.
 
-The current executor performs one model call per task and can include one explicitly selected enabled skill's `SKILL.md` guidance. It has no browser, shell, filesystem, MCP or external application tools. It does not autonomously perform multi-step actions. Tasks without a provider connection remain queued for later configuration. A task budget is checked using the configured token prices and a conservative preflight estimate; this is not a guaranteed provider billing cap.
+The current executor performs one model call per task and can include one explicitly selected enabled skill's `SKILL.md` guidance. It has no browser, shell, filesystem, MCP or external application tools. It does not autonomously perform multi-step actions. Tasks without a provider connection remain queued for later configuration. Durable tasks can opt into deterministic cost-aware provider selection using workspace-configured prices. A task budget is checked using the configured token prices and a conservative preflight estimate; this is not a guaranteed provider billing cap.
 
 ### Worker runtime primitives
 
@@ -231,7 +231,7 @@ For local development without Docker, run the API and worker in separate termina
 python -m execution_worker
 ```
 
-The worker currently performs one provider model call per task. It has no browser, shell, filesystem, MCP or external application tools, and it does not yet implement multi-step agent planning, automatic provider routing or hard provider-side spend caps. Keep provider keys and the Fernet key in a secret manager for production.
+The worker currently performs one provider model call per task. It has no browser, shell, filesystem, MCP or external application tools, and it does not yet implement multi-step agent planning, quality-aware provider routing or hard provider-side spend caps. Keep provider keys and the Fernet key in a secret manager for production.
 
 
 ## Workspace tool gateway: permissions and approvals
@@ -250,3 +250,39 @@ The first tool-gateway milestone adds a workspace-scoped registry and authorizat
 The registry starts with executable read-only workspace task/skill capabilities and gated file-write/browser-navigation capabilities. The read-only invocation endpoint requires a per-user workspace grant. File writes and browser navigation remain unavailable: an approval record alone never executes them. Grants are workspace- and user-scoped. Approval arguments are bounded to 16 KB and reject common credential-bearing field names; secrets must never be passed as tool arguments. Audit entries record decisions and metadata, not provider credentials.
 
 Apply the schema with `alembic upgrade head`. This control plane is intentionally separate from execution: an approved request is **not** a command to run, and no browser, filesystem, shell, or external API tool is invoked by these endpoints.
+
+
+## Empirical model evaluation
+
+Workspace owners/admins can compare up to three enabled provider connections against the same user-authored benchmark suite:
+
+- `POST /api/workspaces/{workspace_id}/model-evaluations`: run 1-5 test cases against 1-3 selected connections.
+- `GET /api/workspaces/{workspace_id}/model-evaluations`: list recent runs.
+- `GET /api/workspaces/{workspace_id}/model-evaluations/{run_id}`: inspect one run and its outputs.
+
+Example request:
+
+```json
+{
+  "connection_ids": ["CONNECTION_UUID_A", "CONNECTION_UUID_B"],
+  "cases": [
+    {
+      "id": "structured-answer",
+      "prompt": "Return JSON with an answer field containing the number 42.",
+      "expected_contains": ["42"],
+      "require_json": true
+    },
+    {
+      "id": "explanation",
+      "prompt": "Explain why caching can reduce repeated API latency.",
+      "expected_contains": ["repeated"]
+    }
+  ],
+  "max_cost_usd": 0.05,
+  "max_output_tokens": 512
+}
+```
+
+The endpoint requires configured input/output prices for every selected connection and performs a conservative preflight estimate before making provider calls. It also checks the remaining estimate between calls and records benchmark usage in the normal model-usage ledger. Limits are 3 connections, 5 cases, 40 KB of combined prompts, 1,024 output tokens per case and a maximum explicit budget of USD 1. The budget is a protective estimate, **not a guaranteed provider billing cap**: provider tokenization, reported usage and price changes can differ. Runs and generated outputs are persisted in the workspace; treat benchmark prompts and outputs as workspace data.
+
+Scores are intentionally empirical and transparent: a case can check required text fragments and/or valid JSON. If no deterministic checks are supplied, the score is null. The API does not use a second model as an LLM judge, infer vendor-wide rankings, or claim semantic quality from simple checks. Every successful result is marked for manual review. Use the same representative cases across connections and inspect the outputs before choosing a model. Apply the schema with `alembic upgrade head`.
