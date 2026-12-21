@@ -231,7 +231,7 @@ For local development without Docker, run the API and worker in separate termina
 python -m execution_worker
 ```
 
-The worker currently performs one provider model call per task. It has no browser, shell, filesystem, MCP or external application tools, and it does not yet implement multi-step agent planning, automatic provider routing or hard provider-side spend caps. Keep provider keys and the Fernet key in a secret manager for production.
+The worker currently performs one provider model call per task. It has no browser, shell, filesystem, MCP or external application tools, and it does not yet implement multi-step agent planning, quality-aware provider routing or hard provider-side spend caps. Keep provider keys and the Fernet key in a secret manager for production.
 
 
 ## Workspace tool gateway: permissions and approvals
