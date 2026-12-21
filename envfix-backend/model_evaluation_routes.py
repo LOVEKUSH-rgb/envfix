@@ -232,6 +232,8 @@ async def create_evaluation(
                     "estimated_cost_usd": cost, "checks": checks, "score": score,
                     "manual_review_required": True,
                 })
+                if budget_exhausted:
+                    break
             except HTTPException as exc:
                 results.append({
                     "connection_id": connection.id, "provider": connection.provider,
