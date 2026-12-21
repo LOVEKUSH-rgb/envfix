@@ -8,8 +8,8 @@ the only tool gateway.
 import json
 from typing import Callable
 
-MAX_TEAM_AGENTS = 3
-MAX_AGENT_OUTPUT_CHARS = 12000
+MAX_TEAM_AGENTS = 2
+MAX_AGENT_OUTPUT_CHARS = 3000
 
 TEAM_ROLES = (
     ("analyst", "Analyze the task independently. Extract relevant facts, assumptions, risks, and a practical approach."),
