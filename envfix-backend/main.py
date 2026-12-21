@@ -21,6 +21,7 @@ from provider_routes import router as provider_router
 from model_gateway import router as model_gateway_router
 from tool_gateway_routes import router as tool_gateway_router
 from task_lifecycle_routes import router as task_lifecycle_router
+from project_workspace_routes import router as project_workspace_router
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
@@ -35,6 +36,7 @@ app.include_router(provider_router)
 app.include_router(model_gateway_router)
 app.include_router(tool_gateway_router)
 app.include_router(task_lifecycle_router)
+app.include_router(project_workspace_router)
 
 @app.get("/health", tags=["operations"])
 def health_check():
