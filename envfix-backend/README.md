@@ -286,3 +286,31 @@ Example request:
 The endpoint requires configured input/output prices for every selected connection and performs a conservative preflight estimate before making provider calls. It also checks the remaining estimate between calls and records benchmark usage in the normal model-usage ledger. Limits are 3 connections, 5 cases, 40 KB of combined prompts, 1,024 output tokens per case and a maximum explicit budget of USD 1. The budget is a protective estimate, **not a guaranteed provider billing cap**: provider tokenization, reported usage and price changes can differ. Runs and generated outputs are persisted in the workspace; treat benchmark prompts and outputs as workspace data.
 
 Scores are intentionally empirical and transparent: a case can check required text fragments and/or valid JSON. If no deterministic checks are supplied, the score is null. The API does not use a second model as an LLM judge, infer vendor-wide rankings, or claim semantic quality from simple checks. Every successful result is marked for manual review. Use the same representative cases across connections and inspect the outputs before choosing a model. Apply the schema with `alembic upgrade head`.
+
+
+## Evidence-based automatic model routing
+
+Durable tasks can opt into automatic routing with a workspace-selected strategy:
+
+- `cost_optimized` (default): selects the lowest conservative estimate among enabled connections with complete configured input/output prices.
+- `quality_first`: selects the highest average score from the workspace's own completed/partial empirical evaluations, then uses estimated cost as a tie-break.
+- `balanced`: combines the measured score with relative cost efficiency using the deterministic utility `sqrt(quality_score × cheapest_qualified_cost / candidate_cost)`.
+
+Example task request:
+
+```json
+{
+  "title": "Prepare a concise research brief",
+  "goal": "Compare the available options and explain the evidence.",
+  "auto_route": true,
+  "routing_strategy": "balanced",
+  "budget_limit_usd": 0.25,
+  "max_steps": 1
+}
+```
+
+The workspace profile endpoint is `GET /api/workspaces/{workspace_id}/models/routing-profiles`. It returns safe provider/model metadata, configured-pricing availability, average deterministic score, scored-result count, distinct test-case count and routing eligibility. Task creation events record the selected strategy, provider/model, cost estimate and quality evidence so a route can be audited later.
+
+Quality-aware strategies require at least **3 successful scored evaluation results across at least 2 distinct test cases** for a candidate. They refuse to route if no enabled, priced connection meets that evidence threshold; they never silently fall back to cost-only routing. Candidates outside the task's configured budget are excluded before quality ranking. The default `cost_optimized` strategy does not require benchmark evidence.
+
+Quality scores are averages of the workspace's own expected-text and JSON-validity checks. They are advisory signals, not semantic quality guarantees, universal model rankings or predictions for every task. Run representative test suites and manually review outputs before relying on the scores. Prices remain workspace-configured estimates, not provider-side spending caps. Automatically selected paid tasks are limited to one worker attempt to reduce duplicate-charge risk after ambiguous failures.

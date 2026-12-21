@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 import models
 from auth_routes import current_user
 from database import get_db
-from model_router import choose_cost_optimized_connection
+from model_router import build_quality_profiles, choose_routed_connection
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/tasks", tags=["agent tasks"])
 TERMINAL_STATUSES = {"succeeded", "failed", "cancelled"}
@@ -28,6 +28,7 @@ class TaskCreate(BaseModel):
     context: dict[str, Any] = Field(default_factory=dict)
     orchestration_enabled: bool = False
     auto_route: bool = False
+    routing_strategy: str = Field(default="cost_optimized", pattern="^(cost_optimized|balanced|quality_first)$")
     provider_connection_id: Optional[str] = Field(default=None, max_length=36)
     skill_package_id: Optional[str] = Field(default=None, max_length=36)
     budget_limit_usd: Optional[float] = Field(default=None, gt=0, le=1000)
@@ -189,23 +190,34 @@ def create_task(
         prompt_bytes = len((payload.title + "\n" + payload.goal + "\n" + context_text).encode("utf-8"))
         calls = 3 if payload.orchestration_enabled else min(4, payload.max_steps + 1)
         output_tokens = 1024 if payload.orchestration_enabled else 2048
+        evaluation_runs = db.query(models.ModelEvaluationRun).filter(
+            models.ModelEvaluationRun.workspace_id == workspace_id,
+            models.ModelEvaluationRun.status.in_(["completed", "partial"]),
+        ).order_by(models.ModelEvaluationRun.created_at.desc()).limit(100).all()
+        quality_profiles = build_quality_profiles(evaluation_runs)
         try:
-            route = choose_cost_optimized_connection(
+            route = choose_routed_connection(
                 available_connections, max(1, prompt_bytes), output_tokens,
                 calls=calls, budget_limit_usd=payload.budget_limit_usd,
+                strategy=payload.routing_strategy,
+                quality_profiles=quality_profiles,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         selected_connection_id = route.connection.id
         routing_metadata = {
-            "strategy": "lowest_configured_estimated_cost",
+            "strategy": payload.routing_strategy,
             "provider": route.connection.provider,
             "model": route.connection.default_model,
             "estimated_cost_usd": route.estimated_cost_usd,
             "estimated_input_tokens": route.estimated_input_tokens,
             "estimated_output_tokens": route.estimated_output_tokens,
             "estimated_calls": route.calls,
-            "estimate_note": "Planning estimate based on configured prices and UTF-8 byte counts; actual usage is measured after execution.",
+            "quality_score": route.quality_score,
+            "quality_samples": route.quality_samples,
+            "quality_distinct_cases": route.quality_cases,
+            "routing_score": route.routing_score,
+            "estimate_note": "Planning estimate based on configured prices and UTF-8 byte counts; actual usage is measured after execution. Quality signals use deterministic workspace evaluation checks and are advisory, not guarantees.",
         }
 
     if payload.budget_limit_usd is not None and not selected_connection_id:
@@ -249,7 +261,7 @@ def create_task(
         orchestration_enabled=payload.orchestration_enabled,
         budget_limit_usd=payload.budget_limit_usd,
         max_steps=payload.max_steps,
-        max_attempts=1 if payload.provider_connection_id else 3,
+        max_attempts=1 if selected_connection_id else 3,
         idempotency_key=idempotency_key,
     )
     try:
