@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 import models
 from agent_tool_runtime import invoke_agent_read_tool
+from skill_evaluation import evaluate_skill_package
 from credential_vault import decrypt_provider_secret
 from model_gateway import _call_provider
 from task_lifecycle_routes import assert_task_not_cancelled
@@ -56,6 +57,7 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
 
     skill_text = ""
     skill_slug = None
+    skill_evaluation = None
     skill_id = task_input.get("skill_package_id")
     if skill_id:
         skill = db.query(models.SkillPackage).filter(
@@ -73,6 +75,7 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
             raise ValueError("Selected skill package has no SKILL.md")
         if len(skill_text) > 16000:
             raise ValueError("Selected SKILL.md exceeds the 16,000-character task context limit")
+        skill_evaluation = evaluate_skill_package(skill)
 
     prompt_parts = [
         "TASK TITLE:\n" + task_input["title"],
@@ -186,6 +189,7 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
         "provider": connection.provider,
         "model": model_name,
         "skill_slug": skill_slug,
+        "skill_evaluation": skill_evaluation,
         "steps_used": 1 + len(tool_calls),
         "tool_calls": tool_calls,
         "usage": {
