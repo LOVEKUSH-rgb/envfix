@@ -20,6 +20,7 @@ from execution_runtime import (
     fail_task,
     heartbeat_task,
     recover_expired_leases,
+    run_task_once,
     _safe_error_summary,
     utcnow,
 )
@@ -203,3 +204,19 @@ def test_checkpoint_requires_current_worker_and_enforces_size(runtime_task):
         save_step_checkpoint(db, task_id, "worker-b", "plan", 0, {"ok": True})
     with pytest.raises(ValueError, match="32 KB"):
         save_step_checkpoint(db, task_id, "worker-a", "plan", 0, {"large": "x" * 33000})
+
+
+
+def test_executor_receives_lease_identity_for_checkpoint_writes(runtime_task):
+    db, task_id = runtime_task
+    captured = {}
+
+    def executor(task_input):
+        captured.update(task_input)
+        return {"verified": True}
+
+    assert run_task_once(db, "resume-worker", executor) == task_id
+    assert captured["worker_id"] == "resume-worker"
+    assert captured["attempt_count"] == 1
+    task = db.query(models.AgentTask).filter_by(id=task_id).one()
+    assert task.status == "succeeded"
