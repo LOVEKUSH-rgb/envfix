@@ -384,3 +384,41 @@ def cancel_task(
     db.commit()
     db.refresh(task)
     return _task_response(task, include_events=True)
+
+
+
+@router.get("/{task_id}/checkpoints")
+def list_task_checkpoints(
+    workspace_id: int,
+    task_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    """List persisted workflow steps for an authorized workspace task."""
+    _require_workspace_member(db, workspace_id, user)
+    task = db.query(models.AgentTask).filter(
+        models.AgentTask.id == task_id,
+        models.AgentTask.workspace_id == workspace_id,
+    ).first()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    checkpoints = db.query(models.AgentTaskCheckpoint).filter(
+        models.AgentTaskCheckpoint.task_id == task_id,
+        models.AgentTaskCheckpoint.status == "completed",
+    ).order_by(
+        models.AgentTaskCheckpoint.step_index.asc(),
+        models.AgentTaskCheckpoint.id.asc(),
+    ).all()
+    return [
+        {
+            "step_key": item.step_key,
+            "step_index": item.step_index,
+            "status": item.status,
+            "output": item.output_json,
+            "output_digest": item.output_digest,
+            "created_by_attempt": item.created_by_attempt,
+            "created_at": item.created_at,
+            "updated_at": item.updated_at,
+        }
+        for item in checkpoints
+    ]

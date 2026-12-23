@@ -168,3 +168,38 @@ def test_worker_can_skip_tasks_without_provider_configuration(runtime_task):
     assert claimed is None
     task = db.query(models.AgentTask).filter_by(id=task_id).one()
     assert task.status == "queued"
+
+
+
+def test_step_checkpoint_persists_and_is_returned_in_order(runtime_task):
+    from execution_runtime import save_step_checkpoint, list_step_checkpoints
+
+    db, task_id = runtime_task
+    claim_next_task(db, "worker-a")
+    second = save_step_checkpoint(db, task_id, "worker-a", "implement", 1, {"files": ["a.py"]})
+    first = save_step_checkpoint(db, task_id, "worker-a", "plan", 0, {"steps": ["plan", "implement"]})
+    assert second.output_json == {"files": ["a.py"]}
+    assert [item.step_key for item in list_step_checkpoints(db, task_id)] == ["plan", "implement"]
+
+
+def test_checkpoint_is_idempotent_but_immutable(runtime_task):
+    from execution_runtime import save_step_checkpoint
+
+    db, task_id = runtime_task
+    claim_next_task(db, "worker-a")
+    first = save_step_checkpoint(db, task_id, "worker-a", "plan", 0, {"summary": "safe"})
+    repeated = save_step_checkpoint(db, task_id, "worker-a", "plan", 0, {"summary": "safe"})
+    assert first.id == repeated.id
+    with pytest.raises(ValueError, match="immutable"):
+        save_step_checkpoint(db, task_id, "worker-a", "plan", 0, {"summary": "changed"})
+
+
+def test_checkpoint_requires_current_worker_and_enforces_size(runtime_task):
+    from execution_runtime import save_step_checkpoint
+
+    db, task_id = runtime_task
+    claim_next_task(db, "worker-a")
+    with pytest.raises(PermissionError):
+        save_step_checkpoint(db, task_id, "worker-b", "plan", 0, {"ok": True})
+    with pytest.raises(ValueError, match="32 KB"):
+        save_step_checkpoint(db, task_id, "worker-a", "plan", 0, {"large": "x" * 33000})
