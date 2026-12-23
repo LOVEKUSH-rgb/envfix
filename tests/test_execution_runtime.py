@@ -203,3 +203,29 @@ def test_checkpoint_requires_current_worker_and_enforces_size(runtime_task):
         save_step_checkpoint(db, task_id, "worker-b", "plan", 0, {"ok": True})
     with pytest.raises(ValueError, match="32 KB"):
         save_step_checkpoint(db, task_id, "worker-a", "plan", 0, {"large": "x" * 33000})
+
+
+
+def test_retried_task_receives_durable_checkpoints_and_current_worker(runtime_task):
+    from execution_runtime import save_step_checkpoint, run_task_once
+
+    db, task_id = runtime_task
+    claim_next_task(db, "worker-first")
+    save_step_checkpoint(
+        db, task_id, "worker-first", "agent_model_response_0", 0,
+        {"kind": "agent_model_response", "iteration": 0, "response_text": '{"action":"final","content":"Recovered"}'},
+    )
+    task = db.query(models.AgentTask).filter_by(id=task_id).one()
+    task.lease_expires_at = utcnow() - timedelta(seconds=1)
+    db.commit()
+    assert recover_expired_leases(db)["recovered"] == 1
+
+    captured = {}
+    def executor(task_input):
+        captured.update(task_input)
+        return {"content": "Recovered"}
+
+    assert run_task_once(db, "worker-second", executor) == task_id
+    assert captured["worker_id"] == "worker-second"
+    assert captured["resume_checkpoints"][0]["step_key"] == "agent_model_response_0"
+    assert captured["resume_checkpoints"][0]["output"]["response_text"].startswith('{"action":"final"')
