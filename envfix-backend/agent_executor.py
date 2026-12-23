@@ -14,6 +14,7 @@ from credential_vault import decrypt_provider_secret
 from model_gateway import _call_provider
 from task_lifecycle_routes import assert_task_not_cancelled
 from workspace_memory_retrieval import retrieve_workspace_memory, format_memory_context
+from execution_runtime import list_step_checkpoints, save_step_checkpoint
 
 
 SYSTEM_POLICY = """You are EnvFix's task execution model.
@@ -44,6 +45,14 @@ def _decode_agent_message(value: str) -> dict[str, Any] | None:
 
 
 def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any]:
+    # Reuse a completed result if the worker lost its lease before task completion.
+    task_id = task_input.get("id")
+    worker_id = task_input.get("worker_id")
+    if task_id and worker_id:
+        completed = next((item for item in list_step_checkpoints(db, task_id) if item.step_key == "agent.final"), None)
+        if completed is not None:
+            return completed.output_json
+
     workspace_id = task_input["workspace_id"]
     connection_id = task_input.get("provider_connection_id")
     if not connection_id:
@@ -250,7 +259,7 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
     ))
     db.commit()
 
-    return {
+    result = {
         "content": final_text,
         "provider": connection.provider,
         "model": model_name,
@@ -273,3 +282,7 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
             "cost_is_estimated": actual_cost is not None,
         },
     }
+    # Persist the complete result so retries do not repeat paid model calls.
+    if task_id and worker_id:
+        save_step_checkpoint(db, task_id, worker_id, "agent.final", 100, result)
+    return result
