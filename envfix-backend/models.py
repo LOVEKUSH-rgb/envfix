@@ -384,3 +384,23 @@ class ModelEvaluationRun(Base):
     actual_estimated_cost_usd = Column(Float, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
     completed_at = Column(DateTime(timezone=True), nullable=True)
+
+class WorkspaceMemoryEntry(Base):
+    """Explicitly curated, workspace-scoped project memory with provenance."""
+    __tablename__ = "workspace_memory_entries"
+
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    updated_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    title = Column(String(160), nullable=False)
+    content = Column(Text, nullable=False)
+    category = Column(String(40), nullable=False, default="general", index=True)
+    tags_json = Column(JSON, nullable=False, default=list)
+    source_type = Column(String(32), nullable=False, default="user")
+    source_reference = Column(String(500), nullable=True)
+    confidence = Column(Float, nullable=False, default=1.0)
+    pinned = Column(Boolean, nullable=False, default=False)
+    archived_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
