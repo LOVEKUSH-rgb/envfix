@@ -41,7 +41,9 @@ def _normalize_free_models(payload: dict) -> list[dict]:
         if not (_zero_price(pricing.get("prompt")) and _zero_price(pricing.get("completion"))):
             continue
         model_id = item.get("id")
-        if not isinstance(model_id, str) or not model_id or len(model_id) > 160:
+        # Only :free variants are guaranteed not to require a funded OpenRouter
+        # account. Other zero-priced models may still require purchased credits.
+        if not isinstance(model_id, str) or not model_id.endswith(":free") or len(model_id) > 160:
             continue
         context_length = item.get("context_length")
         free.append({
@@ -52,6 +54,8 @@ def _normalize_free_models(payload: dict) -> list[dict]:
             "pricing": {"prompt": "0", "completion": "0"},
             "provider": "openrouter",
             "is_free": True,
+            "free_tier_status": "free_variant",
+            "automatic_free_routing": True,
         })
     return sorted(free, key=lambda model: model["name"].casefold())
 
@@ -85,6 +89,10 @@ async def fetch_openrouter_free_models() -> list[dict]:
 
 
 async def is_currently_free_openrouter_model(model_id: str) -> bool:
+    if model_id == "openrouter/free":
+        return True
+    if not model_id.endswith(":free"):
+        return False
     return any(item["id"] == model_id for item in await fetch_openrouter_free_models())
 
 
@@ -102,5 +110,5 @@ async def list_openrouter_free_models(
         "free_only": True,
         "count": len(models_list),
         "models": models_list,
-        "notice": "Free status reflects published input/output token prices. Provider availability, rate limits, context and feature support can change.",
+        "notice": "Only OpenRouter :free variants with zero input/output prices are listed. Other zero-priced models may require purchased credits. Free usage is rate-limited and availability can change.",
     }

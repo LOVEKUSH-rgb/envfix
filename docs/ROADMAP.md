@@ -1,0 +1,59 @@
+# EnvFix roadmap
+
+This roadmap describes intended direction, not a claim that every item is implemented.
+
+## Phase 1 — Reliable model access
+
+- [x] OpenRouter provider connection and initial free catalog slice (verify current main).
+- [ ] Multi-provider catalog discovery with honest free-tier trust labels.
+- [ ] Secure local EnvFix agent and Ollama pairing.
+- [ ] Unified model capability metadata: text, vision, tools, structured output, context.
+- [ ] Provider connection test and health state.
+- [ ] Free-only routing with strict no-paid-fallback policy.
+- [ ] Usage, rate-limit, and provider quota views with clear provenance.
+
+## Phase 2 — Skills as portable capabilities
+
+- [x] Skill package import and lifecycle foundations (verify current main).
+- [ ] Skill registry, version pinning, update review.
+- [ ] Permission/capability manifest per skill.
+- [ ] Isolated execution with resource/time limits.
+- [ ] Skill tests, evaluations, and compatibility metadata.
+- [ ] Private/team/public sharing and marketplace policies.
+- [ ] Install, disable, rollback, and audit UX.
+
+## Phase 3 — Agents and durable workspaces
+
+- [x] Bounded agent tool loop and multi-agent orchestration foundations.
+- [x] Workspace memory and retrieval foundations.
+- [x] Durable task checkpoints and initial resume behavior.
+- [ ] Planner/executor/verifier roles with explicit budgets.
+- [ ] Checkpointed tool execution and recovery across multi-step workflows.
+- [ ] Project files, artifacts, diffs, and approvals integrated with agents.
+- [ ] Human checkpoints, cancellation, retry, and event timeline.
+
+## Phase 4 — Workflow automation
+
+- [ ] Visual workflow graph and typed nodes.
+- [ ] Schedules, triggers, webhooks, event subscriptions.
+- [ ] Durable queues, worker pools, retries, dead-letter handling.
+- [ ] Approval gates and scoped credentials.
+- [ ] Execution history, replay, metrics, and audit.
+
+## Phase 5 — Platform and ecosystem
+
+- [ ] Stable public API, CLI, and SDK parity.
+- [ ] MCP and external app integrations with scoped grants.
+- [ ] Team collaboration, shared skills, reusable templates.
+- [ ] Usage budgets, cost attribution, plans, and billing safeguards.
+- [ ] Admin security, monitoring, backup/restore, production operations.
+
+## Release quality gates
+
+- Tenant isolation and role authorization tested.
+- Secrets encrypted and redacted.
+- Imported code/instructions treated as untrusted.
+- No paid fallback in free-only workflows.
+- External calls bounded and failures handled.
+- Migrations validated and tests green across supported Python versions.
+- User-facing behavior documented and observable.

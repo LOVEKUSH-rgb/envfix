@@ -184,6 +184,49 @@ def test_model_gateway_enforces_workspace_isolation(client):
     assert response.status_code == 404
 
 
+
+def test_openrouter_free_router_overrides_connection_prices_and_accounts_zero_cost(client, monkeypatch):
+    account, headers = register(client, "model-openrouter-free@example.com")
+    workspace_id = account["workspace"]["id"]
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/providers",
+        headers=headers,
+        json={
+            "provider": "openrouter",
+            "label": "OpenRouter",
+            "default_model": "openrouter/free",
+            "api_key": "sk-or-v1-fake-openrouter-key-123456",
+            "input_cost_per_million_usd": 9.0,
+            "output_cost_per_million_usd": 18.0,
+        },
+    )
+    assert response.status_code == 201, response.text
+    connection = response.json()
+
+    async def fake_call(provider, api_key, model, prompt, max_output_tokens, temperature):
+        assert provider == "openrouter"
+        assert api_key == "sk-or-v1-fake-openrouter-key-123456"
+        assert model == "openrouter/free"
+        return "A free answer", 100, 25
+
+    monkeypatch.setattr(model_gateway, "_call_provider", fake_call)
+    result = client.post(
+        f"/api/workspaces/{workspace_id}/models/generate",
+        headers=headers,
+        json={
+            "connection_id": connection["id"],
+            "prompt": "Hello free model",
+            "preflight_cost_limit_usd": 0.000001,
+        },
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["usage"]["estimated_cost_usd"] == 0.0
+    assert result.json()["usage"]["preflight_estimate_usd"] == 0.0
+
+    usage = client.get(f"/api/workspaces/{workspace_id}/models/usage", headers=headers)
+    assert usage.status_code == 200
+    assert usage.json()["items"][0]["estimated_cost_usd"] == 0.0
+
 def test_provider_usage_parser_supports_each_provider():
     openai = {
         "choices": [{"message": {"content": "OpenAI answer"}}],

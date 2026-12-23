@@ -11,15 +11,15 @@ from free_model_routes import _normalize_free_models  # noqa: E402
 
 def test_catalog_returns_only_models_with_zero_input_and_output_prices():
     payload = {"data": [
-        {"id": "free/model-a", "name": "Free Model A", "context_length": 8192,
+        {"id": "free/model-a:free", "name": "Free Model A", "context_length": 8192,
          "pricing": {"prompt": "0", "completion": "0"}},
-        {"id": "paid/model-b", "name": "Paid Model B",
+        {"id": "paid/model-b:free", "name": "Paid Model B",
          "pricing": {"prompt": "0.000001", "completion": "0"}},
-        {"id": "unknown/model-c", "pricing": {"prompt": "0", "completion": None}},
-        {"id": "free/model-d", "pricing": {"prompt": "0.0", "completion": "0.00"}},
+        {"id": "unknown/model-c:free", "pricing": {"prompt": "0", "completion": None}},
+        {"id": "free/model-d:free", "pricing": {"prompt": "0.0", "completion": "0.00"}},
     ]}
     models = _normalize_free_models(payload)
-    assert [item["id"] for item in models] == ["free/model-a", "free/model-d"]
+    assert [item["id"] for item in models] == ["free/model-a:free", "free/model-d:free"]
     assert all(item["is_free"] is True for item in models)
     assert models[0]["context_length"] == 8192
 
