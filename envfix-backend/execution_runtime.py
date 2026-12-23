@@ -299,3 +299,72 @@ def run_task_once(
     except Exception as exc:
         fail_task(db, task_id, worker_id, f"{type(exc).__name__}: {exc}")
     return task_id
+
+
+
+def save_step_checkpoint(
+    db: Session,
+    task_id: str,
+    worker_id: str,
+    step_key: str,
+    step_index: int,
+    output_json: dict[str, Any],
+) -> models.AgentTaskCheckpoint:
+    """Persist a completed step exactly once; only the current task lease owner may write."""
+    if not isinstance(output_json, dict):
+        raise TypeError("checkpoint output must be a JSON object")
+    if not step_key or len(step_key) > 120:
+        raise ValueError("step_key must contain 1-120 characters")
+    if step_index < 0 or step_index > 100:
+        raise ValueError("step_index must be between 0 and 100")
+    encoded = json.dumps(output_json, ensure_ascii=False, allow_nan=False, sort_keys=True)
+    if len(encoded.encode("utf-8")) > 32768:
+        raise ValueError("checkpoint output must be 32 KB or smaller")
+    digest = __import__("hashlib").sha256(encoded.encode("utf-8")).hexdigest()
+
+    task = db.query(models.AgentTask).filter(
+        models.AgentTask.id == task_id,
+        models.AgentTask.worker_id == worker_id,
+        models.AgentTask.status == "running",
+    ).with_for_update().first()
+    if task is None:
+        raise PermissionError("active task lease ownership is required")
+
+    existing = db.query(models.AgentTaskCheckpoint).filter_by(
+        task_id=task_id, step_key=step_key
+    ).with_for_update().first()
+    if existing:
+        if existing.output_digest != digest or existing.step_index != step_index:
+            raise ValueError("completed checkpoint is immutable")
+        return existing
+
+    checkpoint = models.AgentTaskCheckpoint(
+        task_id=task_id,
+        step_key=step_key,
+        step_index=step_index,
+        status="completed",
+        output_json=output_json,
+        output_digest=digest,
+        created_by_attempt=task.attempt_count,
+    )
+    db.add(checkpoint)
+    _event(db, task, "workflow.step_checkpointed", "Workflow step output persisted.", {
+        "step_key": step_key,
+        "step_index": step_index,
+        "output_bytes": len(encoded.encode("utf-8")),
+        "output_digest": digest,
+    })
+    db.commit()
+    db.refresh(checkpoint)
+    return checkpoint
+
+
+def list_step_checkpoints(db: Session, task_id: str) -> list[models.AgentTaskCheckpoint]:
+    """Return durable completed steps in execution order for safe resume planning."""
+    return db.query(models.AgentTaskCheckpoint).filter(
+        models.AgentTaskCheckpoint.task_id == task_id,
+        models.AgentTaskCheckpoint.status == "completed",
+    ).order_by(
+        models.AgentTaskCheckpoint.step_index.asc(),
+        models.AgentTaskCheckpoint.id.asc(),
+    ).all()
