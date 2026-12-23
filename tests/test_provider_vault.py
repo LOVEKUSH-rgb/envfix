@@ -106,6 +106,28 @@ def test_provider_key_is_encrypted_and_never_returned(client):
     assert deleted.status_code == 204
 
 
+
+def test_openrouter_provider_connection_is_supported_and_key_is_not_returned(client):
+    account, headers = register(client, "provider-openrouter@example.com")
+    workspace_id = account["workspace"]["id"]
+    raw_key = "sk-or-v1-fake-openrouter-key-123456"
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/providers",
+        headers=headers,
+        json={
+            "provider": "openrouter",
+            "label": "OpenRouter Free",
+            "default_model": "openrouter/free",
+            "api_key": raw_key,
+            "input_cost_per_million_usd": 0,
+            "output_cost_per_million_usd": 0,
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["provider"] == "openrouter"
+    assert response.json()["input_cost_per_million_usd"] == 0
+    assert raw_key not in response.text
+
 def test_provider_connection_rejects_unknown_provider(client):
     account, headers = register(client, "provider-invalid@example.com")
     workspace_id = account["workspace"]["id"]

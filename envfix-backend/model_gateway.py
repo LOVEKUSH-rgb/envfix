@@ -16,6 +16,7 @@ import models
 from auth_routes import current_user
 from credential_vault import decrypt_provider_secret
 from database import get_db
+from free_model_routes import is_currently_free_openrouter_model
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/models", tags=["model gateway"])
 
@@ -54,7 +55,7 @@ def _require_workspace_admin(db: Session, workspace_id: int, user: models.User):
 
 
 def _usage_values(provider: str, payload: dict[str, Any]) -> tuple[str, int, int]:
-    if provider in {"openai", "groq"}:
+    if provider in {"openai", "groq", "openrouter"}:
         choices = payload.get("choices") or []
         if not choices:
             raise ValueError("Provider returned no completion choices")
@@ -92,11 +93,13 @@ async def _call_provider(
     temperature: float,
     system_prompt: Optional[str] = None,
 ) -> tuple[str, int, int]:
-    if provider in {"openai", "groq"}:
+    if provider in {"openai", "groq", "openrouter"}:
         url = (
             "https://api.openai.com/v1/chat/completions"
             if provider == "openai"
             else "https://api.groq.com/openai/v1/chat/completions"
+            if provider == "groq"
+            else "https://openrouter.ai/api/v1/chat/completions"
         )
         headers = {"Authorization": f"Bearer {api_key}"}
         body = {
@@ -206,6 +209,8 @@ async def generate(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     model_name = payload.model or connection.default_model
+    if connection.provider == "openrouter" and not await is_currently_free_openrouter_model(model_name):
+        raise HTTPException(status_code=400, detail="This OpenRouter connection is restricted to models currently listed with zero input and output prices")
     result_text, prompt_tokens, completion_tokens = await _call_provider(
         connection.provider,
         api_key,

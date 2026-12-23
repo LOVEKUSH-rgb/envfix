@@ -199,5 +199,6 @@ def test_provider_usage_parser_supports_each_provider():
     }
     assert model_gateway._usage_values("openai", openai) == ("OpenAI answer", 11, 7)
     assert model_gateway._usage_values("groq", openai) == ("OpenAI answer", 11, 7)
+    assert model_gateway._usage_values("openrouter", openai) == ("OpenAI answer", 11, 7)
     assert model_gateway._usage_values("anthropic", anthropic) == ("Claude answer", 12, 8)
     assert model_gateway._usage_values("gemini", gemini) == ("Gemini answer", 13, 9)
