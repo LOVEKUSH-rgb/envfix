@@ -65,13 +65,8 @@ def _require_workspace_member(db: Session, workspace_id: int, user: models.User)
         raise HTTPException(status_code=404, detail="Workspace not found")
 
 
-@router.get("/openrouter/free")
-async def list_openrouter_free_models(
-    workspace_id: int,
-    db: Session = Depends(get_db),
-    user: models.User = Depends(current_user),
-):
-    _require_workspace_member(db, workspace_id, user)
+async def fetch_openrouter_free_models() -> list[dict]:
+    """Fetch and normalize the current public zero-priced OpenRouter models."""
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(15.0), follow_redirects=False) as client:
             response = await client.get(OPENROUTER_MODELS_URL)
@@ -84,9 +79,23 @@ async def list_openrouter_free_models(
     if response.status_code >= 400:
         raise HTTPException(status_code=502, detail="OpenRouter model catalog is temporarily unavailable")
     try:
-        models_list = _normalize_free_models(response.json())
+        return _normalize_free_models(response.json())
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=502, detail="OpenRouter returned an invalid model catalog") from exc
+
+
+async def is_currently_free_openrouter_model(model_id: str) -> bool:
+    return any(item["id"] == model_id for item in await fetch_openrouter_free_models())
+
+
+@router.get("/openrouter/free")
+async def list_openrouter_free_models(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    _require_workspace_member(db, workspace_id, user)
+    models_list = await fetch_openrouter_free_models()
     return {
         "provider": "openrouter",
         "source": "public_model_catalog",
