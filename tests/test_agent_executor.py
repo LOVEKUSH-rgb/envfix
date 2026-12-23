@@ -176,3 +176,97 @@ def test_executor_runs_bounded_agent_team_and_aggregates_usage(executor_db, monk
     ]
     assert result["usage"]["total_tokens"] == 45
     assert db.query(models.ModelUsage).one().total_tokens == 45
+
+
+def test_executor_retrieves_only_relevant_active_workspace_memory(executor_db, monkeypatch):
+    from datetime import datetime, timezone
+    db, workspace_id, user_id, connection_id, skill_id = executor_db
+    other_workspace = models.Organization(name="Other Workspace", admin_api_key="other-key")
+    db.add(other_workspace)
+    db.flush()
+    entries = [
+        models.WorkspaceMemoryEntry(
+            id="memory-python", workspace_id=workspace_id, created_by_user_id=user_id,
+            updated_by_user_id=user_id, title="Python backend decision",
+            content="Use FastAPI and SQLAlchemy for the Python API backend.",
+            category="decision", tags_json=["python", "backend"], source_type="meeting",
+            source_reference="notes/backend", confidence=0.95, pinned=True,
+        ),
+        models.WorkspaceMemoryEntry(
+            id="memory-unrelated", workspace_id=workspace_id, created_by_user_id=user_id,
+            updated_by_user_id=user_id, title="Travel planning",
+            content="Compare hotels and train routes for a weekend trip.",
+            category="reference", tags_json=["travel"], source_type="user",
+            confidence=1.0, pinned=False,
+        ),
+        models.WorkspaceMemoryEntry(
+            id="memory-archived", workspace_id=workspace_id, created_by_user_id=user_id,
+            updated_by_user_id=user_id, title="Archived Python backend",
+            content="Old Python backend architecture decision.",
+            category="decision", tags_json=["python"], source_type="user",
+            confidence=1.0, pinned=True, archived_at=datetime.now(timezone.utc),
+        ),
+        models.WorkspaceMemoryEntry(
+            id="memory-other-workspace", workspace_id=other_workspace.id, created_by_user_id=user_id,
+            updated_by_user_id=user_id, title="Python backend",
+            content="Do not leak this content across workspaces.",
+            category="decision", tags_json=["python"], source_type="user",
+            confidence=1.0, pinned=True,
+        ),
+    ]
+    db.add_all(entries)
+    db.commit()
+    captured = {}
+
+    async def fake_call(provider, api_key, model, prompt, max_output_tokens, temperature, system_prompt=None):
+        captured["prompt"] = prompt
+        return "Implementation plan", 20, 10
+
+    monkeypatch.setattr(agent_executor, "_call_provider", fake_call)
+    result = agent_executor.execute_model_task({
+        "id": "task-memory",
+        "workspace_id": workspace_id,
+        "created_by_user_id": user_id,
+        "provider_connection_id": connection_id,
+        "title": "Continue Python backend",
+        "goal": "Implement the Python backend API using the existing architecture.",
+        "context": {},
+        "memory_enabled": True,
+        "memory_limit": 5,
+        "memory_categories": ["decision", "project"],
+        "max_steps": 1,
+    }, db)
+
+    memory = result["workspace_memory"]
+    selected_ids = {item["id"] for item in memory["entries"]}
+    assert memory["enabled"] is True
+    assert "memory-python" in selected_ids
+    assert "memory-unrelated" not in selected_ids
+    assert "memory-archived" not in selected_ids
+    assert "memory-other-workspace" not in selected_ids
+    assert "Use FastAPI and SQLAlchemy" in captured["prompt"]
+    assert "Do not leak this content" not in captured["prompt"]
+    event = db.query(models.AgentTaskEvent).filter_by(event_type="memory.retrieved").one()
+    assert event.payload["selected_count"] == memory["selected_count"]
+    assert "Use FastAPI" not in str(event.payload)
+
+
+def test_executor_memory_is_opt_in_and_returns_empty_provenance(executor_db, monkeypatch):
+    db, workspace_id, user_id, connection_id, skill_id = executor_db
+
+    async def fake_call(*args, **kwargs):
+        return "No memory needed", 10, 5
+
+    monkeypatch.setattr(agent_executor, "_call_provider", fake_call)
+    result = agent_executor.execute_model_task({
+        "workspace_id": workspace_id,
+        "created_by_user_id": user_id,
+        "provider_connection_id": connection_id,
+        "title": "Answer a direct question",
+        "goal": "Explain what an HTTP status code means.",
+        "context": {},
+        "max_steps": 1,
+    }, db)
+    assert result["workspace_memory"]["enabled"] is False
+    assert result["workspace_memory"]["selected_count"] == 0
+    assert db.query(models.AgentTaskEvent).filter_by(event_type="memory.retrieved").count() == 0
