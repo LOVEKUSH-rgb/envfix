@@ -27,6 +27,10 @@ class TaskCreate(BaseModel):
     goal: str = Field(min_length=10, max_length=20000)
     context: dict[str, Any] = Field(default_factory=dict)
     orchestration_enabled: bool = False
+    memory_enabled: bool = False
+    memory_limit: int = Field(default=8, ge=1, le=20)
+    memory_query: Optional[str] = Field(default=None, max_length=500)
+    memory_categories: list[str] = Field(default_factory=list, max_length=7)
     auto_route: bool = False
     routing_strategy: str = Field(default="cost_optimized", pattern="^(cost_optimized|balanced|quality_first)$")
     provider_connection_id: Optional[str] = Field(default=None, max_length=36)
@@ -259,6 +263,10 @@ def create_task(
         status="queued",
         context_json=payload.context,
         orchestration_enabled=payload.orchestration_enabled,
+        memory_enabled=payload.memory_enabled,
+        memory_limit=payload.memory_limit,
+        memory_query=payload.memory_query.strip() if payload.memory_query else None,
+        memory_categories=payload.memory_categories,
         budget_limit_usd=payload.budget_limit_usd,
         max_steps=payload.max_steps,
         max_attempts=1 if selected_connection_id else 3,
