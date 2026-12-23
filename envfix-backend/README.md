@@ -54,6 +54,19 @@ Invitation links are emailed automatically when SMTP is configured; if email del
 - `GET /billing/workspace/{workspace_id}`: show subscription status to workspace owners/admins.
 - `POST /billing/webhook`: verify Stripe signatures and synchronize subscription state.
 
+## Workspace memory
+
+Workspace memory is explicit, inspectable, and user-controlled. It is separate from provider prompts and is not silently inferred from conversations.
+
+- `POST /api/workspaces/{workspace_id}/memory`: create an entry with title, content, category, tags, provenance, confidence, and optional pin.
+- `GET /api/workspaces/{workspace_id}/memory`: list entries with text search, category filter, pagination, and optional archived entries.
+- `GET /api/workspaces/{workspace_id}/memory/{memory_id}`: inspect one entry.
+- `PATCH /api/workspaces/{workspace_id}/memory/{memory_id}`: update entry fields.
+- `POST .../{memory_id}/archive` and `POST .../{memory_id}/restore`: reversible lifecycle controls.
+- `DELETE .../{memory_id}`: permanently delete an entry.
+
+Every operation is workspace-scoped. Members can create entries and modify/archive/delete entries they authored; workspace owners and admins can manage all entries. Categories are constrained to general, project, decision, preference, constraint, fact, and reference. Entries retain source type/reference, author and updater IDs, timestamps, confidence, tags, and pin state. Archived entries are excluded from ordinary listing and can be restored. This foundation deliberately does not auto-inject memory into agent prompts; retrieval/injection policies and explicit per-task selection are a later milestone.
+
 ## Durable task API (initial execution foundation)
 
 Signed-in users can create and inspect durable tasks inside workspaces where they are members:
