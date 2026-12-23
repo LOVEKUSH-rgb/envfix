@@ -162,6 +162,25 @@ class AgentTask(Base):
     events = relationship("AgentTaskEvent", back_populates="task", cascade="all, delete-orphan", order_by="AgentTaskEvent.id")
 
 
+class AgentTaskCheckpoint(Base):
+    """Bounded durable output from one completed workflow step."""
+    __tablename__ = "agent_task_checkpoints"
+    __table_args__ = (
+        UniqueConstraint("task_id", "step_key", name="uq_task_checkpoint_step_key"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    task_id = Column(String(36), ForeignKey("agent_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    step_key = Column(String(120), nullable=False)
+    step_index = Column(Integer, nullable=False)
+    status = Column(String(20), nullable=False, default="completed")
+    output_json = Column(JSON, nullable=False, default=dict)
+    output_digest = Column(String(64), nullable=False)
+    created_by_attempt = Column(Integer, nullable=False, default=1)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
 class AgentTaskEvent(Base):
     """Append-only audit event associated with a durable agent task."""
     __tablename__ = "agent_task_events"
