@@ -20,7 +20,7 @@ router = APIRouter(prefix="/api/workspaces/{workspace_id}/providers", tags=["mod
 
 
 class ProviderConnectionCreate(BaseModel):
-    provider: Literal["openai", "anthropic", "gemini", "groq"]
+    provider: Literal["openai", "anthropic", "gemini", "groq", "openrouter"]
     label: str = Field(min_length=2, max_length=80)
     default_model: str = Field(min_length=2, max_length=120)
     api_key: SecretStr
