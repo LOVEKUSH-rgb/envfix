@@ -561,3 +561,8 @@ how to submit a fix.
 This project is licensed under the Business Source License 1.1 (BSL 1.1). 
 It requires a commercial license for enterprise/managed service use. 
 See the [LICENSE](LICENSE) file for complete details.
+
+
+## Secure local Ollama agent
+
+The initial outbound-only local agent supports one-time workspace pairing, revocation, and read-only Ollama health/model inventory. See [docs/LOCAL_AGENT.md](docs/LOCAL_AGENT.md). It does not expose Ollama publicly or execute remote commands.

@@ -427,3 +427,34 @@ class WorkspaceMemoryEntry(Base):
     archived_at = Column(DateTime(timezone=True), nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class LocalAgentPairingCode(Base):
+    __tablename__ = "local_agent_pairing_codes"
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    label = Column(String(80), nullable=False)
+    code_hash = Column(String(64), nullable=False, unique=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class LocalAgent(Base):
+    __tablename__ = "local_agents"
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(80), nullable=False)
+    platform = Column(String(40), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    status = Column(String(20), nullable=False, default="active", index=True)
+    capabilities_json = Column(JSON, nullable=False, default=dict)
+    ollama_reachable = Column(Boolean, nullable=False, default=False)
+    local_models_json = Column(JSON, nullable=False, default=list)
+    agent_version = Column(String(32), nullable=False, default="0.1.0")
+    last_seen_at = Column(DateTime(timezone=True), nullable=True)
+    credential_expires_at = Column(DateTime(timezone=True), nullable=False)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

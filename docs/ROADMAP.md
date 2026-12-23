@@ -6,7 +6,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 
 - [x] OpenRouter provider connection and initial free catalog slice (verify current main).
 - [ ] Multi-provider catalog discovery with honest free-tier trust labels.
-- [ ] Secure local EnvFix agent and Ollama pairing.
+- [x] Initial secure local agent pairing, revocation, heartbeat, and Ollama inventory (read-only; no inference relay yet).
+- [ ] Typed, permission-scoped local inference relay over the outbound agent channel.
 - [ ] Unified model capability metadata: text, vision, tools, structured output, context.
 - [ ] Provider connection test and health state.
 - [ ] Free-only routing with strict no-paid-fallback policy.

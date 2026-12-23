@@ -47,3 +47,12 @@ Update this file when a durable decision changes.
 - `docs/ROADMAP.md` records planned milestones.
 - This file records architectural decisions.
 - Update these files in milestone PRs; do not rely on chat history alone.
+
+
+## Secure local agent
+
+- Local devices initiate outbound HTTPS; the cloud never attempts to access the user's localhost.
+- Pairing codes are single-use and expire after 10 minutes; raw codes are not stored.
+- Device credentials are stored server-side only as hashes, expire after 30 days, and can be revoked by workspace owners/admins.
+- The first agent release is read-only: it checks the fixed Ollama loopback endpoint and reports model names. It accepts no cloud commands and opens no inbound port.
+- Inference relay must use a typed request protocol, explicit workspace permissions, strict bounds, and audit before being enabled.
