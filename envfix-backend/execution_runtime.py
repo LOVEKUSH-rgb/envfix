@@ -290,6 +290,11 @@ def run_task_once(
         "memory_query": task.memory_query,
         "memory_categories": task.memory_categories_json or [],
         "max_steps": task.max_steps,
+        "worker_id": worker_id,
+        "resume_checkpoints": [
+            {"step_key": item.step_key, "step_index": item.step_index, "output": item.output_json}
+            for item in list_step_checkpoints(db, task.id)
+        ],
     }
     try:
         output = executor(task_input)
