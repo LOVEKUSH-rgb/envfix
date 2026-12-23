@@ -54,7 +54,7 @@ def _require_workspace_admin(db: Session, workspace_id: int, user: models.User):
 
 
 def _usage_values(provider: str, payload: dict[str, Any]) -> tuple[str, int, int]:
-    if provider in {"openai", "groq"}:
+    if provider in {"openai", "groq", "openrouter"}:
         choices = payload.get("choices") or []
         if not choices:
             raise ValueError("Provider returned no completion choices")
@@ -92,11 +92,13 @@ async def _call_provider(
     temperature: float,
     system_prompt: Optional[str] = None,
 ) -> tuple[str, int, int]:
-    if provider in {"openai", "groq"}:
+    if provider in {"openai", "groq", "openrouter"}:
         url = (
             "https://api.openai.com/v1/chat/completions"
             if provider == "openai"
             else "https://api.groq.com/openai/v1/chat/completions"
+            if provider == "groq"
+            else "https://openrouter.ai/api/v1/chat/completions"
         )
         headers = {"Authorization": f"Bearer {api_key}"}
         body = {
