@@ -14,6 +14,7 @@ from credential_vault import decrypt_provider_secret
 from model_gateway import _call_provider
 from task_lifecycle_routes import assert_task_not_cancelled
 from workspace_memory_retrieval import retrieve_workspace_memory, format_memory_context
+from execution_runtime import save_step_checkpoint
 
 
 SYSTEM_POLICY = """You are EnvFix's task execution model.
@@ -168,27 +169,80 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
         tool_calls.append({"tool_name": "agent_team", "status": "succeeded"})
     else:
         max_tool_calls = min(3, max(1, int(task_input.get("max_steps") or 1)))
-        for iteration in range(max_tool_calls + 1):
+        resume_items = task_input.get("resume_checkpoints") or []
+        latest_checkpoint = max(
+            (item for item in resume_items if isinstance(item, dict)
+             and isinstance(item.get("output"), dict)
+             and item["output"].get("kind") == "agent_model_response"),
+            key=lambda item: item.get("step_index", -1),
+            default=None,
+        )
+        pending_response = None
+        start_iteration = 0
+        if latest_checkpoint is not None:
+            saved = latest_checkpoint["output"]
+            saved_conversation = saved.get("conversation")
+            saved_response = saved.get("response_text")
+            if isinstance(saved_conversation, str) and isinstance(saved_response, str):
+                conversation = saved_conversation
+                pending_response = saved_response
+                start_iteration = int(saved.get("iteration", latest_checkpoint.get("step_index", 0)))
+                total_prompt_tokens = max(0, int(saved.get("total_prompt_tokens", 0)))
+                total_completion_tokens = max(0, int(saved.get("total_completion_tokens", 0)))
+                saved_calls = saved.get("tool_calls")
+                if isinstance(saved_calls, list):
+                    tool_calls = saved_calls[:max_tool_calls]
+                db.add(models.AgentTaskEvent(
+                    task_id=task_input.get("id"),
+                    actor_user_id=task_input.get("created_by_user_id"),
+                    event_type="workflow.resumed",
+                    message="Resumed agent execution from a durable model-response checkpoint.",
+                    payload={"step_index": latest_checkpoint.get("step_index"),
+                             "created_by_attempt": latest_checkpoint.get("output", {}).get("created_by_attempt")},
+                ))
+                db.commit()
+
+        for iteration in range(start_iteration, max_tool_calls + 1):
             if task_input.get("id"):
                 assert_task_not_cancelled(db, task_input["id"])
-            if len(conversation.encode("utf-8")) > 40000:
-                raise ValueError("Agent conversation exceeded the 40 KB context limit")
-            if budget_limit is not None:
-                if input_rate is None or output_rate is None:
-                    raise ValueError("Task has a budget limit but provider token prices are not configured")
-                prior_cost = (total_prompt_tokens * input_rate + total_completion_tokens * output_rate) / 1_000_000
-                next_estimate = (len(conversation.encode("utf-8")) * input_rate + max_output_tokens * output_rate) / 1_000_000
-                if prior_cost + next_estimate > budget_limit:
-                    raise ValueError("Next agent step's conservative cost estimate exceeds the remaining task budget")
+            if pending_response is not None:
+                response_text = pending_response
+                pending_response = None
+            else:
+                if len(conversation.encode("utf-8")) > 20000:
+                    raise ValueError("Agent conversation exceeded the 20 KB resumable context limit")
+                if budget_limit is not None:
+                    if input_rate is None or output_rate is None:
+                        raise ValueError("Task has a budget limit but provider token prices are not configured")
+                    prior_cost = (total_prompt_tokens * input_rate + total_completion_tokens * output_rate) / 1_000_000
+                    next_estimate = (len(conversation.encode("utf-8")) * input_rate + max_output_tokens * output_rate) / 1_000_000
+                    if prior_cost + next_estimate > budget_limit:
+                        raise ValueError("Next agent step's conservative cost estimate exceeds the remaining task budget")
 
-            response_text, prompt_tokens, completion_tokens = asyncio.run(
-                _call_provider(
-                    connection.provider, api_key, model_name, conversation,
-                    max_output_tokens, 0.2, SYSTEM_POLICY,
+                prompt_before_call = conversation
+                response_text, prompt_tokens, completion_tokens = asyncio.run(
+                    _call_provider(
+                        connection.provider, api_key, model_name, conversation,
+                        max_output_tokens, 0.2, SYSTEM_POLICY,
+                    )
                 )
-            )
-            total_prompt_tokens += prompt_tokens
-            total_completion_tokens += completion_tokens
+                total_prompt_tokens += prompt_tokens
+                total_completion_tokens += completion_tokens
+                if task_input.get("id"):
+                    assert_task_not_cancelled(db, task_input["id"])
+                    save_step_checkpoint(
+                        db, task_input["id"], task_input["worker_id"],
+                        f"agent_model_response_{iteration}", iteration,
+                        {
+                            "kind": "agent_model_response",
+                            "iteration": iteration,
+                            "conversation": prompt_before_call,
+                            "response_text": response_text,
+                            "total_prompt_tokens": total_prompt_tokens,
+                            "total_completion_tokens": total_completion_tokens,
+                            "tool_calls": tool_calls,
+                        },
+                    )
             if task_input.get("id"):
                 assert_task_not_cancelled(db, task_input["id"])
             decision = _decode_agent_message(response_text)
