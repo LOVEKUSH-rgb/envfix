@@ -24,6 +24,7 @@ Repository = "https://github.com/LOVEKUSH-rgb/envfix"
 
 [project.scripts]
 envfix = "envfix.main:main"
+envfix-agent = "envfix.agent:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

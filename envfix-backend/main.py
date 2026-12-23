@@ -27,6 +27,7 @@ from project_workspace_routes import router as project_workspace_router
 from model_evaluation_routes import router as model_evaluation_router
 from model_routing_routes import router as model_routing_router
 from workspace_memory_routes import router as workspace_memory_router
+from local_agent_routes import router as local_agent_router
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
@@ -47,6 +48,7 @@ app.include_router(project_workspace_router)
 app.include_router(model_evaluation_router)
 app.include_router(model_routing_router)
 app.include_router(workspace_memory_router)
+app.include_router(local_agent_router)
 
 @app.get("/health", tags=["operations"])
 def health_check():

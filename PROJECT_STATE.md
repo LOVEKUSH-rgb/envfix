@@ -8,12 +8,18 @@ Default branch: `main`
 
 Build EnvFix into a reliable AI work platform while preserving its local-first developer diagnostics CLI. The near-term user priority is one hub for discovering and using free API models without accidental paid usage.
 
-## Active milestone: Multi-Provider Free Model Hub
+## Active milestone: Secure Local EnvFix Agent / Ollama Connector
+
+- PR #32 is merged; post-merge Tests workflow succeeded.
+- This implementation is on `feat/secure-local-agent-ollama-connector`.
+- Scope: one-time pairing, hashed device credentials, 30-day credential expiry, revocation, outbound heartbeat, and read-only Ollama model inventory.
+- It intentionally does not yet proxy inference or execute cloud-supplied commands.
+
+## Completed milestone: Multi-Provider Free Model Hub
 
 - PR: https://github.com/LOVEKUSH-rgb/envfix/pull/32
-- Branch: `feat/multi-provider-free-model-hub`
-- The milestone is one coherent feature commit; keep it one commit when updating the PR.
-- PR #32 is open and not merged as of this handoff; verify again before acting.
+- Merged: 2026-12-23; merge commit `bacc7e4178d08ce19c1d1ac3e2dcac21c6d9ca03`.
+- Post-merge Tests workflow completed successfully.
 - Initial CI: Python 3.12 suite failed with 306 passed and 1 failed. Python 3.10 and 3.11 jobs were cancelled by matrix fail-fast after the 3.12 failure; they were not independently shown to fail.
 - Separate EnvFix action workflow passed.
 - Original failure: `tests/test_multi_provider_catalog.py::test_gemini_catalog_only_marks_published_free_tier_text_models` expected a different order from the normalizer's display-name sort.
