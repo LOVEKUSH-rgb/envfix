@@ -27,6 +27,10 @@ class TaskCreate(BaseModel):
     goal: str = Field(min_length=10, max_length=20000)
     context: dict[str, Any] = Field(default_factory=dict)
     orchestration_enabled: bool = False
+    memory_enabled: bool = False
+    memory_limit: int = Field(default=8, ge=1, le=20)
+    memory_query: Optional[str] = Field(default=None, max_length=500)
+    memory_categories: list[str] = Field(default_factory=list, max_length=7)
     auto_route: bool = False
     routing_strategy: str = Field(default="cost_optimized", pattern="^(cost_optimized|balanced|quality_first)$")
     provider_connection_id: Optional[str] = Field(default=None, max_length=36)
@@ -42,6 +46,15 @@ class TaskCreate(BaseModel):
         if len(value) < minimum:
             raise ValueError(f"{info.field_name} must contain at least {minimum} non-space characters")
         return value
+
+    @field_validator("memory_categories")
+    @classmethod
+    def valid_memory_categories(cls, values: list[str]) -> list[str]:
+        allowed = {"general", "project", "decision", "preference", "constraint", "fact", "reference"}
+        cleaned = [item.strip().lower() for item in values]
+        if len(set(cleaned)) != len(cleaned) or any(item not in allowed for item in cleaned):
+            raise ValueError("memory_categories must contain unique supported categories")
+        return cleaned
 
     @field_validator("context")
     @classmethod
@@ -75,6 +88,10 @@ class TaskResponse(BaseModel):
     status: str
     context: dict[str, Any]
     orchestration_enabled: bool
+    memory_enabled: bool = False
+    memory_limit: int = 8
+    memory_query: Optional[str] = None
+    memory_categories: list[str] = Field(default_factory=list)
     budget_limit_usd: Optional[float]
     max_steps: int
     max_attempts: int
@@ -124,6 +141,10 @@ def _task_response(task, include_events=False):
         "status": task.status,
         "context": task.context_json or {},
         "orchestration_enabled": task.orchestration_enabled,
+        "memory_enabled": task.memory_enabled,
+        "memory_limit": task.memory_limit,
+        "memory_query": task.memory_query,
+        "memory_categories": task.memory_categories_json or [],
         "budget_limit_usd": task.budget_limit_usd,
         "max_steps": task.max_steps,
         "max_attempts": task.max_attempts,
@@ -259,6 +280,10 @@ def create_task(
         status="queued",
         context_json=payload.context,
         orchestration_enabled=payload.orchestration_enabled,
+        memory_enabled=payload.memory_enabled,
+        memory_limit=payload.memory_limit,
+        memory_query=payload.memory_query.strip() if payload.memory_query else None,
+        memory_categories_json=payload.memory_categories,
         budget_limit_usd=payload.budget_limit_usd,
         max_steps=payload.max_steps,
         max_attempts=1 if selected_connection_id else 3,

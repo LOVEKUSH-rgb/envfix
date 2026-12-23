@@ -285,6 +285,10 @@ def run_task_once(
         "goal": task.goal,
         "context": task.context_json or {},
         "orchestration_enabled": task.orchestration_enabled,
+        "memory_enabled": task.memory_enabled,
+        "memory_limit": task.memory_limit,
+        "memory_query": task.memory_query,
+        "memory_categories": task.memory_categories_json or [],
         "max_steps": task.max_steps,
     }
     try:
