@@ -314,3 +314,26 @@ def test_task_rejects_conflicting_manual_and_automatic_routing(client):
     )
     assert rejected.status_code == 400
     assert "either auto_route or provider_connection_id" in rejected.json()["detail"]
+
+
+
+def test_task_checkpoint_endpoint_is_workspace_scoped_and_empty_until_steps_complete(client):
+    account, headers = register(client, "checkpoint-api@example.com")
+    _, outsider_headers = register(client, "checkpoint-outsider@example.com")
+    workspace_id = account["workspace"]["id"]
+    task = client.post(
+        f"/api/workspaces/{workspace_id}/tasks",
+        headers=headers,
+        json=create_payload(),
+    ).json()
+
+    response = client.get(
+        f"/api/workspaces/{workspace_id}/tasks/{task['id']}/checkpoints",
+        headers=headers,
+    )
+    assert response.status_code == 200
+    assert response.json() == []
+    assert client.get(
+        f"/api/workspaces/{workspace_id}/tasks/{task['id']}/checkpoints",
+        headers=outsider_headers,
+    ).status_code == 404
