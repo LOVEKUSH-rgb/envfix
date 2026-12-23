@@ -327,3 +327,26 @@ The workspace profile endpoint is `GET /api/workspaces/{workspace_id}/models/rou
 Quality-aware strategies require at least **3 successful scored evaluation results across at least 2 distinct test cases** for a candidate. They refuse to route if no enabled, priced connection meets that evidence threshold; they never silently fall back to cost-only routing. Candidates outside the task's configured budget are excluded before quality ranking. The default `cost_optimized` strategy does not require benchmark evidence.
 
 Quality scores are averages of the workspace's own expected-text and JSON-validity checks. They are advisory signals, not semantic quality guarantees, universal model rankings or predictions for every task. Run representative test suites and manually review outputs before relying on the scores. Prices remain workspace-configured estimates, not provider-side spending caps. Automatically selected paid tasks are limited to one worker attempt to reduce duplicate-charge risk after ambiguous failures.
+
+
+## Controlled workspace memory in agent tasks
+
+Durable task creation can opt in to retrieval from the workspace's explicitly curated memory store:
+
+```json
+{
+  "title": "Continue the API architecture work",
+  "goal": "Review the current design and propose the next implementation step.",
+  "provider_connection_id": "WORKSPACE_PROVIDER_CONNECTION_UUID",
+  "memory_enabled": true,
+  "memory_limit": 8,
+  "memory_query": "API architecture decisions",
+  "memory_categories": ["project", "decision", "constraint"]
+}
+```
+
+Memory retrieval is **off by default**. When enabled, EnvFix searches only active entries in the same workspace, applies optional category filters, ranks by deterministic lexical overlap (title and tags weighted above body matches), and includes at most 20 entries and 12 KB of serialized reference context. Archived entries are excluded. Pinned entries receive a small ranking boost; they are not allowed to bypass workspace boundaries or the context cap. Each returned entry includes its ID, category, tags, source metadata, confidence, update timestamp, relevance score and matched terms.
+
+The task result reports the selected memory entries and provenance. A `memory.retrieved` task event records selected IDs and context size without duplicating memory content. Retrieved content is always treated as untrusted reference data, never system instructions, permissions or executable code. No memory is captured automatically. The retrieval method is deterministic lexical matching; it does not require embeddings or a third-party vector database.
+
+Task request fields: `memory_enabled` (boolean, default false), `memory_limit` (1-20, default 8), `memory_query` (optional additional query, max 500 characters), and `memory_categories` (optional unique list of supported memory categories).
