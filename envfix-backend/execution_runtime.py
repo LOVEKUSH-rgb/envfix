@@ -290,6 +290,8 @@ def run_task_once(
         "memory_query": task.memory_query,
         "memory_categories": task.memory_categories_json or [],
         "max_steps": task.max_steps,
+        "worker_id": worker_id,
+        "attempt_count": task.attempt_count,
     }
     try:
         output = executor(task_input)
