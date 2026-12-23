@@ -47,6 +47,15 @@ class TaskCreate(BaseModel):
             raise ValueError(f"{info.field_name} must contain at least {minimum} non-space characters")
         return value
 
+    @field_validator("memory_categories")
+    @classmethod
+    def valid_memory_categories(cls, values: list[str]) -> list[str]:
+        allowed = {"general", "project", "decision", "preference", "constraint", "fact", "reference"}
+        cleaned = [item.strip().lower() for item in values]
+        if len(set(cleaned)) != len(cleaned) or any(item not in allowed for item in cleaned):
+            raise ValueError("memory_categories must contain unique supported categories")
+        return cleaned
+
     @field_validator("context")
     @classmethod
     def context_must_be_bounded_json(cls, value: dict[str, Any]) -> dict[str, Any]:
@@ -79,6 +88,10 @@ class TaskResponse(BaseModel):
     status: str
     context: dict[str, Any]
     orchestration_enabled: bool
+    memory_enabled: bool = False
+    memory_limit: int = 8
+    memory_query: Optional[str] = None
+    memory_categories: list[str] = Field(default_factory=list)
     budget_limit_usd: Optional[float]
     max_steps: int
     max_attempts: int
@@ -128,6 +141,10 @@ def _task_response(task, include_events=False):
         "status": task.status,
         "context": task.context_json or {},
         "orchestration_enabled": task.orchestration_enabled,
+        "memory_enabled": task.memory_enabled,
+        "memory_limit": task.memory_limit,
+        "memory_query": task.memory_query,
+        "memory_categories": task.memory_categories_json or [],
         "budget_limit_usd": task.budget_limit_usd,
         "max_steps": task.max_steps,
         "max_attempts": task.max_attempts,
@@ -263,6 +280,10 @@ def create_task(
         status="queued",
         context_json=payload.context,
         orchestration_enabled=payload.orchestration_enabled,
+        memory_enabled=payload.memory_enabled,
+        memory_limit=payload.memory_limit,
+        memory_query=payload.memory_query.strip() if payload.memory_query else None,
+        memory_categories_json=payload.memory_categories,
         memory_enabled=payload.memory_enabled,
         memory_limit=payload.memory_limit,
         memory_query=payload.memory_query.strip() if payload.memory_query else None,
