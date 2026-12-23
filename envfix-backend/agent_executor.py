@@ -198,7 +198,7 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
                     event_type="workflow.resumed",
                     message="Resumed agent execution from a durable model-response checkpoint.",
                     payload={"step_index": latest_checkpoint.get("step_index"),
-                             "created_by_attempt": latest_checkpoint.get("output", {}).get("created_by_attempt")},
+                             "checkpoint_step_key": latest_checkpoint.get("step_key")},
                 ))
                 db.commit()
 
@@ -230,6 +230,7 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
                 total_completion_tokens += completion_tokens
                 if task_input.get("id"):
                     assert_task_not_cancelled(db, task_input["id"])
+                if task_input.get("id") and task_input.get("worker_id"):
                     save_step_checkpoint(
                         db, task_input["id"], task_input["worker_id"],
                         f"agent_model_response_{iteration}", iteration,
