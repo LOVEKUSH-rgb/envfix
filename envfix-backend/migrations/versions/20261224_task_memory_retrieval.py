@@ -9,16 +9,16 @@ depends_on = None
 
 
 def upgrade():
-    with op.batch_alter_table("agent_tasks") as batch:
-        batch.add_column(sa.Column("memory_enabled", sa.Boolean(), nullable=False, server_default=sa.false()))
-        batch.add_column(sa.Column("memory_limit", sa.Integer(), nullable=False, server_default="8"))
-        batch.add_column(sa.Column("memory_query", sa.String(length=500), nullable=True))
-        batch.add_column(sa.Column("memory_categories_json", sa.JSON(), nullable=False, server_default="[]"))
+    # SQLite supports ADD COLUMN directly. Avoid batch table recreation:
+    # agent_tasks has legacy constraints that trigger circular ordering in Alembic.
+    op.add_column("agent_tasks", sa.Column("memory_enabled", sa.Boolean(), nullable=False, server_default=sa.false()))
+    op.add_column("agent_tasks", sa.Column("memory_limit", sa.Integer(), nullable=False, server_default="8"))
+    op.add_column("agent_tasks", sa.Column("memory_query", sa.String(length=500), nullable=True))
+    op.add_column("agent_tasks", sa.Column("memory_categories_json", sa.JSON(), nullable=False, server_default="[]"))
 
 
 def downgrade():
-    with op.batch_alter_table("agent_tasks") as batch:
-        batch.drop_column("memory_categories_json")
-        batch.drop_column("memory_query")
-        batch.drop_column("memory_limit")
-        batch.drop_column("memory_enabled")
+    op.drop_column("agent_tasks", "memory_categories_json")
+    op.drop_column("agent_tasks", "memory_query")
+    op.drop_column("agent_tasks", "memory_limit")
+    op.drop_column("agent_tasks", "memory_enabled")
