@@ -50,6 +50,10 @@ envfix disconnect
 
 The CLI prompts for the key without echoing it, validates it over HTTPS, and stores it in the user config with restrictive permissions where supported. Team telemetry is skipped when local-only mode is enabled; opt-in/opt-out with `envfix config --local-only false` or `envfix config --local-only true`.
 
+## Project continuity and development
+
+Start every development session with [AGENTS.md](AGENTS.md), then read [PROJECT_STATE.md](PROJECT_STATE.md), [the architecture decisions](docs/DECISIONS.md), [the roadmap](docs/ROADMAP.md), and [the Free Model Hub guide](docs/FREE_MODEL_HUB.md). These files are the durable project handoff; verify live GitHub state before acting.
+
 ## Prerequisites
 
 | Requirement | Version | Why |

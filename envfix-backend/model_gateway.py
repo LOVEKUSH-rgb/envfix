@@ -183,8 +183,15 @@ async def generate(
     if not connection:
         raise HTTPException(status_code=404, detail="Enabled provider connection not found")
 
-    input_rate = connection.input_cost_per_million_usd
-    output_rate = connection.output_cost_per_million_usd
+    model_name = payload.model or connection.default_model
+    free_openrouter_route = connection.provider == "openrouter" and model_name == "openrouter/free"
+    if connection.provider == "openrouter" and not free_openrouter_route and not await is_currently_free_openrouter_model(model_name):
+        raise HTTPException(status_code=400, detail="This OpenRouter connection is restricted to currently listed :free models or the openrouter/free router")
+
+    # openrouter/free is a provider-operated router that selects a free model.
+    # Force zero rates regardless of user-entered connection pricing metadata.
+    input_rate = 0.0 if free_openrouter_route else connection.input_cost_per_million_usd
+    output_rate = 0.0 if free_openrouter_route else connection.output_cost_per_million_usd
     preflight_estimate = None
     if payload.preflight_cost_limit_usd is not None:
         if input_rate is None or output_rate is None:
@@ -208,9 +215,6 @@ async def generate(
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    model_name = payload.model or connection.default_model
-    if connection.provider == "openrouter" and not await is_currently_free_openrouter_model(model_name):
-        raise HTTPException(status_code=400, detail="This OpenRouter connection is restricted to models currently listed with zero input and output prices")
     result_text, prompt_tokens, completion_tokens = await _call_provider(
         connection.provider,
         api_key,
