@@ -223,7 +223,7 @@ def test_openrouter_free_router_overrides_connection_prices_and_accounts_zero_co
     assert result.status_code == 200, result.text
     assert result.json()["usage"]["estimated_cost_usd"] == 0.0
     assert result.json()["usage"]["preflight_estimate_usd"] == 0.0
-    assert result.json()["free_only"] is True
+    assert result.json()["free_only"] is False
 
     usage = client.get(f"/api/workspaces/{workspace_id}/models/usage", headers=headers)
     assert usage.status_code == 200
