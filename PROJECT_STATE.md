@@ -142,3 +142,12 @@ These are a continuity index, not a substitute for checking the current implemen
 - Granted agents can list/read bounded project text files and stage version-checked proposals through the existing change-request system.
 - Staging never changes project snapshots; a separate workspace admin must approve the request.
 - Project file content is untrusted data and is never executed.
+
+
+## Completed milestone: Provider Connection Health Checks
+
+- PR #40 (pending): on-demand credential/model-list checks for OpenAI, Anthropic, Gemini, Groq and OpenRouter.
+- Checks use fixed provider model-list endpoints, 10-second timeouts, redirects disabled and streamed 2 MB response limits.
+- No generation request is made, no model tokens are consumed, and raw credentials/provider response bodies are never returned.
+- Results distinguish invalid credentials, rate limits, timeouts, provider errors, and a configured default model missing from the provider catalog.
+- Admin-only endpoint and per-connection UI action; status is session-local and not represented as a persistent uptime guarantee.

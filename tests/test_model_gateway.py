@@ -15,6 +15,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 import auth_routes  # noqa: E402
 import model_gateway  # noqa: E402
+import provider_routes  # noqa: E402
 from database import Base, get_db  # noqa: E402
 from main import app  # noqa: E402
 
@@ -245,3 +246,55 @@ def test_provider_usage_parser_supports_each_provider():
     assert model_gateway._usage_values("openrouter", openai) == ("OpenAI answer", 11, 7)
     assert model_gateway._usage_values("anthropic", anthropic) == ("Claude answer", 12, 8)
     assert model_gateway._usage_values("gemini", gemini) == ("Gemini answer", 13, 9)
+
+
+def test_provider_connection_health_checks_key_without_generating_tokens(client, monkeypatch):
+    account, headers = register(client, "provider-health@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = create_connection(client, workspace_id, headers)
+
+    async def fake_catalog(provider, api_key):
+        assert provider == "openai"
+        assert api_key == "sk-fake-model-key-123456789"
+        return {"status": "connected", "model_ids": ["test-model", "another-model"]}
+
+    monkeypatch.setattr(provider_routes, "_fetch_provider_models", fake_catalog)
+    result = client.post(
+        f"/api/workspaces/{workspace_id}/providers/{connection['id']}/test",
+        headers=headers,
+    )
+    assert result.status_code == 200, result.text
+    body = result.json()
+    assert body["status"] == "connected"
+    assert body["credential_valid"] is True
+    assert body["default_model_available"] is True
+    assert body["model_count"] == 2
+    assert body["uses_model_tokens"] is False
+    assert "sk-fake-model-key-123456789" not in result.text
+    assert "api_key" not in body
+
+
+def test_provider_connection_health_reports_missing_model_and_rejects_nonmember(client, monkeypatch):
+    account, headers = register(client, "provider-health-missing@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = create_connection(client, workspace_id, headers)
+
+    async def fake_catalog(provider, api_key):
+        return {"status": "connected", "model_ids": ["different-model"]}
+
+    monkeypatch.setattr(provider_routes, "_fetch_provider_models", fake_catalog)
+    result = client.post(
+        f"/api/workspaces/{workspace_id}/providers/{connection['id']}/test",
+        headers=headers,
+    )
+    assert result.status_code == 200
+    assert result.json()["status"] == "model_not_found"
+    assert result.json()["credential_valid"] is True
+    assert result.json()["default_model_available"] is False
+
+    _, outsider_headers = register(client, "provider-health-outsider@example.com")
+    denied = client.post(
+        f"/api/workspaces/{workspace_id}/providers/{connection['id']}/test",
+        headers=outsider_headers,
+    )
+    assert denied.status_code == 404
