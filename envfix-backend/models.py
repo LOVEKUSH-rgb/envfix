@@ -458,3 +458,24 @@ class LocalAgent(Base):
     credential_expires_at = Column(DateTime(timezone=True), nullable=False)
     revoked_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+ 
+class LocalAgentInferenceRequest(Base):
+    """A bounded user-requested local Ollama inference job."""
+    __tablename__ = "local_agent_inference_requests"
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    agent_id = Column(String(36), ForeignKey("local_agents.id", ondelete="CASCADE"), nullable=False, index=True)
+    requested_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    model = Column(String(120), nullable=False)
+    prompt = Column(Text, nullable=False)
+    system_prompt = Column(Text, nullable=False, default="")
+    max_output_tokens = Column(Integer, nullable=False, default=1024)
+    status = Column(String(20), nullable=False, default="queued", index=True)
+    output_text = Column(Text, nullable=True)
+    error_summary = Column(String(500), nullable=True)
+    claimed_at = Column(DateTime(timezone=True), nullable=True)
+    claim_expires_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)

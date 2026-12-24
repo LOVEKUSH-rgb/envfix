@@ -30,3 +30,23 @@ For a local development API, HTTP is permitted only for localhost. Remote deploy
 - The local credential file is stored under the current user's application configuration directory and restricted to owner-only permissions where supported.
 - Revoke a device with DELETE /local-agents/workspaces/{workspace_id}/{agent_id}. Revocation invalidates the credential immediately.
 - Keep the local computer trusted and updated. This first release does not provide inference relay or remote execution.
+
+## Using local Ollama for workspace inference
+
+After pairing, run the local agent continuously:
+
+```powershell
+envfix-agent run
+```
+
+A workspace owner/admin can enable **Ollama inference** for the paired device in the Local AI panel. Workspace members can then select a model reported by that device, submit a prompt, and receive the result in the dashboard.
+
+The relay is intentionally narrow:
+- The local agent polls EnvFix over its authenticated outbound HTTPS connection.
+- It calls only Ollama's fixed loopback endpoint at `127.0.0.1:11434/api/chat`; no remote URL or shell command is accepted.
+- Requests are bounded to 16,000 prompt characters, 2,000 system-prompt characters, 4,096 output tokens, and a 10-minute queue lifetime.
+- The agent returns generated text or a bounded error summary.
+- Request status is workspace-scoped and audit events record metadata, not prompt text.
+- Revoking the device invalidates its credential; disabling inference prevents new jobs from being claimed.
+
+Prompts are sent from the cloud workspace to the paired computer and stored while queued. Do not submit secrets or sensitive content unless your workspace policy permits that data flow. The local agent does not execute tools, read workspace files, run skills, or expose Ollama to the internet.
