@@ -175,3 +175,13 @@ Update this file when a durable decision changes.
 - Cancellation remains a request to the worker, not a promise of instantaneous termination. The child-process supervisor enforces the cancellation boundary.
 - Task creation exposes max agent steps, optional workspace-memory retrieval and bounded multi-agent orchestration; budget and free-only policy remain enforced server-side.
 - Human approval pauses within an agent's own plan are a separate future capability; this UI milestone does not imply that capability exists.
+
+
+## Durable agent approval checkpoints (2026-12-24)
+
+- A model may request an explicit approval checkpoint for one allowlisted tool and bounded JSON arguments. The summary and exact argument payload are persisted and displayed before a human decision.
+- Approval is bound to the task, workspace and saved model-response step. A decision cannot be changed after it is recorded.
+- Only the task creator or a workspace owner/admin may approve or reject. Decisions are audited; approval alone never bypasses the tool's existing workspace grants or runtime allowlist.
+- A pending request pauses the task and releases the worker lease. Approval requeues the task; the worker reuses the saved model response rather than paying for a duplicate model call.
+- Rejection is returned to the model as a denial result; the requested tool is not invoked. Existing project-change review remains a separate final application gate.
+- Approval checkpoints are not an exactly-once guarantee for arbitrary side effects. Tool idempotency and scoped permissions remain required.

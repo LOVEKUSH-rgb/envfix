@@ -12,6 +12,10 @@ from database import get_db
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/tasks", tags=["agent tasks"])
 
 
+class ApprovalDecision(BaseModel):
+    decision: str
+
+
 class TaskEventItem(BaseModel):
     id: int
     event_type: str
@@ -102,3 +106,50 @@ def list_task_events(
         models.AgentTaskEvent.task_id == task_id,
         models.AgentTaskEvent.id > after_id,
     ).order_by(models.AgentTaskEvent.id.asc()).limit(limit).all()
+
+
+@router.get("/{task_id}/approvals")
+def list_task_approvals(workspace_id: int, task_id: str, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    membership = _member(db, workspace_id, user)
+    task = db.query(models.AgentTask).filter(models.AgentTask.id == task_id, models.AgentTask.workspace_id == workspace_id).first()
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if task.created_by_user_id != user.id and membership.role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Only the task creator or a workspace admin can inspect approvals")
+    approvals = db.query(models.AgentTaskApproval).filter(models.AgentTaskApproval.task_id == task_id, models.AgentTaskApproval.workspace_id == workspace_id).order_by(models.AgentTaskApproval.created_at.asc()).all()
+    return [{"id": a.id, "step_key": a.step_key, "tool_name": a.tool_name, "arguments": a.arguments_json, "summary": a.summary, "status": a.status, "requested_by_user_id": a.requested_by_user_id, "decided_by_user_id": a.decided_by_user_id, "created_at": a.created_at, "decided_at": a.decided_at} for a in approvals]
+
+
+@router.post("/{task_id}/approvals/{approval_id}/decision")
+def decide_task_approval(workspace_id: int, task_id: str, approval_id: str, decision: ApprovalDecision, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    membership = _member(db, workspace_id, user)
+    if decision.decision not in {"approve", "reject"}:
+        raise HTTPException(status_code=422, detail="Decision must be approve or reject")
+    task = db.query(models.AgentTask).filter(models.AgentTask.id == task_id, models.AgentTask.workspace_id == workspace_id).with_for_update().first()
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if task.created_by_user_id != user.id and membership.role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Only the task creator or a workspace admin can decide this approval")
+    if task.status != "waiting_approval":
+        raise HTTPException(status_code=409, detail="Task is not waiting for an approval decision")
+    approval = db.query(models.AgentTaskApproval).filter(models.AgentTaskApproval.id == approval_id, models.AgentTaskApproval.task_id == task_id, models.AgentTaskApproval.workspace_id == workspace_id).with_for_update().first()
+    if approval is None:
+        raise HTTPException(status_code=404, detail="Approval request not found")
+    if approval.status != "pending":
+        raise HTTPException(status_code=409, detail="This approval has already been decided")
+    now = datetime.now(timezone.utc)
+    approval.status = "approved" if decision.decision == "approve" else "rejected"
+    approval.decided_by_user_id = user.id
+    approval.decided_at = now
+    task.status = "queued"
+    task.result_json = None
+    task.completed_at = None
+    task.error_summary = None
+    task.next_attempt_at = None
+    task.worker_id = None
+    task.lease_expires_at = None
+    task.heartbeat_at = now
+    db.add(models.AgentTaskEvent(task_id=task.id, actor_user_id=user.id, event_type="approval." + approval.status, message="Workspace member " + approval.status + " the requested agent action.", payload={"approval_id": approval.id, "tool_name": approval.tool_name, "step_key": approval.step_key}))
+    db.add(models.AgentTaskEvent(task_id=task.id, actor_user_id=user.id, event_type="task.requeued_after_approval", message="Task returned to the queue after an approval decision.", payload={"approval_id": approval.id, "decision": approval.status}))
+    db.commit()
+    return {"id": approval.id, "status": approval.status, "task_status": task.status}

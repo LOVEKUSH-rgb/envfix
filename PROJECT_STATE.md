@@ -241,3 +241,12 @@ These are a continuity index, not a substitute for checking the current implemen
 - Override editable provider price metadata with catalog-verified zero model-token prices for free-only task accounting.
 - Surface the same free-only setting in chat-launched agent tasks and the durable task form.
 - Provider rate limits, outages and account-level restrictions can still prevent completion; zero published token price is not a quota guarantee.
+
+
+## Implementation milestone: Human approval checkpoints (PR pending)
+
+- Added a task/workspace-scoped approval record bound to one saved model response and immutable tool arguments.
+- Tasks can pause in `waiting_approval`, release the worker lease and resume from the same cached model response after approval or rejection.
+- The task creator or workspace owner/admin can inspect requests and decide them; decisions are recorded in the task event timeline.
+- The task control center displays exact requested action details and exposes approve/reject controls.
+- Existing tool grants, allowlists and project-change review remain in force; rejection is passed back as a denial without invoking the requested tool.

@@ -152,3 +152,93 @@ def test_agent_executor_checks_persisted_cancellation(lifecycle_client):
     db.commit()
     assert_task_not_cancelled(db, task.id)
     db.close()
+
+
+def test_task_approval_is_workspace_scoped_audited_and_resumable(lifecycle_client):
+    client, factory = lifecycle_client
+    account, headers = _register(client, "approval-owner@example.com")
+    workspace_id = account["workspace"]["id"]
+    task = client.post(f"/api/workspaces/{workspace_id}/tasks", headers=headers, json=_payload()).json()
+    db = factory()
+    row = db.query(models.AgentTask).filter_by(id=task["id"]).one()
+    row.status = "waiting_approval"
+    approval = models.AgentTaskApproval(
+        id="approval-request-0001", task_id=row.id, workspace_id=workspace_id,
+        step_key="agent.model_response.0", tool_name="workspace.projects.changes.stage",
+        arguments_json={"project_id": "project-1", "changes": [{"path": "README.md"}]},
+        summary="Stage a proposed README update", status="pending",
+        requested_by_user_id=account["user"]["id"],
+    )
+    db.add(approval)
+    db.commit()
+    db.close()
+
+    listed = client.get(f"/api/workspaces/{workspace_id}/tasks/{task['id']}/approvals", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()[0]["arguments"]["project_id"] == "project-1"
+
+    decided = client.post(
+        f"/api/workspaces/{workspace_id}/tasks/{task['id']}/approvals/approval-request-0001/decision",
+        headers=headers, json={"decision": "approve"},
+    )
+    assert decided.status_code == 200, decided.text
+    assert decided.json()["status"] == "approved"
+    assert decided.json()["task_status"] == "queued"
+
+    db = factory()
+    refreshed = db.query(models.AgentTask).filter_by(id=task["id"]).one()
+    saved = db.query(models.AgentTaskApproval).filter_by(id="approval-request-0001").one()
+    assert saved.status == "approved"
+    assert saved.decided_by_user_id == account["user"]["id"]
+    assert refreshed.completed_at is None
+    assert refreshed.events[-2].event_type == "approval.approved"
+    assert refreshed.events[-1].event_type == "task.requeued_after_approval"
+    db.close()
+
+
+def test_approval_rejection_is_final_and_cannot_be_changed(lifecycle_client):
+    client, factory = lifecycle_client
+    account, headers = _register(client, "approval-reject@example.com")
+    workspace_id = account["workspace"]["id"]
+    task = client.post(f"/api/workspaces/{workspace_id}/tasks", headers=headers, json=_payload()).json()
+    db = factory()
+    row = db.query(models.AgentTask).filter_by(id=task["id"]).one()
+    row.status = "waiting_approval"
+    db.add(models.AgentTaskApproval(
+        id="approval-reject-0001", task_id=row.id, workspace_id=workspace_id,
+        step_key="agent.model_response.0", tool_name="workspace.projects.changes.stage",
+        arguments_json={}, summary="Stage changes", status="pending",
+        requested_by_user_id=account["user"]["id"],
+    ))
+    db.commit()
+    db.close()
+    url = f"/api/workspaces/{workspace_id}/tasks/{task['id']}/approvals/approval-reject-0001/decision"
+    rejected = client.post(url, headers=headers, json={"decision": "reject"})
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "rejected"
+    repeated = client.post(url, headers=headers, json={"decision": "approve"})
+    assert repeated.status_code == 409
+
+
+def test_only_task_creator_or_workspace_admin_can_decide(lifecycle_client):
+    client, factory = lifecycle_client
+    owner, owner_headers = _register(client, "approval-owner-auth@example.com")
+    workspace_id = owner["workspace"]["id"]
+    task = client.post(f"/api/workspaces/{workspace_id}/tasks", headers=owner_headers, json=_payload()).json()
+    other, other_headers = _register(client, "approval-other-auth@example.com")
+    db = factory()
+    row = db.query(models.AgentTask).filter_by(id=task["id"]).one()
+    row.status = "waiting_approval"
+    db.add(models.AgentTaskApproval(
+        id="approval-auth-0001", task_id=row.id, workspace_id=workspace_id,
+        step_key="agent.model_response.0", tool_name="workspace.projects.changes.stage",
+        arguments_json={}, summary="Stage changes", status="pending",
+        requested_by_user_id=owner["user"]["id"],
+    ))
+    db.commit()
+    db.close()
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/tasks/{task['id']}/approvals/approval-auth-0001/decision",
+        headers=other_headers, json={"decision": "approve"},
+    )
+    assert response.status_code == 404  # The caller is not a member of this workspace.

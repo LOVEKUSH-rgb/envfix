@@ -164,6 +164,25 @@ class AgentTask(Base):
     events = relationship("AgentTaskEvent", back_populates="task", cascade="all, delete-orphan", order_by="AgentTaskEvent.id")
 
 
+class AgentTaskApproval(Base):
+    """Immutable, task-scoped human decision for one model-requested action."""
+    __tablename__ = "agent_task_approvals"
+    __table_args__ = (UniqueConstraint("task_id", "step_key", name="uq_agent_task_approval_step"),)
+
+    id = Column(String(36), primary_key=True)
+    task_id = Column(String(36), ForeignKey("agent_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    step_key = Column(String(120), nullable=False)
+    tool_name = Column(String(120), nullable=False)
+    arguments_json = Column(JSON, nullable=False, default=dict)
+    summary = Column(String(500), nullable=False)
+    status = Column(String(20), nullable=False, default="pending", index=True)
+    requested_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    decided_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    decided_at = Column(DateTime(timezone=True), nullable=True)
+
+
 class AgentTaskCheckpoint(Base):
     """Bounded durable output from one completed workflow step."""
     __tablename__ = "agent_task_checkpoints"
