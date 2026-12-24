@@ -25,16 +25,12 @@ def invoke_agent_read_tool(db, workspace_id: int, user_id: int, tool_name: str, 
     if not isinstance(arguments, dict):
         raise ValueError("Tool arguments must be a JSON object")
 
-    grant = db.query(models.WorkspaceToolGrant).filter(
-        models.WorkspaceToolGrant.workspace_id == workspace_id,
-        models.WorkspaceToolGrant.user_id == user_id,
-        models.WorkspaceToolGrant.tool_name == tool_name,
-        models.WorkspaceToolGrant.is_enabled.is_(True),
-    ).first()
-    if grant is None:
-        raise PermissionError("The task creator has not enabled this tool in the workspace")
-
     task_context = task_context if isinstance(task_context, dict) else {}
+    from tool_authorization import authorize_workspace_tool_grant
+    authorize_workspace_tool_grant(
+        db, workspace_id, user_id, tool_name,
+        task_context=task_context, arguments=arguments,
+    )
     skill_package_id = task_context.get("skill_package_id")
     if skill_package_id is not None:
         if not isinstance(skill_package_id, str) or not skill_package_id or len(skill_package_id) > 36:

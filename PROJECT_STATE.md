@@ -250,3 +250,13 @@ These are a continuity index, not a substitute for checking the current implemen
 - The task creator or workspace owner/admin can inspect requests and decide them; decisions are recorded in the task event timeline.
 - The task control center displays exact requested action details and exposes approve/reject controls.
 - Existing tool grants, allowlists and project-change review remain in force; rejection is passed back as a denial without invoking the requested tool.
+
+
+## Implementation milestone: Granular workspace tool grants (PR pending)
+
+- Workspace admins can grant one registered tool to one member with optional project and/or skill-package scope.
+- Grants can expire automatically and can enforce a rolling 24-hour invocation cap.
+- A shared backend authorization helper enforces enabled state, expiry, scope and rate limits in both direct tool-gateway invocation and durable agent tool execution.
+- Grant lists, grant responses and the workspace permission UI display scope, expiry and daily cap.
+- Added migration and regression tests for scope isolation, expired grants, rate limits and admin API validation.
+- Invocation caps are based on persisted audit events and are application-level protections, not a strongly serialized distributed quota ledger.
