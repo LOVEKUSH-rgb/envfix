@@ -109,7 +109,12 @@ def test_agent_can_read_bounded_skill_markdown_only(tool_db):
         id="agent-read-skill", workspace_id=workspace.id, created_by_user_id=user.id,
         slug="safe-guide", name="Safe Guide", description="A harmless guide.", version="1.0.0",
         source_filename="safe-guide.zip", source_type="upload", sha256_digest="a" * 64,
-        manifest_json={}, files_json={"SKILL.md": "# Safe Guide\\nUse verified sources.", "extra.py": "print('never run')"},
+        manifest_json={}, files_json={
+            "SKILL.md": "# Safe Guide\\nUse verified sources.",
+            "references/methodology.md": "# Methodology\\nPrefer primary sources.",
+            "references/data.json": '{"schema": 1}',
+            "extra.py": "print('never run')",
+        },
         risk_flags_json=[], enabled=True, review_status="approved",
     )
     db.add(skill)
@@ -119,8 +124,23 @@ def test_agent_can_read_bounded_skill_markdown_only(tool_db):
         "skill_id": skill.id,
     })
     assert result["skill_markdown"].startswith("# Safe Guide")
-    assert "extra.py" not in result
+    assert result["available_reference_files"] == ["references/data.json", "references/methodology.md"]
+    assert "extra.py" not in result["available_reference_files"]
     assert "untrusted" in result["trust_note"]
+    reference = invoke_agent_read_tool(db, workspace.id, user.id, "workspace.skills.read", {
+        "skill_id": skill.id, "path": "references/methodology.md",
+    })
+    assert reference["content"].startswith("# Methodology")
+    assert reference["path"] == "references/methodology.md"
+    assert "untrusted" in reference["trust_note"]
+    with pytest.raises(ValueError, match="available text reference"):
+        invoke_agent_read_tool(db, workspace.id, user.id, "workspace.skills.read", {
+            "skill_id": skill.id, "path": "extra.py",
+        })
+    with pytest.raises(ValueError, match="safe relative"):
+        invoke_agent_read_tool(db, workspace.id, user.id, "workspace.skills.read", {
+            "skill_id": skill.id, "path": "../outside.md",
+        })
 
 
 def test_agent_project_tools_are_scoped_and_stage_without_applying(tool_db):
@@ -148,3 +168,22 @@ def test_agent_project_tools_require_project_and_reject_unsafe_paths(tool_db):
     db.add(project);db.commit()
     with pytest.raises(ValueError,match="Unsafe project file path"):
         invoke_agent_read_tool(db,workspace.id,user.id,"workspace.projects.files.read",{"path":"../outside"},{"project_id":project.id})
+
+
+
+def test_agent_cannot_read_disabled_skill_resources(tool_db):
+    db, user, workspace, _, _ = tool_db
+    skill = models.SkillPackage(
+        id="agent-read-disabled-skill", workspace_id=workspace.id, created_by_user_id=user.id,
+        slug="disabled-guide", name="Disabled Guide", description="A disabled guide.", version="1.0.0",
+        source_filename="disabled.zip", source_type="upload", sha256_digest="b" * 64,
+        manifest_json={}, files_json={"SKILL.md": "# Disabled", "references/guide.md": "private guidance"},
+        risk_flags_json=[], enabled=False, review_status="disabled",
+    )
+    db.add(skill)
+    db.commit()
+    grant(db, user, workspace, "workspace.skills.read")
+    with pytest.raises(ValueError, match="Enabled skill not found"):
+        invoke_agent_read_tool(db, workspace.id, user.id, "workspace.skills.read", {
+            "skill_id": skill.id, "path": "references/guide.md",
+        })

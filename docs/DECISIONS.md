@@ -118,3 +118,13 @@ Update this file when a durable decision changes.
 - Revalidate the chosen model in the worker immediately before its first model call. If it is no longer in the live free catalog, stop without a provider generation request.
 - All orchestration specialist calls use the same verified model. There are no paid fallback candidates.
 - For verified free-only tasks, use catalog-proven zero token prices rather than editable connection rates; provider quota and availability remain outside this guarantee.
+
+
+## Reference-aware skill execution
+
+- Durable tasks select a specific immutable skill package row/version; agent runtime reads that exact package ID.
+- The selected skill's SKILL.md is injected as untrusted guidance, while bundled reference files are indexed and read on demand through the existing explicitly granted `workspace.skills.read` tool.
+- Only enabled, risk-clear skills in the same workspace are readable by an agent.
+- Skill references are limited to UTF-8 text documentation/data extensions (Markdown, TXT, JSON, YAML, CSV, TOML); paths are relative and traversal is rejected.
+- Each reference response is bounded to 8,000 characters; the prompt includes at most 40 reference paths.
+- Package scripts, source code, shell commands and binaries remain inert. No skill manifest declaration can grant tool permissions; workspace grants and runtime allowlists remain authoritative.
