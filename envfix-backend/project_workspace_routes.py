@@ -105,6 +105,39 @@ def _digest(content: str) -> str:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
+def search_project_files(db: Session, project_id: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
+    """Search bounded, inert project text and return small line snippets."""
+    if not isinstance(query, str) or not 2 <= len(query.strip()) <= 120:
+        raise ValueError("query must contain 2-120 characters")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
+        raise ValueError("limit must be an integer from 1 to 20")
+    needle = query.strip().casefold()
+    rows = db.query(models.WorkspaceProjectFile).filter(
+        models.WorkspaceProjectFile.project_id == project_id
+    ).order_by(models.WorkspaceProjectFile.path.asc()).limit(500).all()
+    matches: list[dict[str, Any]] = []
+    scanned_bytes = 0
+    for row in rows:
+        try:
+            safe = _safe_path(row.path)
+        except HTTPException:
+            continue
+        content = row.content[:MAX_FILE_BYTES]
+        scanned_bytes += len(content.encode("utf-8"))
+        if scanned_bytes > 2 * 1024 * 1024:
+            break
+        for line_number, line in enumerate(content.splitlines(), start=1):
+            index = line.casefold().find(needle)
+            if index < 0:
+                continue
+            start = max(0, index - 100)
+            end = min(len(line), index + len(needle) + 100)
+            matches.append({"path": safe, "line_number": line_number, "version": row.version, "snippet": line[start:end]})
+            if len(matches) >= limit:
+                return matches
+    return matches
+
+
 def _change_data(item):
     changes = item.changes_json or []
     return {
@@ -169,6 +202,17 @@ def list_project_files(workspace_id: int, project_id: str, db: Session = Depends
     return [{"id": row.id, "path": row.path, "version": row.version,
              "sha256": row.sha256_digest, "size_bytes": len(row.content.encode("utf-8")),
              "updated_at": row.updated_at} for row in rows]
+
+
+@router.get("/{project_id}/files/search")
+def search_project_file_contents(workspace_id: int, project_id: str,
+                                 q: str = Query(min_length=2, max_length=120),
+                                 limit: int = Query(default=20, ge=1, le=20),
+                                 db: Session = Depends(get_db),
+                                 user: models.User = Depends(current_user)):
+    _member(db, workspace_id, user)
+    _project(db, workspace_id, project_id)
+    return {"query": q.strip(), "results": search_project_files(db, project_id, q, limit)}
 
 
 @router.get("/{project_id}/files/revisions")

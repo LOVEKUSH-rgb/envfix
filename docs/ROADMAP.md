@@ -36,7 +36,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [ ] Planner/executor/verifier roles with explicit budgets.
 - [x] Checkpointed agent model responses and bounded tool results across worker retries; completed skill results are reused after their checkpoint commits. A crash between a pure, host-isolated Wasm computation and its checkpoint may safely recompute it.
 - [x] Run each durable agent task in a spawned, killable child process; monitor cancellation/lease ownership, enforce wall-clock timeout, apply POSIX per-child CPU/memory limits and Docker worker-container quotas. Per-task container isolation remains future work.
-- [x] Agent project context, bounded file reads, and staged file proposals with separate admin approval.
+- [x] Agent project context, bounded file reads, searchable project text, and staged file proposals with separate admin approval.
 - [x] User-facing task lifecycle controls: cancellation, explicit retry, auto-refreshed status, worker heartbeat/lease visibility, execution events and completed checkpoint inspection.
 - [x] Human approval checkpoints: exact task/step-bound action payloads, pause/resume without repeating the saved model response, rejection feedback, immutable decision history and task-owner/admin controls.
 

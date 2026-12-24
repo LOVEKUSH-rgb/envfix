@@ -195,3 +195,11 @@ Update this file when a durable decision changes.
 - Project and skill scope targets must exist in the same workspace. Project scope is accepted only for project tools; skill scope only for skill read/execute tools.
 - Invocation caps are calculated from persisted tool-audit events over the preceding 24 hours. This is an auditable application-level limit; highly concurrent requests may race before their audit commits, so it is not a hard distributed quota ledger.
 - Grant changes are audited without storing secrets. Existing skill-version approvals, per-user grants, task approval checkpoints and final project-change review remain independent gates.
+
+
+## Project file search
+
+- Project search runs only against the selected workspace project's database-backed text snapshots; it never searches the host filesystem.
+- Search requires an authenticated workspace member and an explicit project ID, uses a bounded query, scans at most 500 files / 2 MiB of text, and returns at most 20 short line snippets.
+- Credential/environment paths rejected by the shared project path validator are excluded. Search results are untrusted project data and must not be treated as instructions.
+- Agent search requires its own project-scoped workspace tool grant and is audited like other agent tools.
