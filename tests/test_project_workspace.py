@@ -13,6 +13,7 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 import auth_routes  # noqa: E402
 import models  # noqa: E402
+from agent_tool_runtime import invoke_agent_read_tool  # noqa: E402
 from database import Base, get_db  # noqa: E402
 from main import app  # noqa: E402
 
@@ -316,3 +317,69 @@ def test_workspace_membership_is_required_for_project_access(client):
         headers=outsider_headers,
     )
     assert response.status_code == 404
+
+ 
+def test_agent_staged_change_is_reviewable_and_applied_from_task_timeline_flow(client):
+    owner, owner_headers = register(client, "agent-review-owner@example.com", "Agent Review Workspace")
+    member, member_headers = register(client, "agent-review-member@example.com", "Member Workspace")
+    workspace_id = owner["workspace"]["id"]
+    add_member(client, workspace_id, member)
+    project_id = create_project(client, workspace_id, owner_headers)
+
+    db = client.testing_session()
+    task = models.AgentTask(
+        id="agent-review-task", workspace_id=workspace_id,
+        created_by_user_id=member["user"]["id"], title="Improve README",
+        goal="Propose a clear project setup guide.",
+    )
+    db.add(task)
+    db.add(models.WorkspaceToolGrant(
+        id="agent-review-stage-grant", workspace_id=workspace_id,
+        user_id=member["user"]["id"], tool_name="workspace.projects.changes.stage",
+        granted_by_user_id=owner["user"]["id"], is_enabled=True, project_id=project_id,
+    ))
+    db.commit()
+
+    staged = invoke_agent_read_tool(
+        db, workspace_id, member["user"]["id"], "workspace.projects.changes.stage",
+        {
+            "title": "Improve project setup guide",
+            "reason": "Add concise setup steps for developers joining the project.",
+            "changes": [{
+                "path": "README.md",
+                "content": "# Demo App\\n\\nInstall dependencies and run the application.\\n",
+                "expected_version": 0,
+            }],
+        },
+        {"project_id": project_id, "task_id": task.id},
+    )
+    assert staged["status"] == "pending"
+    request_id = staged["change_request_id"]
+    assert db.query(models.WorkspaceProjectFile).filter_by(project_id=project_id).count() == 0
+    event = db.query(models.AgentTaskEvent).filter_by(task_id=task.id).one()
+    assert event.event_type == "project.change_requested"
+    assert event.payload["change_request_id"] == request_id
+    db.close()
+
+    base = f"/api/workspaces/{workspace_id}/projects/{project_id}/change-requests/{request_id}"
+    detail = client.get(base, headers=owner_headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["request"]["status"] == "pending"
+    assert "+Install dependencies" in detail.json()["files"][0]["diff"]
+
+    applied = client.post(base + "/approve", headers=owner_headers)
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["status"] == "applied"
+    file = client.get(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/files/README.md",
+        headers=owner_headers,
+    )
+    assert file.status_code == 200
+    assert file.json()["content"].startswith("# Demo App")
+    db = client.testing_session()
+    event_types = [
+        row.event_type for row in db.query(models.AgentTaskEvent)
+        .filter_by(task_id=task.id).order_by(models.AgentTaskEvent.id).all()
+    ]
+    assert event_types == ["project.change_requested", "project.change_applied"]
+    db.close()
