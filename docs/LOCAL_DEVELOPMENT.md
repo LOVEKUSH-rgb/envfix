@@ -20,7 +20,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\start-local.ps1
 ~~~
 
-The script creates envfix-backend/.env if it does not exist, generates unique local authentication, credential-encryption and PostgreSQL secrets, starts the API/worker/database/cache, serves the static web app on loopback, waits for the API health check, runs the local stack verification checks, and opens the browser. The checks confirm the required containers, PostgreSQL, Redis, API-to-PostgreSQL/Redis connectivity, API schema, and EnvFix web page are responding.
+The script creates envfix-backend/.env if it does not exist, generates unique local authentication, credential-encryption and PostgreSQL secrets, starts the API/worker/database/cache, serves the static web app on loopback, waits for the API health check, runs the local stack verification checks, and opens the browser. The checks confirm the required containers, that the durable worker has emitted its own startup marker (not merely that its container is running), PostgreSQL, Redis, API-to-PostgreSQL/Redis connectivity, API schema, and EnvFix web page are responding. This verifies worker initialization, not a live model-provider task; that final end-to-end journey still requires a real workspace and provider connection.
 
 Generated secrets stay in the ignored .env file. Do not commit, upload or share it. The credential encryption key must remain stable: losing it makes provider keys already saved in this local database unreadable. Back it up securely if you need to preserve access to saved provider connections.
 

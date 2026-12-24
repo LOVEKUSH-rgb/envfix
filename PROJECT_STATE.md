@@ -5,20 +5,16 @@ Repository: https://github.com/LOVEKUSH-rgb/envfix
 Default branch: `main`
 
 ## Current verified state
-- PR #62 is merged at `e0201402ac43017abb15474e57797712e4512f95`; Python 3.10/3.11/3.12 passed.
-- Agent project-context follow-up: the durable task UI now sends a project ID, and the tool runtime already enforces project-scoped grants. The executor must additionally present a verified project inventory to the model and prove file reads happen through granted tools; the next milestone adds that prompt/runtime integration and regression tests.
 
-
-- PR #61 is merged at `7c32bc2ce5a57f9b6c3d4f2d2ce22e4c7b177606`; post-merge Python 3.10/3.11/3.12 checks passed.
-- Next integration milestone: connect durable task creation directly to the selected project and explicit model override in the web UI. The agent already enforces project-scoped tools server-side; the task form previously submitted an empty context, leaving that project-aware execution path inaccessible from this form.
-
-- PR #59 is merged at `093bf6c4e7378729202deaa400c0e21a983f31f3`; post-merge Python 3.10, 3.11, and 3.12 checks all passed.
-- PR #57 (repeatable local stack smoke verification) is merged at `893dfd1f77e38d36bb29bc6b2148a9f9ab439021`.
-- There are no open pull requests at the start of this milestone.
-- Security/reliability audit follow-ups from PR #59 are integrated. CI does not prove the absence of all defects.
-- The first usable release is not yet declared ready: the real Windows Docker Desktop startup and user journey (register, connect a verified-free model, chat, create a skill-backed task, inspect its timeline, and confirm no paid fallback) still need to be performed on the owner's machine.
-- Current priority: add a cross-feature acceptance journey covering provider connection, model generation/usage, persistent chat, skill install/enable, project creation, durable task queueing, and task events. Then continue closing gaps found by CI and the Windows smoke test.
-- Preserve the complete platform vision; this acceptance milestone does not reduce the long-term scope.
+- PR #64 is merged at `ee7db0ce18c9ffa09d6af99f010f64cd8cd7dbab`; the post-merge Tests workflow run `51649657391` passed.
+- Agent project review is integrated into the task timeline: staged diffs can be inspected and approved/rejected by a different workspace owner/admin; the API remains authoritative for authorization.
+- PR #63 is merged at `fc7a2f9558960f07776e29dad13cbc84592b3e8d`; its post-merge Tests workflow passed.
+- The durable agent now receives a bounded selected-project inventory, reads files only through granted project-scoped tools, and stages proposed changes rather than directly modifying project files.
+- PRs #60–#62 and #64 provide acceptance coverage across model usage, persistent chat, skill installation/enablement, project-aware durable tasks, and reviewed project changes. These tests mock external provider calls; they do not prove live provider availability.
+- Windows local startup scripts, repeatable stack verification, and Docker worker service are merged. The verifier checks service/container readiness, database/cache connectivity, API readiness/schema, and frontend availability. The worker's own startup marker is now checked as part of local verification.
+- **The first usable release is not yet declared ready.** Still required on the owner's Windows machine: run the local Docker stack, register a workspace, connect a verified-free provider/model, complete chat generation, run a skill-backed project task, inspect its timeline and approved project change, and confirm that free-only execution never falls back to a paid model.
+- CI success is not a substitute for the real Windows and live-provider journey. Do not mark the release usable until that journey is confirmed.
+- Preserve the complete platform vision. Prioritize closing end-to-end usability gaps before expanding advanced orchestration, marketplace, and ecosystem features.
 
 ## Historical milestone notes
 

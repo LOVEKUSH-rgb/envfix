@@ -61,3 +61,12 @@ def test_compose_binds_host_ports_to_loopback_and_requires_database_secret():
     assert "POSTGRES_PASSWORD:?" in services["worker"]["environment"]["DATABASE_URL"]
     example = (root / "envfix-backend" / ".env.example").read_text(encoding="utf-8")
     assert "REDIS_URL=redis://cache:6379/0" in example
+
+
+def test_local_verifier_checks_worker_process_initialization_not_only_container_state():
+    root = Path(__file__).resolve().parents[1]
+    verifier = (root / "scripts" / "verify-local.ps1").read_text(encoding="utf-8")
+
+    assert 'docker compose logs --no-color --tail 100 worker' in verifier
+    assert 'EnvFix task worker started:' in verifier
+    assert 'Durable task worker initialized and entered its polling loop.' in verifier
