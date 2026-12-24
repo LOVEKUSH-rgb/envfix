@@ -15,6 +15,7 @@ from model_gateway import _call_provider
 from task_lifecycle_routes import assert_task_not_cancelled
 from workspace_memory_retrieval import retrieve_workspace_memory, format_memory_context
 from execution_runtime import list_step_checkpoints, save_step_checkpoint
+from free_model_routes import is_currently_free_openrouter_model
 
 
 SYSTEM_POLICY = """You are EnvFix's task execution model.
@@ -130,15 +131,25 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
         raise ValueError("Task and selected skill exceed the 40 KB model prompt limit; shorten the task context")
 
     max_output_tokens = 2048
-    input_rate = connection.input_cost_per_million_usd
-    output_rate = connection.output_cost_per_million_usd
+    free_only = bool(task_input.get("free_only"))
+    model_name = task_input.get("model_override") or connection.default_model
+    if free_only:
+        if connection.provider != "openrouter":
+            raise ValueError("Free-only agent execution requires OpenRouter; no paid fallback is available")
+        if not asyncio.run(is_currently_free_openrouter_model(model_name)):
+            raise ValueError("Selected OpenRouter model is no longer verified as free; task stopped before model execution")
+    input_rate = 0.0 if free_only else connection.input_cost_per_million_usd
+    output_rate = 0.0 if free_only else connection.output_cost_per_million_usd
     budget_limit = task_input.get("budget_limit_usd")
     api_key = decrypt_provider_secret(connection.encrypted_api_key)
-    model_name = connection.default_model
     total_prompt_tokens = 0
     total_completion_tokens = 0
     tool_calls = []
     final_text = ""
+
+    def ensure_free_model_still_verified():
+        if free_only and not asyncio.run(is_currently_free_openrouter_model(model_name)):
+            raise ValueError("Selected OpenRouter model is no longer verified as free; stopping before another model call")
 
     orchestration_result = None
     if task_input.get("orchestration_enabled"):
@@ -156,6 +167,7 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
                 next_estimate = (len(prompt.encode("utf-8")) * input_rate + 1024 * output_rate) / 1_000_000
                 if prior_cost + next_estimate > budget_limit:
                     raise ValueError("Next agent call's conservative cost estimate exceeds the remaining task budget")
+            ensure_free_model_still_verified()
             response, prompt_used, completion_used = asyncio.run(
                 _call_provider(connection.provider, api_key, model_name, prompt, 1024, 0.2, SYSTEM_POLICY)
             )
@@ -190,6 +202,7 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
                 if prior_cost + next_estimate > budget_limit:
                     raise ValueError("Next agent step's conservative cost estimate exceeds the remaining task budget")
 
+            ensure_free_model_still_verified()
             response_text, prompt_tokens, completion_tokens = asyncio.run(
                 _call_provider(
                     connection.provider, api_key, model_name, conversation,
@@ -239,7 +252,7 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
     if not final_text:
         final_text = "The model did not return a final answer."
 
-    actual_cost = None
+    actual_cost = 0.0 if free_only else None
     if input_rate is not None and output_rate is not None and (total_prompt_tokens or total_completion_tokens):
         actual_cost = (total_prompt_tokens * input_rate + total_completion_tokens * output_rate) / 1_000_000
 
@@ -263,6 +276,7 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
         "content": final_text,
         "provider": connection.provider,
         "model": model_name,
+        "free_only": free_only,
         "skill_slug": skill_slug,
         "skill_evaluation": skill_evaluation,
         "orchestration": ({

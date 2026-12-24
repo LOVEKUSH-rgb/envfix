@@ -139,6 +139,8 @@ class AgentTask(Base):
     status = Column(String(32), nullable=False, default="queued", index=True)
     context_json = Column(JSON, nullable=False, default=dict)
     orchestration_enabled = Column(Boolean, nullable=False, default=False)
+    free_only = Column(Boolean, nullable=False, default=False)
+    model_override = Column(String(120), nullable=True)
     memory_enabled = Column(Boolean, nullable=False, default=False)
     memory_limit = Column(Integer, nullable=False, default=8)
     memory_query = Column(String(500), nullable=True)

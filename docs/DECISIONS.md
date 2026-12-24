@@ -108,4 +108,13 @@ Update this file when a durable decision changes.
 
 - Explicit `free_only` requests are server-validated and restricted to OpenRouter's provider-managed free router or a currently live-catalog-verified `:free` variant.
 - Verified `:free` variants use catalog-proven zero prices even if connection metadata contains non-zero editable prices.
-- No paid fallback is permitted. Durable agent tasks are not covered by this guarantee until their full routing path is constrained; UI must keep the distinction visible.
+- No paid fallback is permitted. Direct chat and durable agent tasks now have explicit server-enforced policies; evaluations and other model execution paths remain outside the guarantee until separately constrained.
+
+
+## Free-only durable agent execution (2026-12-24)
+
+- Persist the user's free-only choice and model override on the durable task record; do not infer the policy from UI state at worker time.
+- Free-only agent tasks require an explicitly selected OpenRouter connection and openrouter/free or a live-catalog-verified :free variant. Automatic routing is disabled because existing quality/cost routing is not a free-eligibility proof.
+- Revalidate the chosen model in the worker immediately before its first model call. If it is no longer in the live free catalog, stop without a provider generation request.
+- All orchestration specialist calls use the same verified model. There are no paid fallback candidates.
+- For verified free-only tasks, use catalog-proven zero token prices rather than editable connection rates; provider quota and availability remain outside this guarantee.

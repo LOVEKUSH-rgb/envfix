@@ -3,6 +3,7 @@
 This first slice persists work requests and audit events. It deliberately does
 not execute model calls or external tools; a worker/runtime comes later.
 """
+import asyncio
 import json
 import uuid
 from datetime import datetime, timezone
@@ -17,6 +18,7 @@ import models
 from auth_routes import current_user
 from database import get_db
 from model_router import build_quality_profiles, choose_routed_connection
+from free_model_routes import is_currently_free_openrouter_model
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/tasks", tags=["agent tasks"])
 TERMINAL_STATUSES = {"succeeded", "failed", "cancelled"}
@@ -32,6 +34,8 @@ class TaskCreate(BaseModel):
     memory_query: Optional[str] = Field(default=None, max_length=500)
     memory_categories: list[str] = Field(default_factory=list, max_length=7)
     auto_route: bool = False
+    free_only: bool = False
+    model: Optional[str] = Field(default=None, max_length=120)
     routing_strategy: str = Field(default="cost_optimized", pattern="^(cost_optimized|balanced|quality_first)$")
     provider_connection_id: Optional[str] = Field(default=None, max_length=36)
     skill_package_id: Optional[str] = Field(default=None, max_length=36)
@@ -83,6 +87,8 @@ class TaskResponse(BaseModel):
     created_by_user_id: int
     provider_connection_id: Optional[str]
     skill_package_id: Optional[str]
+    model_override: Optional[str] = None
+    free_only: bool = False
     title: str
     goal: str
     status: str
@@ -136,6 +142,8 @@ def _task_response(task, include_events=False):
         "created_by_user_id": task.created_by_user_id,
         "provider_connection_id": task.provider_connection_id,
         "skill_package_id": task.skill_package_id,
+        "model_override": task.model_override,
+        "free_only": task.free_only,
         "title": task.title,
         "goal": task.goal,
         "status": task.status,
@@ -185,6 +193,9 @@ def create_task(
     """Create a durable queued task for the configured execution worker."""
     membership = _require_workspace_member(db, workspace_id, user)
 
+    if payload.free_only and payload.auto_route:
+        raise HTTPException(status_code=400, detail="Free-only agent tasks require an explicitly selected OpenRouter connection; automatic routing is not eligible for the free-only guarantee")
+
     if idempotency_key is not None:
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
@@ -194,8 +205,14 @@ def create_task(
             models.AgentTask.idempotency_key == idempotency_key,
         ).first()
         if existing:
+            if existing.free_only != payload.free_only:
+                raise HTTPException(status_code=409, detail="Idempotency-Key was already used with a different free-only execution policy")
+            if payload.free_only and (
+                existing.provider_connection_id != payload.provider_connection_id
+                or (payload.model and existing.model_override != payload.model.strip())
+            ):
+                raise HTTPException(status_code=409, detail="Idempotency-Key was already used with a different free-only provider or model")
             return _task_response(existing, include_events=True)
-
     selected_connection_id = payload.provider_connection_id
     routing_metadata = None
     if payload.auto_route:
@@ -241,6 +258,8 @@ def create_task(
             "estimate_note": "Planning estimate based on configured prices and UTF-8 byte counts; actual usage is measured after execution. Quality signals use deterministic workspace evaluation checks and are advisory, not guarantees.",
         }
 
+    if payload.free_only and not selected_connection_id:
+        raise HTTPException(status_code=400, detail="Free-only agent tasks require an enabled OpenRouter connection")
     if payload.budget_limit_usd is not None and not selected_connection_id:
         raise HTTPException(status_code=400, detail="Select a provider connection or enable auto_route when setting a task budget")
     if payload.skill_package_id and not selected_connection_id:
@@ -255,7 +274,18 @@ def create_task(
         ).first()
         if not connection:
             raise HTTPException(status_code=404, detail="Enabled provider connection not found")
-        if payload.budget_limit_usd is not None and (
+        model_override = payload.model.strip() if payload.model else None
+        if payload.free_only:
+            if connection.provider != "openrouter":
+                raise HTTPException(status_code=400, detail="Free-only agent tasks currently support verified OpenRouter free models only; no paid fallback is available")
+            model_override = model_override or connection.default_model
+            try:
+                verified_free_model = asyncio.run(is_currently_free_openrouter_model(model_override))
+            except HTTPException:
+                raise
+            if not verified_free_model:
+                raise HTTPException(status_code=400, detail="Free-only agent tasks require openrouter/free or a model currently verified as a zero-price :free variant")
+        if payload.budget_limit_usd is not None and not payload.free_only and (
             connection.input_cost_per_million_usd is None
             or connection.output_cost_per_million_usd is None
         ):
@@ -275,6 +305,8 @@ def create_task(
         created_by_user_id=user.id,
         provider_connection_id=selected_connection_id,
         skill_package_id=payload.skill_package_id,
+        model_override=model_override if selected_connection_id else None,
+        free_only=payload.free_only,
         title=payload.title.strip(),
         goal=payload.goal.strip(),
         status="queued",
@@ -295,7 +327,7 @@ def create_task(
         _append_event(
             db, task, "task.created", "Task added to the execution queue.",
             actor_user_id=user.id,
-            payload={"status": "queued", "max_steps": task.max_steps, "orchestration_enabled": task.orchestration_enabled, "routing": routing_metadata},
+            payload={"status": "queued", "max_steps": task.max_steps, "orchestration_enabled": task.orchestration_enabled, "free_only": task.free_only, "model": task.model_override, "routing": routing_metadata},
         )
         db.commit()
     except IntegrityError:
