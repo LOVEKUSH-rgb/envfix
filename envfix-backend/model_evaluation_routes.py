@@ -18,6 +18,7 @@ from database import get_db
 from model_gateway import _call_provider
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/model-evaluations", tags=["model evaluations"])
+SYSTEM_PROMPT = "Answer the test case directly and follow its requested format."
 
 
 class EvaluationCase(BaseModel):
@@ -40,6 +41,8 @@ class EvaluationCase(BaseModel):
         cleaned = [item.strip() for item in values]
         if any(not item for item in cleaned):
             raise ValueError("expected_contains entries cannot be blank")
+        if any(len(item) > 256 for item in cleaned):
+            raise ValueError("expected_contains entries must be 256 characters or fewer")
         return cleaned
 
 
@@ -114,7 +117,8 @@ async def create_evaluation(
     if any(c.input_cost_per_million_usd is None or c.output_cost_per_million_usd is None for c in connections):
         raise HTTPException(status_code=400, detail="Configure input and output token prices for every connection before benchmarking")
 
-    total_input_bytes = sum(len(case.prompt.encode("utf-8")) for case in payload.cases)
+    system_prompt_bytes = len(SYSTEM_PROMPT.encode("utf-8"))
+    total_input_bytes = sum(len(case.prompt.encode("utf-8")) + system_prompt_bytes for case in payload.cases)
     if total_input_bytes > 40000:
         raise HTTPException(status_code=400, detail="The combined benchmark prompts must be 40 KB or smaller")
     if sum(len(case.expected_contains) for case in payload.cases) > 50:
@@ -167,7 +171,7 @@ async def create_evaluation(
             continue
         for case in payload.cases:
             per_call_estimate = (
-                len(case.prompt.encode("utf-8")) * connection.input_cost_per_million_usd
+                (len(case.prompt.encode("utf-8")) + system_prompt_bytes) * connection.input_cost_per_million_usd
                 + payload.max_output_tokens * connection.output_cost_per_million_usd
             ) / 1_000_000
             if actual_total + per_call_estimate > payload.max_cost_usd:
@@ -182,7 +186,7 @@ async def create_evaluation(
                 output, input_tokens, output_tokens = await _call_provider(
                     connection.provider, api_key, connection.default_model,
                     case.prompt, payload.max_output_tokens, 0.0,
-                    system_prompt="Answer the test case directly and follow its requested format.",
+                    system_prompt=SYSTEM_PROMPT,
                 )
                 checks = {
                     "expected_contains": [

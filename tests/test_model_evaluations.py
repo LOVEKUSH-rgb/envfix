@@ -158,3 +158,31 @@ def test_evaluation_stops_when_provider_usage_is_missing(client, monkeypatch):
     assert data["cost_estimates_complete"] is False
     assert data["results"][0]["estimated_cost_usd"] is None
     assert data["results"][1]["status"] == "skipped"
+
+
+
+def test_evaluation_cost_guard_includes_system_prompt_bytes(client, monkeypatch):
+    account, headers = register(client, "evaluation-system-prompt@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = add_connection(client, workspace_id, headers, "System prompt budget model")
+
+    async def unexpected_call(*args, **kwargs):
+        raise AssertionError("System prompt bytes must be included in the preflight budget")
+
+    monkeypatch.setattr(model_evaluation_routes, "_call_provider", unexpected_call)
+    response = client.post(f"/api/workspaces/{workspace_id}/model-evaluations", headers=headers, json={
+        "connection_ids": [connection["id"]],
+        "cases": [{"id": "system-budget", "prompt": "x" * 1000}],
+        "max_cost_usd": 0.00108,
+        "max_output_tokens": 16,
+    })
+    assert response.status_code == 400
+    assert "exceeds max_cost_usd" in response.json()["detail"]["message"]
+
+
+def test_evaluation_expected_contains_values_are_bounded():
+    from pydantic import ValidationError
+    from model_evaluation_routes import EvaluationCase
+
+    with pytest.raises(ValidationError):
+        EvaluationCase(id="bounded", prompt="hello", expected_contains=["x" * 257])
