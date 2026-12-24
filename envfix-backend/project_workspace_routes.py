@@ -409,6 +409,8 @@ def approve_change_request(workspace_id: int, project_id: str, request_id: str,
     item.status = "applied"
     item.reviewed_by_user_id = user.id
     item.reviewed_at = now
+    if item.task_id:
+        db.add(models.AgentTaskEvent(task_id=item.task_id, actor_user_id=user.id, event_type="project.change_applied", message="Workspace administrator approved and applied the staged project changes.", payload={"project_id":project_id,"change_request_id":item.id,"title":item.title,"files":[change["path"] for change in item.changes_json],"file_count":len(prepared),"status":"applied","reviewed_by_user_id":user.id}))
     db.add(models.ToolAuditEvent(
         workspace_id=workspace_id, actor_user_id=user.id, tool_name="workspace.files.write",
         event_type="project.change_applied", summary="Approved project file changes were applied.",
@@ -440,6 +442,8 @@ def reject_change_request(workspace_id: int, project_id: str, request_id: str,
     item.status = "rejected"
     item.reviewed_by_user_id = user.id
     item.reviewed_at = datetime.now(timezone.utc)
+    if item.task_id:
+        db.add(models.AgentTaskEvent(task_id=item.task_id, actor_user_id=user.id, event_type="project.change_rejected", message="Workspace administrator rejected the staged project changes.", payload={"project_id":project_id,"change_request_id":item.id,"title":item.title,"files":[change["path"] for change in item.changes_json],"file_count":len(item.changes_json),"status":"rejected","reviewed_by_user_id":user.id}))
     db.add(models.ToolAuditEvent(
         workspace_id=workspace_id, actor_user_id=user.id, tool_name="workspace.files.write",
         event_type="project.change_rejected", summary="Project file changes were rejected.",

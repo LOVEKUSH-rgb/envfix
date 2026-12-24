@@ -94,7 +94,17 @@ def invoke_agent_read_tool(db, workspace_id: int, user_id: int, tool_name: str, 
                 if version!=current_version: raise ValueError(f"Version conflict for {path}; read the latest file and retry")
                 staged.append({"path":path,"content":body,"expected_version":version,"sha256":_digest(body)})
             if total>MAX_CHANGE_BYTES: raise ValueError("The complete change request is limited to 512 KB")
-            request=models.WorkspaceChangeRequest(id=str(uuid.uuid4()),project_id=project_id,workspace_id=workspace_id,requested_by_user_id=user_id,title=title.strip(),reason=reason.strip(),changes_json=staged,status="pending")
+            task_id = task_context.get("task_id")
+            task = None
+            if task_id is not None:
+                if not isinstance(task_id, str) or not task_id or len(task_id) > 36:
+                    raise ValueError("The linked task context is invalid")
+                task = db.query(models.AgentTask).filter(models.AgentTask.id == task_id, models.AgentTask.workspace_id == workspace_id, models.AgentTask.created_by_user_id == user_id).first()
+                if task is None:
+                    raise ValueError("The linked task is not owned by this user in this workspace")
+            request=models.WorkspaceChangeRequest(id=str(uuid.uuid4()),project_id=project_id,workspace_id=workspace_id,requested_by_user_id=user_id,task_id=task_id,title=title.strip(),reason=reason.strip(),changes_json=staged,status="pending")
+            if task is not None:
+                db.add(models.AgentTaskEvent(task_id=task.id, actor_user_id=user_id, event_type="project.change_requested", message="Agent staged project file changes for separate administrator review.", payload={"project_id":project_id,"change_request_id":request.id,"title":request.title,"files":[item["path"] for item in staged],"file_count":len(staged),"status":"pending"}))
             db.add(request)
             db.add(models.ToolAuditEvent(workspace_id=workspace_id,actor_user_id=user_id,tool_name=tool_name,event_type="project.agent_changes_staged",summary="Agent-proposed project changes staged for separate admin approval.",metadata_json={"project_id":project_id,"change_request_id":request.id,"file_count":len(staged)}))
             db.commit()

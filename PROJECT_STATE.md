@@ -277,3 +277,12 @@ These are a continuity index, not a substitute for checking the current implemen
 - The project workspace UI exposes a Review diff action on change requests; rendered diff content is inserted as text, never interpreted as HTML.
 - Approval remains a separate explicit action and is still guarded by workspace-admin role, no-self-approval, and optimistic version checks.
 - Regression coverage verifies before/after content, unified diff, requester/admin access, and cross-workspace isolation. CI must pass before merge.
+
+
+## Implementation milestone: Task-linked project change lifecycle (PR pending)
+
+- Added a nullable task reference to project change requests; manual workspace proposals remain supported without a task link.
+- Agent-staged project changes retain the originating durable task ID after validating task ownership and workspace scope.
+- Staging, administrator rejection, and administrator application append lifecycle events to the originating task timeline with project/request identifiers and file paths (never file contents).
+- Task timeline UI offers a review action for linked project-change events and displays the bounded diff using text-only rendering.
+- Existing project review endpoint access rules and separate approval gate remain authoritative. CI is required before merge.

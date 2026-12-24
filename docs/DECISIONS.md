@@ -210,3 +210,12 @@ Update this file when a durable decision changes.
 - Staged file contents are omitted from change-request list responses and returned only by a project/workspace-scoped detail endpoint to the original requester or workspace owner/admin.
 - Review responses expose before/after text and a bounded unified diff; the frontend renders all returned content as text, not HTML.
 - A diff is informational only. Applying changes still requires the existing separate admin approval, no-self-approval rule, and version-conflict checks.
+
+
+## Task-linked project change lifecycle (2026-12-24)
+
+- Agent-originated project change requests retain a nullable reference to their originating durable task; manual project proposals remain unlinked.
+- The agent runtime verifies that the linked task belongs to the same workspace and was created by the invoking user before attaching it.
+- Proposal, rejection, and application events are appended to the task event stream in the same database transaction as the corresponding change-request state transition.
+- Task timeline metadata contains identifiers, status, and file paths only; proposed file contents remain available solely through the existing requester/admin project-change detail endpoint.
+- Timeline diff previews are rendered as text and do not apply changes or bypass the workspace-admin approval policy.

@@ -215,6 +215,11 @@ async function renderTaskDetails(card,workspaceId,taskId){
    item.append(skillElement("b",event.event_type.replaceAll("."," · ")));
    item.append(skillElement("p",event.message||"","muted"));
    item.append(skillElement("small",taskTimestamp(event.created_at),"muted"));
+   if(event.payload?.change_request_id&&event.payload?.project_id){
+    const review=skillElement("button","Review project change","btn");review.type="button";
+    review.onclick=async()=>{review.disabled=true;try{const detail=await api("/api/workspaces/"+encodeURIComponent(workspaceId)+"/projects/"+encodeURIComponent(event.payload.project_id)+"/change-requests/"+encodeURIComponent(event.payload.change_request_id));let preview=item.querySelector(".task-project-diff");if(!preview){preview=skillElement("section",undefined,"task-project-diff");item.append(preview)}preview.replaceChildren();preview.append(skillElement("b",detail.request.title+" · "+detail.request.status));for(const file of detail.files){preview.append(skillElement("small",file.path+" · current v"+file.current_version,"muted"));preview.append(skillElement("pre",file.diff||"No textual differences.","task-output"))}}catch(err){$("taskNotice").textContent=err.message}finally{review.disabled=false}};
+    item.append(review);
+   }
    if(event.payload&&Object.keys(event.payload).length){
     const meta=skillElement("details");
     meta.append(skillElement("summary","Event metadata"));
