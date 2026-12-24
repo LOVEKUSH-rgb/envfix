@@ -83,6 +83,47 @@ def _ollama_inventory():
         return False, []
 
 
+
+def _ollama_chat(job):
+    messages = []
+    if job.get("system_prompt"):
+        messages.append({"role": "system", "content": job["system_prompt"]})
+    messages.append({"role": "user", "content": job["prompt"]})
+    response = _request("http://127.0.0.1:11434/api/chat", method="POST",
+        payload={"model": job["model"], "messages": messages, "stream": False,
+                 "options": {"num_predict": int(job["max_output_tokens"])}},
+        timeout=180)
+    message = response.get("message") if isinstance(response, dict) else None
+    output = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(output, str):
+        raise RuntimeError("Ollama returned an invalid chat response.")
+    return output[:64000]
+
+
+def _process_one_inference(api_url, token):
+    try:
+        claimed = _request(api_url + "/local-agents/inference/next", token=token, timeout=10)
+        job = claimed.get("request") if isinstance(claimed, dict) else None
+        if not job:
+            return False
+        try:
+            output = _ollama_chat(job)
+            result = {"output": output, "error": ""}
+        except Exception as exc:
+            result = {"output": "", "error": ("Local Ollama inference failed: " + str(exc))[:500]}
+        _request(api_url + "/local-agents/inference/" + job["id"] + "/result",
+                 method="POST", token=token, payload=result, timeout=15)
+        print("Processed local inference request", job["id"], "using", job["model"])
+        return True
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise RuntimeError("Agent credential was rejected or revoked. Pair this device again.") from exc
+        print("Inference relay returned HTTP", exc.code)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        print("Inference relay unavailable:", exc)
+    return False
+
+
 def pair_command(args):
     api_url = _validate_api_url(args.api_url)
     result = _request(api_url + "/local-agents/pair", method="POST", payload={
@@ -104,20 +145,25 @@ def run_command(args):
     api_url = _validate_api_url(config["api_url"])
     interval = max(15, min(int(args.interval), 300))
     print("EnvFix local agent running. Press Ctrl+C to stop.")
+    last_heartbeat = 0
     while True:
-        reachable, models = _ollama_inventory()
-        try:
-            _request(api_url + "/local-agents/heartbeat", method="POST", token=config["agent_token"],
-                     payload={"ollama_reachable": reachable, "models": models, "agent_version": "0.1.0"})
-            state = ", ".join(models[:4]) if models else ("Ollama available, no models found" if reachable else "Ollama offline")
-            print("Heartbeat sent —", state)
-        except urllib.error.HTTPError as exc:
-            if exc.code in (401, 403):
-                raise RuntimeError("Agent credential was rejected or revoked. Pair this device again.") from exc
-            print("EnvFix API returned HTTP", exc.code)
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            print("Could not reach EnvFix API:", exc)
-        time.sleep(interval)
+        now = time.monotonic()
+        if now - last_heartbeat >= interval:
+            reachable, models = _ollama_inventory()
+            try:
+                _request(api_url + "/local-agents/heartbeat", method="POST", token=config["agent_token"],
+                         payload={"ollama_reachable": reachable, "models": models, "agent_version": "0.2.0"})
+                state = ", ".join(models[:4]) if models else ("Ollama available, no models found" if reachable else "Ollama offline")
+                print("Heartbeat sent —", state)
+            except urllib.error.HTTPError as exc:
+                if exc.code in (401, 403):
+                    raise RuntimeError("Agent credential was rejected or revoked. Pair this device again.") from exc
+                print("EnvFix API returned HTTP", exc.code)
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                print("Could not reach EnvFix API:", exc)
+            last_heartbeat = now
+        _process_one_inference(api_url, config["agent_token"])
+        time.sleep(2)
 
 
 def main():

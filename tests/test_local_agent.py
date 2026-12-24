@@ -117,3 +117,68 @@ def test_pairing_and_agent_inventory_are_workspace_isolated(client):
     assert client.get(f"/local-agents/workspaces/{owner_workspace}", headers=other_headers).status_code == 404
     assert client.delete(f"/local-agents/workspaces/{other_workspace}/{paired['agent_id']}",
                          headers=other_headers).status_code == 404
+
+
+def test_local_inference_requires_admin_enabled_capability_and_runs_via_agent(client):
+    account = _register(client, "agent-inference-owner@example.com")
+    headers = {"Authorization": "Bearer " + account["access_token"]}
+    workspace_id = account["workspace"]["id"]
+    code = client.post(f"/local-agents/workspaces/{workspace_id}/pairing-codes",
+                       headers=headers, json={"label": "Inference PC"}).json()["pairing_code"]
+    paired = client.post("/local-agents/pair", json={
+        "pairing_code": code, "name": "Inference PC", "platform": "windows",
+    }).json()
+    token = paired["agent_token"]
+    agent_headers = {"Authorization": "Bearer " + token}
+    client.post("/local-agents/heartbeat", headers=agent_headers,
+                json={"ollama_reachable": True, "models": ["llama3.1:8b"]})
+
+    denied = client.post(f"/local-agents/workspaces/{workspace_id}/{paired['agent_id']}/inference",
+        headers=headers, json={"model": "llama3.1:8b", "prompt": "hello"})
+    assert denied.status_code == 403
+
+    enabled = client.patch(f"/local-agents/workspaces/{workspace_id}/{paired['agent_id']}/inference-capability?enabled=true",
+                           headers=headers)
+    assert enabled.status_code == 200
+    created = client.post(f"/local-agents/workspaces/{workspace_id}/{paired['agent_id']}/inference",
+        headers=headers, json={"model": "llama3.1:8b", "prompt": "hello"})
+    assert created.status_code == 202, created.text
+    request_id = created.json()["id"]
+
+    claimed = client.get("/local-agents/inference/next", headers=agent_headers)
+    assert claimed.status_code == 200
+    assert claimed.json()["request"]["id"] == request_id
+    assert claimed.json()["request"]["prompt"] == "hello"
+
+    result = client.post(f"/local-agents/inference/{request_id}/result", headers=agent_headers,
+                         json={"output": "hello from local model", "error": ""})
+    assert result.status_code == 200
+    status = client.get(f"/local-agents/workspaces/{workspace_id}/inference/{request_id}", headers=headers)
+    assert status.status_code == 200
+    assert status.json()["status"] == "completed"
+    assert status.json()["output"] == "hello from local model"
+
+
+def test_local_inference_rejects_unreported_model_and_cross_workspace_agent(client):
+    owner = _register(client, "agent-inference-isolation@example.com")
+    other = _register(client, "agent-inference-other@example.com")
+    owner_headers = {"Authorization": "Bearer " + owner["access_token"]}
+    other_headers = {"Authorization": "Bearer " + other["access_token"]}
+    workspace_id = owner["workspace"]["id"]
+    other_workspace = other["workspace"]["id"]
+    code = client.post(f"/local-agents/workspaces/{workspace_id}/pairing-codes",
+                       headers=owner_headers, json={"label": "Isolated PC"}).json()["pairing_code"]
+    paired = client.post("/local-agents/pair", json={
+        "pairing_code": code, "name": "PC", "platform": "windows",
+    }).json()
+    agent_headers = {"Authorization": "Bearer " + paired["agent_token"]}
+    client.post("/local-agents/heartbeat", headers=agent_headers,
+                json={"ollama_reachable": True, "models": ["llama3.1:8b"]})
+    assert client.patch(f"/local-agents/workspaces/{workspace_id}/{paired['agent_id']}/inference-capability?enabled=true",
+                        headers=owner_headers).status_code == 200
+    wrong_model = client.post(f"/local-agents/workspaces/{workspace_id}/{paired['agent_id']}/inference",
+        headers=owner_headers, json={"model": "not-installed", "prompt": "hello"})
+    assert wrong_model.status_code == 422
+    cross = client.post(f"/local-agents/workspaces/{other_workspace}/{paired['agent_id']}/inference",
+        headers=other_headers, json={"model": "llama3.1:8b", "prompt": "hello"})
+    assert cross.status_code == 404

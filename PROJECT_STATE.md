@@ -1,6 +1,6 @@
 # EnvFix project state
 
-Last verified update: 2026-12-23 (UTC)
+Last verified update: 2026-12-24 (UTC)
 Repository: https://github.com/LOVEKUSH-rgb/envfix
 Default branch: `main`
 
@@ -8,12 +8,19 @@ Default branch: `main`
 
 Build EnvFix into a reliable AI work platform while preserving its local-first developer diagnostics CLI. The near-term user priority is one hub for discovering and using free API models without accidental paid usage.
 
-## Active milestone: Secure Local EnvFix Agent / Ollama Connector
+## Active milestone: Typed Local Ollama Inference Relay
 
-- PR #32 is merged; post-merge Tests workflow succeeded.
-- This implementation is on `feat/secure-local-agent-ollama-connector`.
-- Scope: one-time pairing, hashed device credentials, 30-day credential expiry, revocation, outbound heartbeat, and read-only Ollama model inventory.
-- It intentionally does not yet proxy inference or execute cloud-supplied commands.
+- PR #33 merged on 2026-12-24; merge commit `408f62a279b8734341393b844bb594c365a86c3f`.
+- Post-merge Tests workflow run `51360722503` succeeded.
+- Secure local agent foundation is complete: one-time pairing, hashed 30-day credentials, revocation, outbound heartbeat and bounded model inventory.
+- Next: typed, capability-gated local Ollama inference relay, request queue, agent polling/result submission, UI, tests and docs.
+
+## Completed milestone: Secure Local EnvFix Agent / Ollama Connector
+
+- PR #33: https://github.com/LOVEKUSH-rgb/envfix/pull/33
+- Merged: 2026-12-24; merge commit `408f62a279b8734341393b844bb594c365a86c3f`.
+- Post-merge Tests workflow run `51360722503` succeeded.
+- The local agent reports health/model inventory and supports pairing, credential expiry and revocation.
 
 ## Completed milestone: Multi-Provider Free Model Hub
 
@@ -61,8 +68,8 @@ These are a continuity index, not a substitute for checking the current implemen
 
 ## Next milestones
 
-1. Complete PR #32 only after fixing CI and all required checks pass.
-2. Secure local EnvFix agent/Ollama connector: pairing, short-lived credentials, outbound connection, capability allowlist, revocation, audit, and no public unauthenticated Ollama.
+1. Complete typed, permission-scoped local Ollama inference relay.
+2. Integrate local model selection and usage/cost metadata into the unified model workbench.
 3. Unified provider model catalog: capabilities, modalities, context, health, free/paid/unknown trust labels, cache freshness, provenance.
 4. Safe free-only routing across providers only where price/quota eligibility is verifiable; no paid fallback.
 5. Connection testing and usage/limit dashboards; distinguish EnvFix-observed usage from provider-reported quota.

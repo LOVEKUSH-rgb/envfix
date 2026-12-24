@@ -566,3 +566,8 @@ See the [LICENSE](LICENSE) file for complete details.
 ## Secure local Ollama agent
 
 The initial outbound-only local agent supports one-time workspace pairing, revocation, and read-only Ollama health/model inventory. See [docs/LOCAL_AGENT.md](docs/LOCAL_AGENT.md). It does not expose Ollama publicly or execute remote commands.
+
+ 
+### Local Ollama inference
+
+EnvFix can route a user-submitted text prompt to a paired local Ollama device through the outbound-only local agent. See [docs/LOCAL_AGENT.md](docs/LOCAL_AGENT.md) for pairing, enabling inference, and security boundaries.

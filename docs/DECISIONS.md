@@ -56,3 +56,14 @@ Update this file when a durable decision changes.
 - Device credentials are stored server-side only as hashes, expire after 30 days, and can be revoked by workspace owners/admins.
 - The first agent release is read-only: it checks the fixed Ollama loopback endpoint and reports model names. It accepts no cloud commands and opens no inbound port.
 - Inference relay must use a typed request protocol, explicit workspace permissions, strict bounds, and audit before being enabled.
+
+ 
+## Local inference relay
+
+- Only workspace admins may enable local Ollama inference on a paired device; workspace members may submit bounded text requests after enablement.
+- The local agent polls the cloud over its existing outbound authenticated connection; the cloud never opens a connection to the developer's machine.
+- The agent accepts only typed inference jobs and calls a fixed Ollama loopback endpoint. It does not accept arbitrary URLs, shell commands, files, skills, or tools.
+- Only models reported by that paired device's latest heartbeat may be requested.
+- Prompt/system/output sizes, output token count, request lifetime, and claim lease are bounded.
+- Prompts are user data and are not written to audit summaries; requests remain in the database while queued. The UI discloses that prompt text is sent to the paired computer.
+- Revocation invalidates the device credential. Capability disable prevents further jobs from being claimed.
