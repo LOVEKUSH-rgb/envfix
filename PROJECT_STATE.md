@@ -8,11 +8,16 @@ Default branch: `main`
 
 Build EnvFix into a reliable AI work platform while preserving its local-first developer diagnostics CLI. The near-term user priority is one hub for discovering and using free API models without accidental paid usage.
 
-## Active milestone: End-to-End AI Workspace
+## Completed milestone: End-to-End AI Workspace
 
-- Current branch: `feat/end-to-end-ai-workspace`.
-- Planned scope: persistent workspace-owned conversations and messages, model selection from the unified cloud/local catalog, cloud gateway and local Ollama execution, conversation history, and regression coverage.
-- This is in progress; it is not merged or deployed.
+- PR #37 merged on 2026-12-24; merge commit `1dde9605af5fb0e082b978ec8f5f20fd76947cfb`.
+- Persistent user-owned conversations and ordered messages; cloud gateway and local Ollama chat; bounded history; conversation privacy and usage metadata.
+- Pre-merge and post-merge test workflows passed across Python 3.10, 3.11 and 3.12 (322 tests per matrix job).
+
+## Active milestone: Chat-to-Agent Skill Execution
+
+- Connect chat to durable agent tasks, enabled skills, optional workspace memory and bounded multi-agent orchestration.
+- Preserve direct cloud/local chat while making agent execution observable in the existing task history.
 
 ## Completed milestone: Unified Provider Model Catalog
 
