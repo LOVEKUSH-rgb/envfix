@@ -6,15 +6,13 @@ Default branch: `main`
 
 ## Current verified state
 
-- PRs #52–#57 are merged.
-- PR #58 (security and local-deployment hardening) is merged at `9f5138a0b3f0299a624a75a37edc17a88c5a9529`. Post-merge Windows launcher syntax run `51635141359` and Tests run `51635141290` both passed; see GitHub Actions for the exact run IDs.
-- PR #59 is the active broader code-audit follow-up: [Close remaining authorization and request-boundary gaps](https://github.com/LOVEKUSH-rgb/envfix/pull/59), branch `feature/close-audit-gaps`, currently one consolidated milestone commit.
-- PR #59 closes direct WebAssembly skill-grant expiry/scope/rate-limit bypasses, caps Stripe webhook bodies, returns the generated team key when creating a workspace, makes malformed AI responses non-executable, hardens dangerous-command confirmations, improves secret redaction, and prevents project YAML from overriding global security/consent settings or trusted hooks, and removes direct shell interpolation of GitHub Action inputs.
-- PR #59 also fixes the pre-commit hook to validate staged blobs, not mutable working-tree files, and improves project indexing: target-project .gitignore handling, Windows path filtering, exclusion of the local index, and clean full rebuilds. Tool-approval argument validation also normalizes camelCase and namespaced credential keys.
-- Do not merge PR #59 until the latest-head Python 3.10/3.11/3.12 tests, Docker/Compose checks, Windows launcher syntax, and EnvFix action checks all pass.
-- The audit has found concrete defects, but this is not a formal proof of zero bugs. Continue reviewing the remaining modules and run the actual application.
-- This is not yet the first usable EnvFix release. A real Docker Desktop startup and account/model/chat/project/skill-backed agent journey on the owner's Windows machine are still required.
-- Product priority remains: get the integrated model hub + chat + skills + durable agent workflow running reliably on the owner's Windows machine, then continue the complete platform vision. Do not reduce long-term scope.
+- PR #59 is merged at `093bf6c4e7378729202deaa400c0e21a983f31f3`; post-merge Python 3.10, 3.11, and 3.12 checks all passed.
+- PR #57 (repeatable local stack smoke verification) is merged at `893dfd1f77e38d36bb29bc6b2148a9f9ab439021`.
+- There are no open pull requests at the start of this milestone.
+- Security/reliability audit follow-ups from PR #59 are integrated. CI does not prove the absence of all defects.
+- The first usable release is not yet declared ready: the real Windows Docker Desktop startup and user journey (register, connect a verified-free model, chat, create a skill-backed task, inspect its timeline, and confirm no paid fallback) still need to be performed on the owner's machine.
+- Current priority: add a cross-feature acceptance journey covering provider connection, model generation/usage, persistent chat, skill install/enable, project creation, durable task queueing, and task events. Then continue closing gaps found by CI and the Windows smoke test.
+- Preserve the complete platform vision; this acceptance milestone does not reduce the long-term scope.
 
 ## Historical milestone notes
 
