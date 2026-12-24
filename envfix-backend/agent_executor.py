@@ -243,9 +243,13 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
             tool_name = decision.get("tool_name")
             arguments = decision.get("arguments", {})
             try:
+                raw_context = task_input.get("context")
+                tool_context = dict(raw_context) if isinstance(raw_context, dict) else {}
+                if task_input.get("skill_package_id"):
+                    tool_context["skill_package_id"] = task_input["skill_package_id"]
                 tool_result = invoke_agent_read_tool(
                     db, workspace_id, task_input["created_by_user_id"],
-                    tool_name, arguments, task_input.get("context") or {},
+                    tool_name, arguments, tool_context,
                 )
                 tool_calls.append({"tool_name": tool_name, "status": "succeeded"})
                 tool_payload = {"ok": True, "result": tool_result}

@@ -356,3 +356,27 @@ def test_skill_evaluation_endpoint_is_read_only_and_workspace_scoped(client):
         headers=outsider_headers,
     )
     assert denied.status_code == 404
+
+
+def test_skill_capability_review_is_admin_scoped_and_limited_to_declared_requests(client):
+    account, headers = register(client, "skill-capability-owner@example.com")
+    workspace_id = account["workspace"]["id"]
+    archive = BytesIO()
+    with ZipFile(archive, "w") as package:
+        package.writestr("skill/SKILL.md", "---\nname: capability-skill\ndescription: Requests limited workspace capabilities.\ncapabilities:\n  - workspace.skills.read\n  - workspace.projects.files.read\n---\n")
+    imported = import_skill(client, workspace_id, headers, archive.getvalue())
+    assert imported.status_code == 201, imported.text
+    skill = imported.json()
+    assert skill["requested_capabilities"] == ["workspace.skills.read", "workspace.projects.files.read"]
+    assert skill["approved_capabilities"] == [] and skill["capability_review_status"] == "not_requested"
+    _, outsider_headers = register(client, "skill-capability-outsider@example.com")
+    denied = client.post(f"/api/workspaces/{workspace_id}/skills/{skill['id']}/capabilities/review", headers=outsider_headers, json={"approved_capabilities": ["workspace.skills.read"]})
+    assert denied.status_code == 404
+    invalid = client.post(f"/api/workspaces/{workspace_id}/skills/{skill['id']}/capabilities/review", headers=headers, json={"approved_capabilities": ["shell.execute"]})
+    assert invalid.status_code == 422
+    reviewed = client.post(f"/api/workspaces/{workspace_id}/skills/{skill['id']}/capabilities/review", headers=headers, json={"approved_capabilities": ["workspace.skills.read"]})
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["approved_capabilities"] == ["workspace.skills.read"]
+    assert reviewed.json()["capability_review_status"] == "partially_approved"
+    history = client.get(f"/api/workspaces/{workspace_id}/skills/{skill['id']}/history", headers=headers).json()
+    assert any(event["event_type"] == "capabilities_reviewed" for event in history["events"])

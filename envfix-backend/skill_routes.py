@@ -11,7 +11,7 @@ from typing import Optional
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -62,6 +62,18 @@ def get_builtin_catalog_skill(slug: str):
 
 class SkillEnableRequest(BaseModel):
     acknowledge_untrusted: bool = False
+
+
+class SkillCapabilityReviewRequest(BaseModel):
+    approved_capabilities: list[str] = Field(default_factory=list, max_length=8)
+
+    @field_validator("approved_capabilities")
+    @classmethod
+    def validate_capabilities(cls, value):
+        from skill_packages import SKILL_CAPABILITIES
+        if len(set(value)) != len(value) or set(value) - SKILL_CAPABILITIES:
+            raise ValueError("Capabilities must be unique names from the supported allowlist")
+        return value
 
 
 class GitHubSkillImportRequest(BaseModel):
@@ -132,6 +144,11 @@ def _skill_summary(skill: models.SkillPackage, include_files: bool = False) -> d
         "source_url": skill.source_url,
         "sha256_digest": skill.sha256_digest,
         "risk_flags": skill.risk_flags_json or [],
+        "requested_capabilities": (skill.manifest_json or {}).get("capabilities", []) if isinstance(skill.manifest_json, dict) else [],
+        "approved_capabilities": skill.approved_capabilities_json or [],
+        "capability_review_status": skill.capability_review_status or "not_requested",
+        "capability_reviewed_by_user_id": skill.capability_reviewed_by_user_id,
+        "capability_reviewed_at": skill.capability_reviewed_at,
         "review_status": skill.review_status,
         "enabled": skill.enabled,
         "created_at": skill.created_at,
@@ -464,6 +481,28 @@ def skill_history(workspace_id: int, skill_id: str, limit: int = Query(default=5
     versions = db.query(models.SkillPackage).filter(models.SkillPackage.workspace_id == workspace_id, models.SkillPackage.slug == skill.slug).order_by(models.SkillPackage.created_at.desc()).limit(limit).all()
     events = db.query(models.SkillPackageAuditEvent).filter(models.SkillPackageAuditEvent.workspace_id == workspace_id, models.SkillPackageAuditEvent.skill_id.in_([item.id for item in versions])).order_by(models.SkillPackageAuditEvent.created_at.desc()).limit(limit).all()
     return {"slug": skill.slug, "versions": [_skill_summary(item) for item in versions], "events": [{"id": event.id, "skill_id": event.skill_id, "actor_user_id": event.actor_user_id, "event_type": event.event_type, "summary": event.summary, "metadata": event.metadata_json or {}, "created_at": event.created_at} for event in events]}
+
+@router.post("/{skill_id}/capabilities/review")
+def review_skill_capabilities(workspace_id: int, skill_id: str, payload: SkillCapabilityReviewRequest, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    """Approve a subset of allowlisted requests for this immutable skill version."""
+    _require_workspace_admin(db, workspace_id, user)
+    skill = _get_skill(db, workspace_id, skill_id)
+    requested = (skill.manifest_json or {}).get("capabilities", []) if isinstance(skill.manifest_json, dict) else []
+    if not requested:
+        raise HTTPException(status_code=400, detail="This skill does not request any supported capabilities")
+    approved = payload.approved_capabilities
+    if not set(approved).issubset(set(requested)):
+        raise HTTPException(status_code=422, detail="You can approve only capabilities declared by this skill version")
+    from datetime import datetime, timezone
+    skill.approved_capabilities_json = approved
+    skill.capability_review_status = "denied" if not approved else ("approved" if set(approved) == set(requested) else "partially_approved")
+    skill.capability_reviewed_by_user_id = user.id
+    skill.capability_reviewed_at = datetime.now(timezone.utc)
+    _record_skill_event(db, workspace_id, skill.id, user.id, "capabilities_reviewed", f"Reviewed requested capabilities for {skill.slug}", {"requested": requested, "approved": approved, "status": skill.capability_review_status})
+    db.commit()
+    db.refresh(skill)
+    return _skill_summary(skill)
+
 
 @router.post("/{skill_id}/enable")
 def enable_skill(
