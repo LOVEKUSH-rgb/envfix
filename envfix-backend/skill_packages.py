@@ -293,7 +293,7 @@ def parse_skill_archive(archive_bytes: bytes) -> ParsedSkillPackage:
                 if relative.lower().endswith(".wasm"):
                     if len(raw) > MAX_WASM_MODULE_BYTES:
                         raise SkillPackageError("WebAssembly module exceeds the 512 KB limit")
-                    if not raw.startswith(b"\\x00asm\\x01\\x00\\x00\\x00"):
+                    if not raw.startswith(b"\x00asm\x01\x00\x00\x00"):
                         raise SkillPackageError("A .wasm file must contain a valid WebAssembly binary")
                     files[relative] = "wasm-base64:" + base64.b64encode(raw).decode("ascii")
                 else:

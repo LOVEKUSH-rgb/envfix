@@ -22,7 +22,7 @@ def execute_wasm_module(module_bytes: bytes, input_value: dict[str, Any]) -> dic
     """
     if not isinstance(module_bytes, bytes) or not module_bytes or len(module_bytes) > MAX_WASM_MODULE_BYTES:
         raise SkillWasmError("WebAssembly module is missing or exceeds the 512 KB limit")
-    if not module_bytes.startswith(b"\\x00asm\\x01\\x00\\x00\\x00"):
+    if not module_bytes.startswith(b"\x00asm\x01\x00\x00\x00"):
         raise SkillWasmError("The selected module is not a valid WebAssembly binary")
     try:
         encoded = json.dumps(input_value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
