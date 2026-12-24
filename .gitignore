@@ -48,3 +48,5 @@ result.md
 test_output.log
 # envfix local index
 .envfix_index/
+
+envfix-backend/.envfix-web.pid

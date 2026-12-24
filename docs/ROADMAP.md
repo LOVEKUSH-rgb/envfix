@@ -2,6 +2,11 @@
 
 This roadmap describes intended direction, not a claim that every item is implemented.
 
+## Phase 0 — First usable local release
+
+- [ ] One-command Windows setup for the complete web/API/worker/PostgreSQL/Redis stack, with generated local secrets, health checks, safe stop/restart, and a documented first-run path (implementation in review).
+- [ ] Verify a real Windows smoke test: register, connect a verified-free model, chat, create a skill-backed task, inspect its timeline, and confirm no paid fallback.
+
 ## Phase 1 — Reliable model access
 
 - [x] OpenRouter provider connection and initial free catalog slice (verify current main).

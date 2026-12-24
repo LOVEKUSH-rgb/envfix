@@ -1,0 +1,33 @@
+name: Windows launcher syntax
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "scripts/**"
+      - ".github/workflows/windows-launcher.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "scripts/**"
+      - ".github/workflows/windows-launcher.yml"
+
+jobs:
+  powershell-parser:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse local launcher scripts
+        shell: pwsh
+        run: |
+          $files = @("scripts/start-local.ps1", "scripts/stop-local.ps1")
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              exit 1
+            }
+            Write-Host "PowerShell syntax valid: $file"
+          }
