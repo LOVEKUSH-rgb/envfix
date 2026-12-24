@@ -41,6 +41,10 @@ TOOL_REGISTRY = {
         "approval_required": False,
         "execution_available": True,
     },
+    "workspace.skills.execute": {
+        "description": "Run an approved WebAssembly skill with bounded fuel/memory and no host imports.",
+        "category": "skills", "risk": "compute", "approval_required": False, "execution_available": False,
+    },
     "workspace.skills.read": {
         "description": "Read one installed skill's metadata and bounded SKILL.md guidance.",
         "category": "skills",

@@ -7,6 +7,7 @@ script is imported, evaluated, extracted to disk or executed.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import base64
 from hashlib import sha256
 import json
 from io import BytesIO
@@ -22,10 +23,11 @@ import yaml
 MAX_ARCHIVE_BYTES = 5 * 1024 * 1024
 MAX_TOTAL_UNCOMPRESSED_BYTES = 5 * 1024 * 1024
 MAX_FILE_BYTES = 1024 * 1024
+MAX_WASM_MODULE_BYTES = 512 * 1024
 MAX_FILES = 100
 MAX_COMPRESSION_RATIO = 100
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-SKILL_CAPABILITIES = frozenset({"workspace.skills.read","workspace.tasks.list","workspace.tasks.read","workspace.tasks.events","workspace.projects.files.list","workspace.projects.files.read","workspace.projects.changes.stage"})
+SKILL_CAPABILITIES = frozenset({"workspace.skills.execute","workspace.skills.read","workspace.tasks.list","workspace.tasks.read","workspace.tasks.events","workspace.projects.files.list","workspace.projects.files.read","workspace.projects.changes.stage"})
 MAX_SKILL_CAPABILITIES = 8
 SECRET_FILE_NAMES = {".env", ".env.local", ".env.production", "id_rsa", "id_ed25519", "credentials.json"}
 SECRET_PATTERNS = (
@@ -120,6 +122,19 @@ def _read_manifest(skill_md: str) -> tuple[dict[str, Any], str]:
     unsupported = sorted(set(requested_capabilities) - SKILL_CAPABILITIES)
     if unsupported:
         raise SkillPackageError("Skill requests unsupported capabilities: " + ", ".join(unsupported))
+    runtime = manifest.get("runtime")
+    if runtime is not None:
+        if not isinstance(runtime, dict) or set(runtime) != {"type", "entrypoint"} or runtime.get("type") != "wasm":
+            raise SkillPackageError("Skill runtime must declare only type: wasm and a relative entrypoint")
+        entrypoint = runtime.get("entrypoint")
+        if not isinstance(entrypoint, str) or not entrypoint.lower().endswith(".wasm"):
+            raise SkillPackageError("WebAssembly runtime entrypoint must name a .wasm file")
+        try:
+            normalized = _safe_archive_path(entrypoint)
+        except SkillPackageError as exc:
+            raise SkillPackageError("WebAssembly runtime entrypoint must be a safe relative path") from exc
+        if normalized != entrypoint:
+            raise SkillPackageError("WebAssembly runtime entrypoint must use a normalized relative path")
     metadata = manifest.get("metadata") or {}
     if not isinstance(metadata, dict):
         raise SkillPackageError("Skill metadata must be a YAML mapping")
@@ -275,17 +290,29 @@ def parse_skill_archive(archive_bytes: bytes) -> ParsedSkillPackage:
             seen_paths.add(relative)
             try:
                 raw = archive.read(item)
-                text = raw.decode("utf-8")
+                if relative.lower().endswith(".wasm"):
+                    if len(raw) > MAX_WASM_MODULE_BYTES:
+                        raise SkillPackageError("WebAssembly module exceeds the 512 KB limit")
+                    if not raw.startswith(b"\x00asm\x01\x00\x00\x00"):
+                        raise SkillPackageError("A .wasm file must contain a valid WebAssembly binary")
+                    files[relative] = "wasm-base64:" + base64.b64encode(raw).decode("ascii")
+                else:
+                    files[relative] = raw.decode("utf-8")
             except (UnicodeDecodeError, RuntimeError, BadZipFile) as exc:
-                raise SkillPackageError(f"File '{name}' must be a readable UTF-8 text file") from exc
-            files[relative] = text
+                raise SkillPackageError(f"File '{name}' must be a readable UTF-8 text file or a valid .wasm module") from exc
             digest.update(relative.encode("utf-8"))
             digest.update(b"\0")
             digest.update(raw)
             digest.update(b"\0")
 
     manifest, version = _read_manifest(files["SKILL.md"])
-    all_text = "\n".join(files.values())
+    wasm_paths = [path for path in files if path.lower().endswith(".wasm")]
+    runtime = manifest.get("runtime")
+    if runtime is None and wasm_paths:
+        raise SkillPackageError("WebAssembly modules require an explicit runtime declaration in SKILL.md")
+    if runtime is not None and (runtime["entrypoint"] not in wasm_paths or len(wasm_paths) != 1):
+        raise SkillPackageError("The declared WebAssembly entrypoint must be the package's only .wasm module")
+    all_text = "\n".join(value for value in files.values() if not value.startswith("wasm-base64:"))
     for pattern in SECRET_PATTERNS:
         if pattern.search(all_text):
             raise SkillPackageError("Skill packages must not contain hard-coded credentials")

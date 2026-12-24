@@ -21,7 +21,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Skill package import and lifecycle foundations (verify current main).
 - [x] Workspace skill version history, immutable version uploads, review-before-enable lifecycle, and per-task version pinning.
 - [x] Allowlisted per-skill capability request manifests and workspace-admin review; approvals intersect with task-owner workspace grants. No code execution is enabled.
-- [ ] Isolated execution with resource/time limits (scripts remain inert until a separately isolated runtime is implemented and security-tested).
+- [x] Initial import-free WebAssembly runtime with fuel/memory/input/output bounds and dual approval gates; Python, shell, native binaries and WASI imports remain unsupported. Further hardening and agent/worker integration remain planned.
 - [x] Skill evaluations and compatibility checks (deterministic text-only checks; no code execution).
 - [x] Agent access to bounded, read-only packaged skill reference documents (scripts remain inert).
 - [ ] Private/team/public sharing and marketplace policies.
