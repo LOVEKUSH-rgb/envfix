@@ -1017,12 +1017,13 @@ def run(
             sig = generate_signature(error_text, category)
             backend_url = config.get("backend_url", "http://localhost:8000")
             import requests
+            safe_community_fix = _redact_fix_for_sharing(fix)
             requests.post(
                 f"{backend_url}/community/report",
                 json={
                     "signature": sig,
                     "category": category,
-                    "fix_command": fix,
+                    "fix_command": safe_community_fix,
                     "worked": worked
                 },
                 timeout=3
@@ -1486,6 +1487,13 @@ def index_cmd(
         console.print(f"[bold red]Indexing failed: {e}[/bold red]")
         raise typer.Exit(code=1)
 
+def _redact_fix_for_sharing(value):
+    """Redact model-generated commands before they leave the local machine."""
+    if isinstance(value, list):
+        return [redact_secrets(str(item)) for item in value]
+    return redact_secrets(str(value or ""))
+
+
 @app.command("share")
 def share_cmd(
     error_index: int = typer.Argument(0, help="The index of the error to share (0 is the most recent)."),
@@ -1515,8 +1523,10 @@ def share_cmd(
     # Redact secrets
     error_text = redact_secrets(entry.get("error_text", ""))
     original_command = redact_secrets(entry.get("original_command", ""))
-    diagnosis = entry.get("diagnosis", "")
-    fix = entry.get("fix_command", "")
+    diagnosis = redact_secrets(str(entry.get("diagnosis", "") or ""))
+    raw_fix = entry.get("fix_command", "")
+    safe_fix = _redact_fix_for_sharing(raw_fix)
+    fix = "\n".join(safe_fix) if isinstance(safe_fix, list) else safe_fix
     timestamp = entry.get("timestamp", datetime.now().isoformat())
     
     code_context = extract_context(error_text)
@@ -1530,7 +1540,8 @@ def share_cmd(
     report += f"## Error Output\n```text\n{error_text}\n```\n\n"
     
     if code_context:
-        report += f"## Relevant Code (`{code_context.filepath}`, lines {code_context.start_line}-{code_context.end_line})\n"
+        safe_filepath = redact_secrets(str(code_context.filepath))
+        report += f"## Relevant Code (`{safe_filepath}`, lines {code_context.start_line}-{code_context.end_line})\n"
         snippet = redact_secrets(code_context.snippet)
         report += f"```python\n{snippet}\n```\n\n"
         

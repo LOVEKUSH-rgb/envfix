@@ -21,6 +21,28 @@ PLAN_PRICE_ENV = {
     "business": "STRIPE_PRICE_ID_BUSINESS",
 }
 ALLOWED_PLANS = set(PLAN_PRICE_ENV)
+MAX_STRIPE_WEBHOOK_BYTES = 1024 * 1024
+
+
+async def _read_bounded_webhook_body(request: Request) -> bytes:
+    """Read Stripe's raw signed payload without buffering unbounded request data."""
+    declared = request.headers.get("content-length")
+    if declared:
+        try:
+            declared_size = int(declared)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid webhook content length") from exc
+        if declared_size < 0:
+            raise HTTPException(status_code=400, detail="Invalid webhook content length")
+        if declared_size > MAX_STRIPE_WEBHOOK_BYTES:
+            raise HTTPException(status_code=413, detail="Stripe webhook payload exceeds the 1 MB limit")
+
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_STRIPE_WEBHOOK_BYTES:
+            raise HTTPException(status_code=413, detail="Stripe webhook payload exceeds the 1 MB limit")
+        body.extend(chunk)
+    return bytes(body)
 
 
 class CheckoutRequest(BaseModel):
@@ -136,7 +158,7 @@ async def stripe_webhook(
         raise HTTPException(status_code=503, detail="Billing webhook is not configured")
     if not stripe_signature:
         raise HTTPException(status_code=400, detail="Missing Stripe signature")
-    payload = await request.body()
+    payload = await _read_bounded_webhook_body(request)
     try:
         event = stripe.Webhook.construct_event(payload, stripe_signature, secret)
     except (ValueError, stripe.SignatureVerificationError) as exc:

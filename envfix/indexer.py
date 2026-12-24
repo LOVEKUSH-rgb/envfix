@@ -32,9 +32,9 @@ SECRET_FILES_BLACKLIST = [
 ]
 
 
-def _update_gitignore():
-    """Ensure .envfix_index/ is in .gitignore."""
-    gitignore_path = ".gitignore"
+def _update_gitignore(project_root: str = "."):
+    """Ensure the target project's .gitignore excludes its local index."""
+    gitignore_path = Path(project_root).resolve() / ".gitignore"
     entry = f"{INDEX_DIR}/"
     if os.path.exists(gitignore_path):
         with open(gitignore_path, "r", encoding="utf-8") as f:
@@ -76,7 +76,8 @@ def _get_files_to_index(base_path: str) -> tuple[List[str], int, int]:
 
     def _is_allowed(filename: str, rel_dir: str = "") -> tuple[bool, str]:
         """Check if file matches extension and is not in hardcoded excludes or secrets."""
-        if any(exc in rel_dir.split(os.sep) for exc in HARDCODED_EXCLUDES):
+        relative_parts = rel_dir.replace("\\", "/").split("/")
+        if INDEX_DIR in relative_parts or any(exc in relative_parts for exc in HARDCODED_EXCLUDES):
             return False, "excluded"
         
         # Secret file exclusion
@@ -86,11 +87,11 @@ def _get_files_to_index(base_path: str) -> tuple[List[str], int, int]:
                 return False, "sensitive"
                 
         # Cloud credentials exclusion
-        if basename == "credentials" and ".aws" in rel_dir.split(os.sep):
+        if basename == "credentials" and ".aws" in relative_parts:
             return False, "sensitive"
 
         # Also check for hidden directories
-        for part in rel_dir.split(os.sep):
+        for part in relative_parts:
             if part.startswith(".") and part != "." and part != INDEX_DIR:
                 return False, "excluded"
                 
@@ -239,7 +240,7 @@ def build_index(path: str = ".", update: bool = False, client_instance=None) -> 
     index_dir_path = str(Path(abs_path) / INDEX_DIR)
     mtime_file_path = str(Path(abs_path) / MTIME_FILE)
 
-    _update_gitignore()
+    _update_gitignore(abs_path)
     
     files, skipped_large, skipped_sensitive = _get_files_to_index(abs_path)
     
@@ -275,8 +276,15 @@ def build_index(path: str = ".", update: bool = False, client_instance=None) -> 
             raise RuntimeError("chromadb is required for indexing.")
     else:
         client = client_instance
+    # A full rebuild starts from an empty collection so removed files and
+    # shortened files cannot leave stale chunks or duplicate-ID failures.
+    if not update:
+        try:
+            client.delete_collection("codebase")
+        except Exception:
+            pass
     collection = client.get_or_create_collection("codebase")
-    
+
     files_to_index = []
     
     for f in files:

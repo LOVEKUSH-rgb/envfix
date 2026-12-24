@@ -81,6 +81,29 @@ def test_registration_login_and_authenticated_overview(client):
     assert login.json()["token_type"] == "bearer"
 
 
+def test_additional_workspace_returns_a_working_team_api_key(client):
+    account = register(client)
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+
+    created = client.post(
+        "/auth/workspaces",
+        headers=headers,
+        json={"name": "Second Workspace"},
+    )
+    assert created.status_code == 201, created.text
+    payload = created.json()
+    assert payload["name"] == "Second Workspace"
+    assert payload["team"]["name"] == "Engineering"
+    assert len(payload["team"]["api_key"]) >= 40
+
+    identity = client.get(
+        "/teams/me",
+        headers={"X-API-Key": payload["team"]["api_key"]},
+    )
+    assert identity.status_code == 200, identity.text
+    assert identity.json()["workspace_id"] == payload["id"]
+
+
 def test_workspace_team_creation_is_scoped_to_membership(client):
     account = register(client)
     workspace_id = account["workspace"]["id"]
@@ -211,6 +234,18 @@ def test_stripe_webhook_rejects_invalid_signature(client, monkeypatch):
     )
     assert response.status_code == 400
 
+
+
+def test_stripe_webhook_rejects_oversized_payload_before_signature_parsing(client, monkeypatch):
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_example")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test_example")
+    response = client.post(
+        "/billing/webhook",
+        content=b"x" * (1024 * 1024 + 1),
+        headers={"Stripe-Signature": "t=1,v1=invalid"},
+    )
+    assert response.status_code == 413
+    assert "1 MB limit" in response.json()["detail"]
 
 
 def test_workspace_invitation_is_plan_limited_and_can_be_accepted(client, monkeypatch):

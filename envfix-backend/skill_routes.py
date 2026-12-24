@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import models
+from tool_authorization import authorize_workspace_tool_grant, ToolRateLimitExceeded
 from auth_routes import current_user
 from database import get_db
 from builtin_skills import BUILTIN_SKILLS, catalog_summary, find_builtin_skill
@@ -470,14 +471,32 @@ def execute_skill_wasm(workspace_id: int, skill_id: str, payload: SkillExecuteRe
         raise HTTPException(status_code=403, detail="This skill did not request WebAssembly execution capability")
     if "workspace.skills.execute" not in (skill.approved_capabilities_json or []):
         raise HTTPException(status_code=403, detail="A workspace admin has not approved WebAssembly execution for this skill version")
-    grant = db.query(models.WorkspaceToolGrant).filter(
-        models.WorkspaceToolGrant.workspace_id == workspace_id,
-        models.WorkspaceToolGrant.user_id == user.id,
-        models.WorkspaceToolGrant.tool_name == "workspace.skills.execute",
-        models.WorkspaceToolGrant.is_enabled.is_(True),
-    ).first()
-    if grant is None:
-        raise HTTPException(status_code=403, detail="An enabled workspace tool grant is required for this user")
+    try:
+        authorize_workspace_tool_grant(
+            db,
+            workspace_id,
+            user.id,
+            "workspace.skills.execute",
+            task_context={"skill_package_id": skill_id},
+            arguments={},
+        )
+    except ToolRateLimitExceeded as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    # Record the invocation before running the module so failed or expensive
+    # attempts also consume the grant's daily allowance.
+    db.add(models.ToolAuditEvent(
+        workspace_id=workspace_id,
+        actor_user_id=user.id,
+        tool_name="workspace.skills.execute",
+        event_type="tool.invoked",
+        summary="Approved WebAssembly skill execution requested.",
+        metadata_json={"skill_id": skill.id, "runtime": "wasm"},
+    ))
+    db.commit()
+
     import base64
     from skill_wasm_runtime import WASM_STORAGE_PREFIX, SkillWasmError, execute_wasm_module
     stored = (skill.files_json or {}).get(runtime.get("entrypoint")) if isinstance(skill.files_json, dict) else None

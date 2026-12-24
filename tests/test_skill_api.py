@@ -5,6 +5,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -15,6 +16,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 import auth_routes  # noqa: E402
+import models  # noqa: E402
 from database import Base, get_db  # noqa: E402
 from main import app  # noqa: E402
 
@@ -38,6 +40,7 @@ def client():
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    app.state.testing_session = testing_session
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
@@ -406,13 +409,55 @@ def test_wasm_execution_requires_all_three_gates(client, monkeypatch):
     reviewed = client.post(f"/api/workspaces/{workspace_id}/skills/{skill['id']}/capabilities/review", headers=headers, json={"approved_capabilities": ["workspace.skills.execute"]})
     assert reviewed.status_code == 200
     assert client.post(url, headers=headers, json={"input": {}}).status_code == 403
-    grant = client.post(f"/api/workspaces/{workspace_id}/tools/grants", headers=headers, json={"user_id": account["user"]["id"], "tool_name": "workspace.skills.execute", "enabled": True})
+    # A grant scoped to another skill must not authorize this package.
+    other_buffer = BytesIO()
+    with ZipFile(other_buffer, "w") as archive:
+        archive.writestr("other-tool/SKILL.md", """---
+name: other-tool
+description: A different skill package.
+---
+# Other tool
+""")
+    other_imported = import_skill(client, workspace_id, headers, other_buffer.getvalue())
+    assert other_imported.status_code == 201, other_imported.text
+    other_skill_id = other_imported.json()["id"]
+
+    grant_url = f"/api/workspaces/{workspace_id}/tools/grants"
+    grant_payload = {
+        "user_id": account["user"]["id"],
+        "tool_name": "workspace.skills.execute",
+        "enabled": True,
+        "skill_package_id": other_skill_id,
+        "max_invocations_per_day": 1,
+    }
+    grant = client.post(grant_url, headers=headers, json=grant_payload)
     assert grant.status_code == 200, grant.text
     monkeypatch.setattr(skill_wasm_runtime, "execute_wasm_module", lambda module, data: {"received": data})
+    wrong_scope = client.post(url, headers=headers, json={"input": {"answer": 42}})
+    assert wrong_scope.status_code == 403
+
+    grant_payload["skill_package_id"] = skill["id"]
+    updated_grant = client.post(grant_url, headers=headers, json=grant_payload)
+    assert updated_grant.status_code == 200, updated_grant.text
     success = client.post(url, headers=headers, json={"input": {"answer": 42}})
     assert success.status_code == 200, success.text
     assert success.json()["result"] == {"received": {"answer": 42}}
     assert success.json()["limits"]["host_imports"] == "none"
+
+    limited = client.post(url, headers=headers, json={"input": {"answer": 43}})
+    assert limited.status_code == 429
+
+    # Expiry is enforced by the same shared authorization helper.
+    with app.state.testing_session() as db:
+        saved_grant = db.query(models.WorkspaceToolGrant).filter(
+            models.WorkspaceToolGrant.workspace_id == workspace_id,
+            models.WorkspaceToolGrant.user_id == account["user"]["id"],
+            models.WorkspaceToolGrant.tool_name == "workspace.skills.execute",
+        ).first()
+        saved_grant.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
+    expired = client.post(url, headers=headers, json={"input": {"answer": 44}})
+    assert expired.status_code == 403
 
 
 def test_wasm_execution_input_rejects_secret_fields(client):

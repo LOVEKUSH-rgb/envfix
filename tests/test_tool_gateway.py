@@ -158,6 +158,21 @@ def test_approval_requires_grant_and_rejects_secret_fields(client):
     )
     assert secret.status_code == 422
 
+    for sensitive_key in (
+        "privateKey", "accessToken", "refreshToken", "clientSecret",
+        "x-api-key", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY",
+    ):
+        rejected = client.post(
+            f"/api/workspaces/{workspace_id}/tools/approvals",
+            headers=headers,
+            json={
+                "tool_name": "browser.navigate",
+                "arguments": {"url": "https://example.com", sensitive_key: "opaque-secret-value-123456"},
+                "reason": "Open the documentation page for review.",
+            },
+        )
+        assert rejected.status_code == 422, sensitive_key
+
 
 def test_member_cannot_manage_grants_or_read_workspace_audit(client):
     owner, owner_headers = register(client, "tool-owner2@example.com", "Role Workspace")

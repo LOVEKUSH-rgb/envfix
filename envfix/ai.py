@@ -282,10 +282,10 @@ def _parse_response(raw: str) -> DiagnosisResult:
     )
 
 
-def _clean_fix(fix: str) -> str:
+def _clean_fix(fix: str | list[str]) -> str | list[str]:
     """
-    Strip markdown/shell formatting artefacts from the fix command and
-    normalise Windows-incompatible patterns.
+    Strip markdown/shell formatting artefacts from one command or a cached
+    list of commands, and normalise Windows-incompatible patterns.
 
     LLMs often wrap commands in backticks (`` `cmd` ``) or fenced code blocks.
     Running `` `pip install torch` `` on Windows will fail because the backtick
@@ -294,6 +294,10 @@ def _clean_fix(fix: str) -> str:
     Also replaces bare 'pip install' with 'python -m pip install' because pip
     is often not on the Windows PATH even when python is.
     """
+    if isinstance(fix, list):
+        cleaned = [_clean_fix(item) for item in fix if isinstance(item, str)]
+        return cleaned or ["NONE"]
+
     # Strip surrounding backticks: `cmd` → cmd  or ```cmd``` → cmd
     fix = fix.strip()
     fix = re.sub(r'^`+|`+$', '', fix).strip()
