@@ -34,7 +34,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Workspace memory and retrieval foundations.
 - [x] Durable task checkpoints and initial resume behavior.
 - [ ] Planner/executor/verifier roles with explicit budgets.
-- [x] Checkpointed agent model responses and bounded tool results across worker retries; completed skill results are reused after their checkpoint commits. A crash between a pure, host-isolated Wasm computation and its checkpoint may safely recompute it. Dedicated execution isolation remains planned.
+- [x] Checkpointed agent model responses and bounded tool results across worker retries; completed skill results are reused after their checkpoint commits. A crash between a pure, host-isolated Wasm computation and its checkpoint may safely recompute it.
+- [x] Run each durable agent task in a spawned, killable child process; monitor cancellation/lease ownership, enforce wall-clock timeout, apply POSIX per-child CPU/memory limits and Docker worker-container quotas. Per-task container isolation remains future work.
 - [x] Agent project context, bounded file reads, and staged file proposals with separate admin approval.
 - [ ] Human checkpoints, cancellation, retry, and event timeline.
 

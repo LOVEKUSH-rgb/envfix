@@ -8,6 +8,22 @@ Default branch: `main`
 
 Build EnvFix into a reliable AI work platform while preserving its local-first developer diagnostics CLI. The near-term user priority is one hub for discovering and using free API models without accidental paid usage.
 
+## Implementation milestone: Dedicated agent child-process execution (PR #49 pending)
+
+- Each durable agent task runs in a spawned, killable child process, separate from the worker parent and API process.
+- The worker parent retains lease heartbeats and completion ownership; it monitors persisted cancellation and lease ownership and kills the child when ownership is lost.
+- Agent execution has a configurable wall-clock timeout. POSIX child processes apply configurable CPU-time and address-space limits.
+- Docker Compose adds worker container CPU, memory and PID limits, drops capabilities, enables no-new-privileges and bounds temporary storage.
+- Native Windows supports process isolation and timeout termination; OS-level per-child CPU/memory quotas require Docker Compose/Linux.
+- This is not per-task container isolation or a general sandbox for arbitrary hostile code.
+
+## Completed milestone: Checkpointed agent retry recovery (PR #48 merged)
+
+- PR #48 merged on 2026-12-24; merge commit `0dabd3545eb875534426d8f40d1d890ef7ef3a99`.
+- Post-merge Tests workflow run `51615837557` succeeded.
+- Bounded model responses and tool results are persisted before processing/continuing; a new worker lease reuses completed checkpoints instead of repeating those completed calls.
+- A pure Wasm computation can be recomputed if a process crashes after computation but before its checkpoint commits; exactly-once is not claimed for that narrow window.
+
 ## Completed milestone: Import-free WebAssembly skill execution (PR #46 merged)
 
 - PR #46 merged on 2026-12-24; merge commit `2111da234db9407c0398e1a5c105eeff230df935`.

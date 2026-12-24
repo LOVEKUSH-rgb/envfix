@@ -76,6 +76,16 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
+    init: true
+    mem_limit: ${ENVFIX_WORKER_CONTAINER_MEMORY:-1536m}
+    cpus: ${ENVFIX_WORKER_CONTAINER_CPUS:-1.5}
+    pids_limit: ${ENVFIX_WORKER_CONTAINER_PIDS:-128}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
 
 volumes:
   postgres_data:
