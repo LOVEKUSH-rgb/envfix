@@ -13,6 +13,7 @@ READ_ONLY_AGENT_TOOLS = {
     "workspace.skills.execute",
     "workspace.tasks.events",
     "workspace.projects.files.list",
+    "workspace.projects.files.search",
     "workspace.projects.files.read",
     "workspace.projects.changes.stage",
 }
@@ -53,6 +54,11 @@ def invoke_agent_read_tool(db, workspace_id: int, user_id: int, tool_name: str, 
             if arguments: raise ValueError("Project file listing takes no arguments")
             rows = db.query(models.WorkspaceProjectFile).filter_by(project_id=project_id).order_by(models.WorkspaceProjectFile.path.asc()).limit(100).all()
             result = [{"path":x.path,"version":x.version,"size_bytes":len(x.content.encode("utf-8")),"sha256":x.sha256_digest} for x in rows]
+        elif tool_name == "workspace.projects.files.search":
+            if set(arguments) != {"query"}:
+                raise ValueError("query is required")
+            from project_workspace_routes import search_project_files
+            result = search_project_files(db, project_id, arguments.get("query"))
         elif tool_name == "workspace.projects.files.read":
             if set(arguments)!={"path"}: raise ValueError("path is required")
             path=arguments.get("path")

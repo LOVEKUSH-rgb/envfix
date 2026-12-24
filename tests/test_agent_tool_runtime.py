@@ -149,9 +149,10 @@ def test_agent_project_tools_are_scoped_and_stage_without_applying(tool_db):
     db.add(project)
     db.add(models.WorkspaceProjectFile(id="agent-project-file-1",project_id=project.id,path="README.md",content="# Original\\n",sha256_digest="a"*64,version=1,updated_by_user_id=user.id))
     db.commit()
-    for name in ("workspace.projects.files.list","workspace.projects.files.read","workspace.projects.changes.stage"): grant(db,user,workspace,name)
+    for name in ("workspace.projects.files.list","workspace.projects.files.search","workspace.projects.files.read","workspace.projects.changes.stage"): grant(db,user,workspace,name)
     context={"project_id":project.id}
     assert invoke_agent_read_tool(db,workspace.id,user.id,"workspace.projects.files.list",{},context)[0]["path"]=="README.md"
+    assert invoke_agent_read_tool(db,workspace.id,user.id,"workspace.projects.files.search",{"query":"Original"},context)[0]["line_number"]==1
     assert invoke_agent_read_tool(db,workspace.id,user.id,"workspace.projects.files.read",{"path":"README.md"},context)["content"]=="# Original\\n"
     staged=invoke_agent_read_tool(db,workspace.id,user.id,"workspace.projects.changes.stage",{"title":"Improve project readme","reason":"Clarify the project setup instructions.","changes":[{"path":"README.md","content":"# Updated\\n","expected_version":1}]},context)
     assert staged["status"]=="pending"

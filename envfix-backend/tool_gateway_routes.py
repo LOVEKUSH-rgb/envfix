@@ -61,6 +61,7 @@ TOOL_REGISTRY = {
         "execution_available": True,
     },
     "workspace.projects.files.list": {"description":"List bounded file metadata for the project selected on this agent task.","category":"files","risk":"read","approval_required":False,"execution_available":True},
+    "workspace.projects.files.search": {"description":"Search bounded text snippets in safe project files selected on this agent task.","category":"files","risk":"read","approval_required":False,"execution_available":True},
     "workspace.projects.files.read": {"description":"Read one bounded text file from the project selected on this agent task.","category":"files","risk":"read","approval_required":False,"execution_available":True},
     "workspace.projects.changes.stage": {"description":"Stage agent-proposed project changes for separate admin approval; does not apply them.","category":"files","risk":"write","approval_required":False,"execution_available":True},
     "workspace.files.write": {

@@ -131,6 +131,38 @@ def test_project_change_requires_different_admin_approval_and_creates_revision(c
     assert history.json()[0]["version"] == 1
 
 
+def test_project_file_search_is_workspace_scoped_and_bounded(client):
+    owner, headers = register(client, "project-search@example.com", "Search Workspace")
+    _, outsider_headers = register(client, "project-search-outsider@example.com", "Other Workspace")
+    workspace_id = owner["workspace"]["id"]
+    project_id = create_project(client, workspace_id, headers)
+    staged = stage(client, workspace_id, project_id, headers, content="alpha\nbeta important setting\nomega\n")
+    assert staged.status_code == 201, staged.text
+    approved = client.post(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/change-requests/{staged.json()['id']}/approve",
+        headers=headers,
+    )
+    assert approved.status_code == 200
+    found = client.get(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/files/search?q=important",
+        headers=headers,
+    )
+    assert found.status_code == 200
+    assert found.json()["results"][0]["path"] == "README.md"
+    assert found.json()["results"][0]["line_number"] == 2
+    assert "important" in found.json()["results"][0]["snippet"]
+    too_short = client.get(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/files/search?q=x",
+        headers=headers,
+    )
+    assert too_short.status_code == 422
+    forbidden = client.get(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/files/search?q=important",
+        headers=outsider_headers,
+    )
+    assert forbidden.status_code == 404
+
+
 def test_change_request_uses_optimistic_version_and_blocks_unsafe_paths(client):
     owner, headers = register(client, "project-validation@example.com", "Validation Workspace")
     workspace_id = owner["workspace"]["id"]

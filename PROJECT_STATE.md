@@ -4,6 +4,14 @@ Last verified update: 2026-12-24 (UTC)
 Repository: https://github.com/LOVEKUSH-rgb/envfix
 Default branch: `main`
 
+## Implementation milestone: Bounded project file search (PR pending)
+
+- Added authenticated project-file search for workspace members and agents, returning short line snippets from database-backed project text only.
+- Search is bounded to 500 files, 2 MiB scanned text, 20 results, and a 2-120 character query; unsafe credential/environment paths are excluded through the shared path validator.
+- Agent search requires the explicit workspace.projects.files.search grant and the task's selected project scope; results remain untrusted data.
+- Added a project workspace search UI and regression tests for matching, query validation, workspace isolation, and agent tool access.
+- Implementation is proposed on feature/agent-project-file-search; CI status is pending. Do not treat this as merged until verified.
+
 ## Product objective
 
 Build EnvFix into a reliable AI work platform while preserving its local-first developer diagnostics CLI. The near-term user priority is one hub for discovering and using free API models without accidental paid usage.
