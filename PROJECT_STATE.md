@@ -8,7 +8,22 @@ Default branch: `main`
 
 Build EnvFix into a reliable AI work platform while preserving its local-first developer diagnostics CLI. The near-term user priority is one hub for discovering and using free API models without accidental paid usage.
 
-## Implementation milestone: Per-skill capability requests and approval (PR pending)
+## Completed milestone: Import-free WebAssembly skill execution (PR #46 merged)
+
+- PR #46 merged on 2026-12-24; merge commit `2111da234db9407c0398e1a5c105eeff230df935`.
+- Post-merge Tests workflow run `51612636547` succeeded.
+- Skills may package one explicitly declared WebAssembly module. The Wasmtime runtime rejects host imports and applies fuel, memory, module, input/output and concurrency bounds.
+- Manual Skill Manager execution requires an enabled, risk-clear skill, per-version admin approval and the invoking user's independent `workspace.skills.execute` grant.
+- This is constrained compute, not a guarantee against Wasmtime vulnerabilities or a separate OS process boundary.
+
+## Next implementation milestone: Agent-integrated WebAssembly skill calls (PR in progress)
+
+- Add `workspace.skills.execute` to the bounded agent tool loop.
+- Only the task's selected immutable skill version can run; require manifest request, admin approval and task-owner grant.
+- Use typed JSON input, the existing bounded Wasmtime runtime, cancellation checks and metadata-only audit.
+- Dedicated worker isolation and idempotent tool checkpoints remain future hardening.
+
+## Implementation milestone: Per-skill capability requests and approval
 
 - Skill manifests may request only a fixed allowlist of workspace capabilities; unknown, duplicate, or unsafe declarations are rejected during parsing.
 - Workspace owners/admins can approve a subset for each immutable skill version. Decisions are audited and visible in the skill manager.
@@ -38,6 +53,11 @@ Build EnvFix into a reliable AI work platform while preserving its local-first d
 - Workspace admins can upload a new immutable version from the skill card; the backend enforces the same slug and stores the new version disabled for review.
 - Existing versions remain unchanged; tasks continue to pin a specific skill package ID/version.
 - Imported content is rendered with textContent and is never interpreted as HTML or executed.
+
+## Completed milestone: Chat-to-Agent Skill Execution
+
+- PR #38 merged; durable agent tasks can be launched from chat with a selected skill, optional workspace memory and bounded orchestration.
+- The current agent runtime is being extended with approved WebAssembly skill calls.
 
 ## Active milestone: Chat-to-Agent Skill Execution
 
@@ -140,7 +160,7 @@ These are a continuity index, not a substitute for checking the current implemen
 4. Safe free-only routing across providers only where price/quota eligibility is verifiable; no paid fallback.
 5. Connection testing and usage/limit dashboards; distinguish EnvFix-observed usage from provider-reported quota.
 6. Durable workflow builder and resumable agent execution beyond single model-response checkpoints.
-7. Skills system: versions, permissions, sandboxed execution, evaluations, sharing, marketplace.
+7. Skills system: dedicated worker/process isolation, checkpointed skill-call recovery, evaluations, sharing, marketplace.
 8. Production hardening: rate limits, tenant isolation, secret rotation, observability, backup/restore, deployment docs, cost controls.
 
 ## Owner preferences
@@ -154,8 +174,8 @@ These are a continuity index, not a substitute for checking the current implemen
 
 ## Resume procedure
 
-1. Read `AGENTS.md`.
-2. Check PR #32 status and current head SHA.
+1. Read `AGENTS.md`, `PROJECT_STATE.md`, and `docs/DECISIONS.md`.
+2. Check the active feature PR and current head SHA.
 3. Inspect latest Actions runs for that exact head.
 4. If open, retrieve failed logs and fix the root cause.
 5. If merged, verify post-merge CI and advance to the next milestone.

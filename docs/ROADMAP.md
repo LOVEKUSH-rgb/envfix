@@ -21,7 +21,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Skill package import and lifecycle foundations (verify current main).
 - [x] Workspace skill version history, immutable version uploads, review-before-enable lifecycle, and per-task version pinning.
 - [x] Allowlisted per-skill capability request manifests and workspace-admin review; approvals intersect with task-owner workspace grants. No code execution is enabled.
-- [x] Initial import-free WebAssembly runtime with fuel/memory/input/output bounds and dual approval gates; Python, shell, native binaries and WASI imports remain unsupported. Further hardening and agent/worker integration remain planned.
+- [x] Initial import-free WebAssembly runtime with fuel/memory/input/output bounds and dual approval gates; Python, shell, native binaries and WASI imports remain unsupported.
+- [x] Agent tool-loop integration for selected, approved WebAssembly skills; exact JSON input, selected-version pinning, workspace grant checks, cancellation checks around execution, and metadata-only audit. Dedicated worker/process isolation and resumable tool checkpoints remain planned.
 - [x] Skill evaluations and compatibility checks (deterministic text-only checks; no code execution).
 - [x] Agent access to bounded, read-only packaged skill reference documents (scripts remain inert).
 - [ ] Private/team/public sharing and marketplace policies.
@@ -33,7 +34,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Workspace memory and retrieval foundations.
 - [x] Durable task checkpoints and initial resume behavior.
 - [ ] Planner/executor/verifier roles with explicit budgets.
-- [ ] Checkpointed tool execution and recovery across multi-step workflows.
+- [ ] Checkpointed tool execution and recovery across multi-step workflows, including idempotent recovery of completed skill calls.
 - [x] Agent project context, bounded file reads, and staged file proposals with separate admin approval.
 - [ ] Human checkpoints, cancellation, retry, and event timeline.
 

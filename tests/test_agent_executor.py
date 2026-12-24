@@ -348,3 +348,37 @@ def test_executor_memory_is_opt_in_and_returns_empty_provenance(executor_db, mon
     assert result["workspace_memory"]["enabled"] is False
     assert result["workspace_memory"]["selected_count"] == 0
     assert db.query(models.AgentTaskEvent).filter_by(event_type="memory.retrieved").count() == 0
+
+
+def test_executor_routes_approved_wasm_skill_tool_call_and_returns_result(executor_db, monkeypatch):
+    import agent_tool_runtime
+    import skill_wasm_runtime
+    db, workspace_id, user_id, connection_id, skill_id = executor_db
+    skill = db.query(models.SkillPackage).filter_by(id=skill_id).one()
+    skill.manifest_json = {"capabilities":["workspace.skills.execute"],"runtime":{"type":"wasm","entrypoint":"module.wasm"}}
+    skill.files_json = {"SKILL.md":"# Skill","module.wasm":"wasm-base64:AAECAw=="}
+    skill.approved_capabilities_json = ["workspace.skills.execute"]
+    db.add(models.WorkspaceToolGrant(
+        id="executor-wasm-grant",workspace_id=workspace_id,user_id=user_id,
+        tool_name="workspace.skills.execute",granted_by_user_id=user_id,is_enabled=True,
+    ))
+    db.commit()
+    calls=[]
+    async def fake_call(provider,api_key,model,prompt,max_output_tokens,temperature,system_prompt=None):
+        calls.append(prompt)
+        if len(calls)==1:
+            return '{"action":"tool_call","tool_name":"workspace.skills.execute","arguments":{"input":{"value":7}}}',20,5
+        return '{"action":"final","content":"The skill returned 8."}',20,5
+    monkeypatch.setattr(agent_executor,"_call_provider",fake_call)
+    monkeypatch.setattr(skill_wasm_runtime,"execute_wasm_module",lambda module,value:{"value":value["value"]+1})
+    result=agent_executor.execute_model_task({
+        "id":"task-agent-wasm","workspace_id":workspace_id,"created_by_user_id":user_id,
+        "provider_connection_id":connection_id,"skill_package_id":skill_id,
+        "title":"Use the approved skill","goal":"Transform the supplied value.","context":{},"max_steps":2,
+    },db)
+    assert result["content"]=="The skill returned 8."
+    assert result["tool_calls"]==[{"tool_name":"workspace.skills.execute","status":"succeeded"}]
+    assert '"value": 8' in calls[1]
+    with pytest.raises(ValueError, match="credential or secret fields"):
+        agent_tool_runtime.invoke_agent_read_tool(db, workspace_id, user_id, "workspace.skills.execute", {"input":{"api_key":"should-not-pass"}}, {"skill_package_id":skill_id})
+    assert db.query(models.ToolAuditEvent).filter_by(event_type="agent.skill_execution_succeeded").count()==1
