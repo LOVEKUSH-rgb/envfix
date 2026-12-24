@@ -22,7 +22,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [ ] Skill registry, version pinning, update review.
 - [ ] Permission/capability manifest per skill.
 - [ ] Isolated execution with resource/time limits.
-- [ ] Skill tests, evaluations, and compatibility metadata.
+- [x] Skill evaluations and compatibility checks (deterministic text-only checks; no code execution).
+- [x] Agent access to bounded, read-only packaged skill reference documents (scripts remain inert).
 - [ ] Private/team/public sharing and marketplace policies.
 - [ ] Install, disable, rollback, and audit UX.
 

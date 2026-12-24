@@ -14,6 +14,15 @@ Build EnvFix into a reliable AI work platform while preserving its local-first d
 - Persistent user-owned conversations and ordered messages; cloud gateway and local Ollama chat; bounded history; conversation privacy and usage metadata.
 - Pre-merge and post-merge test workflows passed across Python 3.10, 3.11 and 3.12 (322 tests per matrix job).
 
+## Implementation milestone: Reference-aware skill execution (PR #43 open; CI pending)
+
+- Durable agent tasks select a specific immutable skill package version by its workspace skill ID.
+- Agents receive the selected skill's untrusted SKILL.md guidance and a bounded index of packaged reference documents.
+- The granted `workspace.skills.read` tool reads only enabled, risk-clear skill packages in the current workspace.
+- Reference access is restricted to text documentation/data formats (Markdown, TXT, JSON, YAML, CSV, TOML), with path traversal rejected and each response bounded to 8,000 characters.
+- Scripts and code files remain inert and are never executed. Skill declarations do not grant additional permissions.
+- Tool reads are audited through the existing workspace tool audit log.
+
 ## Active milestone: Chat-to-Agent Skill Execution
 
 - Connect chat to durable agent tasks, enabled skills, optional workspace memory and bounded multi-agent orchestration.
