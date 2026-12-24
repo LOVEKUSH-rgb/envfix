@@ -159,9 +159,21 @@ These are a continuity index, not a substitute for checking the current implemen
 - Post-merge Tests workflow run `51601210129` succeeded.
 - Admin-only on-demand model-list checks for OpenAI, Anthropic, Gemini, Groq and OpenRouter; no generation tokens consumed; credentials and raw provider responses remain private.
 
-## Next milestone: Strict Free-only Chat Controls
+## Completed milestone: Strict Free-only Chat Controls
 
 - Add explicit free-only direct-chat mode backed by server-side validation.
 - Only verified OpenRouter free router or currently catalog-verified `:free` variants are eligible; no paid fallback.
 - Ignore editable connection price metadata for live-verified `:free` variants and record zero hosted token price.
-- Durable agent tasks remain outside this guarantee until their entire routing path is free-only constrained.
+- PR #42 extends the same persisted, revalidated no-paid-fallback policy to durable agent tasks; the implementation is under CI review.
+
+
+## Implementation milestone: Free-only durable agent execution (PR #42 open; CI passed; awaiting owner merge)
+
+- Extend the explicit no-paid-fallback guarantee from direct chat to durable agent tasks.
+- Persist the free-only policy and selected model on the durable task so the worker cannot lose the user's intent.
+- Require an explicitly selected OpenRouter connection; automatic routing and non-OpenRouter providers are rejected in free-only mode.
+- Verify OpenRouter free eligibility at task creation and again in the worker immediately before execution.
+- Reuse the verified free model for every specialist/tool-loop model call; never add paid fallback candidates.
+- Override editable provider price metadata with catalog-verified zero model-token prices for free-only task accounting.
+- Surface the same free-only setting in chat-launched agent tasks and the durable task form.
+- Provider rate limits, outages and account-level restrictions can still prevent completion; zero published token price is not a quota guarantee.

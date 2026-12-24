@@ -12,6 +12,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1] / "envfix-backend"
 sys.path.insert(0, str(BACKEND_DIR))
 
 import auth_routes  # noqa: E402
+import execution_routes  # noqa: E402
 from database import Base, get_db  # noqa: E402
 from main import app  # noqa: E402
 
@@ -230,6 +231,81 @@ def test_task_can_opt_into_multi_agent_orchestration(client):
     )
     assert detail.status_code == 200
     assert detail.json()["orchestration_enabled"] is True
+
+
+def test_free_only_agent_task_persists_verified_model_and_allows_zero_price_budget(client, monkeypatch):
+    from cryptography.fernet import Fernet
+    monkeypatch.setenv("ENVFIX_CREDENTIAL_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
+    account, headers = register(client, "free-agent-task@example.com")
+    workspace_id = account["workspace"]["id"]
+    provider = client.post(
+        f"/api/workspaces/{workspace_id}/providers",
+        headers=headers,
+        json={
+            "provider": "openrouter", "label": "OpenRouter free",
+            "default_model": "openrouter/free", "api_key": "sk-or-fake-agent-key-123456",
+            "input_cost_per_million_usd": 9.0, "output_cost_per_million_usd": 19.0,
+        },
+    )
+    assert provider.status_code == 201, provider.text
+
+    async def verify(model_id):
+        return model_id == "openrouter/free"
+    monkeypatch.setattr(execution_routes, "is_currently_free_openrouter_model", verify)
+
+    payload = create_payload()
+    payload.update({
+        "provider_connection_id": provider.json()["id"],
+        "model": "openrouter/free",
+        "free_only": True,
+        "budget_limit_usd": 0.01,
+    })
+    created = client.post(f"/api/workspaces/{workspace_id}/tasks", headers=headers, json=payload)
+    assert created.status_code == 201, created.text
+    task = created.json()
+    assert task["free_only"] is True
+    assert task["model_override"] == "openrouter/free"
+    assert task["provider_connection_id"] == provider.json()["id"]
+    assert task["events"][0]["payload"]["free_only"] is True
+    assert task["events"][0]["payload"]["model"] == "openrouter/free"
+
+
+def test_free_only_agent_task_rejects_paid_provider_model_and_auto_routing(client, monkeypatch):
+    from cryptography.fernet import Fernet
+    monkeypatch.setenv("ENVFIX_CREDENTIAL_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
+    account, headers = register(client, "free-agent-reject@example.com")
+    workspace_id = account["workspace"]["id"]
+
+    openai = client.post(
+        f"/api/workspaces/{workspace_id}/providers", headers=headers,
+        json={"provider":"openai","label":"OpenAI","default_model":"gpt-test",
+              "api_key":"sk-fake-agent-key-123456"},
+    )
+    assert openai.status_code == 201, openai.text
+    payload = create_payload()
+    payload.update({"provider_connection_id":openai.json()["id"],"free_only":True})
+    rejected = client.post(f"/api/workspaces/{workspace_id}/tasks",headers=headers,json=payload)
+    assert rejected.status_code == 400
+    assert "no paid fallback" in rejected.json()["detail"]
+
+    openrouter = client.post(
+        f"/api/workspaces/{workspace_id}/providers", headers=headers,
+        json={"provider":"openrouter","label":"OpenRouter","default_model":"vendor/paid-model",
+              "api_key":"sk-or-fake-agent-key-123456"},
+    )
+    assert openrouter.status_code == 201, openrouter.text
+    async def verify(_model_id):
+        return False
+    monkeypatch.setattr(execution_routes, "is_currently_free_openrouter_model", verify)
+    payload.update({"provider_connection_id":openrouter.json()["id"],"model":"vendor/paid-model"})
+    rejected_model = client.post(f"/api/workspaces/{workspace_id}/tasks",headers=headers,json=payload)
+    assert rejected_model.status_code == 400
+    assert "currently verified" in rejected_model.json()["detail"]
+
+    payload.update({"auto_route":True,"provider_connection_id":None})
+    rejected_auto = client.post(f"/api/workspaces/{workspace_id}/tasks",headers=headers,json=payload)
+    assert rejected_auto.status_code == 400
+    assert "automatic routing" in rejected_auto.json()["detail"]
 
 
 def test_task_auto_routes_to_lowest_configured_cost_provider(client, monkeypatch):

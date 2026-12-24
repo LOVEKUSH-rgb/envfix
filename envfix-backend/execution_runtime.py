@@ -280,6 +280,8 @@ def run_task_once(
         "created_by_user_id": task.created_by_user_id,
         "provider_connection_id": task.provider_connection_id,
         "skill_package_id": task.skill_package_id,
+        "model_override": task.model_override,
+        "free_only": task.free_only,
         "budget_limit_usd": task.budget_limit_usd,
         "title": task.title,
         "goal": task.goal,

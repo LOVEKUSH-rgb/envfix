@@ -120,6 +120,76 @@ def test_executor_calls_model_with_selected_skill_and_records_usage(executor_db,
     assert usage.estimated_cost_usd == pytest.approx(0.0006)
 
 
+def test_free_only_executor_revalidates_model_and_uses_zero_catalog_cost(executor_db, monkeypatch):
+    db, workspace_id, user_id, _connection_id, skill_id = executor_db
+    free_connection = models.ProviderConnection(
+        id="executor-openrouter-free", workspace_id=workspace_id,
+        created_by_user_id=user_id, provider="openrouter", label="OpenRouter free",
+        default_model="vendor/model:free", input_cost_per_million_usd=12.0,
+        output_cost_per_million_usd=24.0,
+        encrypted_api_key=encrypt_provider_secret("sk-or-fake-agent-key-123456"),
+        key_hint="••••3456", is_enabled=True,
+    )
+    db.add(free_connection)
+    db.commit()
+    captured = {}
+
+    async def verify(model_id):
+        captured["verified_model"] = model_id
+        return True
+
+    async def fake_call(provider, api_key, model, prompt, max_output_tokens, temperature, system_prompt=None):
+        captured.update({"provider":provider,"model":model})
+        return "Free agent answer", 100, 50
+
+    monkeypatch.setattr(agent_executor, "is_currently_free_openrouter_model", verify)
+    monkeypatch.setattr(agent_executor, "_call_provider", fake_call)
+    result = agent_executor.execute_model_task({
+        "id":"task-free-only","workspace_id":workspace_id,"created_by_user_id":user_id,
+        "provider_connection_id":free_connection.id,"model_override":"vendor/model:free",
+        "free_only":True,"skill_package_id":skill_id,"budget_limit_usd":0.01,
+        "title":"Research competitors","goal":"Prepare a short evidence-based competitor brief.",
+        "context":{},"max_steps":1,
+    }, db)
+    assert captured["verified_model"] == "vendor/model:free"
+    assert captured["provider"] == "openrouter"
+    assert captured["model"] == "vendor/model:free"
+    assert result["free_only"] is True
+    assert result["usage"]["estimated_cost_usd"] == 0.0
+    usage = db.query(models.ModelUsage).filter_by(provider="openrouter").one()
+    assert usage.estimated_cost_usd == 0.0
+
+
+def test_free_only_executor_stops_if_model_loses_free_status(executor_db, monkeypatch):
+    db, workspace_id, user_id, _connection_id, _skill_id = executor_db
+    free_connection = models.ProviderConnection(
+        id="executor-openrouter-expired-free", workspace_id=workspace_id,
+        created_by_user_id=user_id, provider="openrouter", label="OpenRouter free",
+        default_model="vendor/model:free", input_cost_per_million_usd=1.0,
+        output_cost_per_million_usd=2.0,
+        encrypted_api_key=encrypt_provider_secret("sk-or-fake-agent-key-123456"),
+        key_hint="••••3456", is_enabled=True,
+    )
+    db.add(free_connection)
+    db.commit()
+
+    async def verify(_model_id):
+        return False
+
+    async def unexpected_call(*args, **kwargs):
+        raise AssertionError("Provider must not be called after free eligibility expires")
+
+    monkeypatch.setattr(agent_executor, "is_currently_free_openrouter_model", verify)
+    monkeypatch.setattr(agent_executor, "_call_provider", unexpected_call)
+    with pytest.raises(ValueError, match="no longer verified as free"):
+        agent_executor.execute_model_task({
+            "id":"task-expired-free","workspace_id":workspace_id,"created_by_user_id":user_id,
+            "provider_connection_id":free_connection.id,"model_override":"vendor/model:free",
+            "free_only":True,"title":"Research competitors",
+            "goal":"Prepare a short evidence-based competitor brief.","context":{},"max_steps":1,
+        }, db)
+
+
 def test_executor_rejects_task_budget_without_provider_prices(executor_db, monkeypatch):
     db, workspace_id, user_id, connection_id, skill_id = executor_db
     connection = db.query(models.ProviderConnection).filter_by(id=connection_id).one()
