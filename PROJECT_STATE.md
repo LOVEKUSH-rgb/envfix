@@ -298,3 +298,13 @@ These are a continuity index, not a substitute for checking the current implemen
 - Staging, administrator rejection, and administrator application append lifecycle events to the originating task timeline with project/request identifiers and file paths (never file contents).
 - Task timeline UI offers a review action for linked project-change events and displays the bounded diff using text-only rendering.
 - Existing project review endpoint access rules and separate approval gate remain authoritative. CI is required before merge.
+
+
+## Implementation milestone: Workspace model usage analytics (PR in progress)
+
+- The model usage endpoint retains its existing bounded recent-request response and adds a separate rolling 1–90 day aggregate.
+- Period totals, daily trends and provider breakdowns are computed server-side across the full selected period, not just the latest 50 displayed requests.
+- Priced and unpriced request counts remain explicit; partial estimates are never presented as complete costs.
+- The workspace model workbench displays a 30-day summary, daily token trend, provider breakdown and recent request details.
+- Regression tests cover aggregate totals beyond the recent-item limit, period validation and workspace isolation.
+- Hosted API cost is an estimate based on configured or verified token rates; this view does not measure local hardware/electricity costs or provider quota remaining.

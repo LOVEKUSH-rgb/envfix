@@ -20,7 +20,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Launch durable cloud agent tasks directly from chat with enabled skills, optional workspace memory, bounded orchestration, task status polling and usage results.
 - [x] On-demand provider connection health checks for OpenAI, Anthropic, Gemini, Groq and OpenRouter (model-list request only; no generation tokens; admin-only).
 - [x] Free-only routing with strict no-paid-fallback policy for direct chat and durable agent tasks (OpenRouter only; task creation and worker revalidate live eligibility).
-- [ ] Usage, rate-limit, and provider quota views with clear provenance.
+- [x] Rolling 1–90 day hosted model usage aggregates with daily/provider breakdowns and explicit priced vs unpriced request counts; recent request details remain separately bounded.
+- [ ] Provider-reported rate-limit and quota views with clear provenance.
 
 ## Phase 2 — Skills as portable capabilities
 

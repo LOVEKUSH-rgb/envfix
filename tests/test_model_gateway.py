@@ -343,3 +343,56 @@ def test_free_only_mode_rejects_non_openrouter_connections(client):
     assert "no paid fallback" in result.json()["detail"]
 
 
+
+
+def test_usage_summary_aggregates_period_beyond_recent_request_limit(client, monkeypatch):
+    account, headers = register(client, "model-usage-summary@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = create_connection(client, workspace_id, headers)
+
+    async def fake_call(provider, api_key, model, prompt, max_output_tokens, temperature):
+        return "A test answer", 20, 5
+
+    monkeypatch.setattr(model_gateway, "_call_provider", fake_call)
+    for model in ["test-model-a", "test-model-b", "test-model-c"]:
+        response = client.post(
+            f"/api/workspaces/{workspace_id}/models/generate",
+            headers=headers,
+            json={"connection_id": connection["id"], "model": model, "prompt": "usage test"},
+        )
+        assert response.status_code == 200, response.text
+
+    usage = client.get(
+        f"/api/workspaces/{workspace_id}/models/usage?limit=1&days=30",
+        headers=headers,
+    )
+    assert usage.status_code == 200, usage.text
+    data = usage.json()
+    assert data["returned"] == 1
+    assert data["total_tokens"] == 25  # Existing recent-item totals remain backward compatible.
+    assert data["period"]["request_count"] == 3
+    assert data["period"]["total_tokens"] == 75
+    assert data["period"]["priced_requests"] == 3
+    assert data["period"]["unpriced_requests"] == 0
+    assert data["period"]["cost_estimates_complete"] is True
+    assert len(data["daily"]) == 1
+    assert data["daily"][0]["requests"] == 3
+    assert data["daily"][0]["total_tokens"] == 75
+    assert data["providers"][0]["provider"] == "openai"
+    assert data["providers"][0]["requests"] == 3
+
+
+def test_usage_summary_validates_period_and_preserves_workspace_isolation(client):
+    account, headers = register(client, "model-usage-period@example.com")
+    workspace_id = account["workspace"]["id"]
+    invalid = client.get(
+        f"/api/workspaces/{workspace_id}/models/usage?days=365",
+        headers=headers,
+    )
+    assert invalid.status_code == 422
+    _, outsider_headers = register(client, "model-usage-period-outsider@example.com")
+    denied = client.get(
+        f"/api/workspaces/{workspace_id}/models/usage?days=30",
+        headers=outsider_headers,
+    )
+    assert denied.status_code == 404
