@@ -4,7 +4,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 
 ## Phase 0 — First usable local release
 
-- [ ] One-command Windows setup for the complete web/API/worker/PostgreSQL/Redis stack, with generated local secrets, health checks, safe stop/restart, and a documented first-run path (implementation in review).
+- [x] One-command Windows setup for the complete web/API/worker/PostgreSQL/Redis stack, generated local secrets, API health wait, safe stop/restart, and documented first-run path (PR #56 merged).
+- [ ] Add repeatable local stack smoke verification for containers, PostgreSQL, Redis, API schema and frontend (PR #57 in progress).
 - [ ] Verify a real Windows smoke test: register, connect a verified-free model, chat, create a skill-backed task, inspect its timeline, and confirm no paid fallback.
 
 ## Phase 1 — Reliable model access
