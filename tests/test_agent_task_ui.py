@@ -24,3 +24,12 @@ def test_task_history_exposes_retry_cancellation_timeline_and_checkpoints():
     assert "Last heartbeat:" in html
     assert "Completed checkpoints" in html
     assert 'setInterval(()=>{if(document.visibilityState==="visible")refreshTasks()},5000)' in html
+
+
+def test_task_control_center_exposes_human_approval_decisions():
+    html = (Path(__file__).resolve().parents[1] / "envfix-web" / "index.html").read_text(encoding="utf-8")
+    assert 'api(base+"/approvals")' in html
+    assert '"/approvals/"+encodeURIComponent(approval.id)+"/decision"' in html
+    assert "Approve exact action" in html
+    assert "Reject action" in html
+    assert "Waiting for your approval" in html

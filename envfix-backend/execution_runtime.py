@@ -143,16 +143,24 @@ def complete_task(
     now = utcnow()
     cancelled = task.status == "cancel_requested"
     previous_status = task.status
-    task.status = "cancelled" if cancelled else "succeeded"
-    task.result_json = None if cancelled else result_json
-    task.completed_at = now
+    waiting_approval = result_json.get("__task_status") == "waiting_approval" and not cancelled
+    if waiting_approval:
+        task.status = "waiting_approval"
+        task.result_json = None
+        task.completed_at = None
+        approval_id = result_json.get("approval_id")
+        _event(db, task, "task.waiting_approval", "Agent paused and is waiting for a human approval decision.", {"approval_id": str(approval_id)[:36]} if approval_id else {})
+    else:
+        task.status = "cancelled" if cancelled else "succeeded"
+        task.result_json = None if cancelled else result_json
+        task.completed_at = now
+        _event(db, task, "task.cancelled" if cancelled else "task.succeeded",
+               "Task stopped after cancellation request." if cancelled else "Task completed.",
+               {"previous_status": previous_status})
     task.worker_id = None
     task.lease_expires_at = None
     task.heartbeat_at = now
     task.next_attempt_at = None
-    _event(db, task, "task.cancelled" if cancelled else "task.succeeded",
-           "Task stopped after cancellation request." if cancelled else "Task completed.",
-           {"previous_status": previous_status})
     db.commit()
     return True
 

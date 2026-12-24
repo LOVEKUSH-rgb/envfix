@@ -38,7 +38,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Run each durable agent task in a spawned, killable child process; monitor cancellation/lease ownership, enforce wall-clock timeout, apply POSIX per-child CPU/memory limits and Docker worker-container quotas. Per-task container isolation remains future work.
 - [x] Agent project context, bounded file reads, and staged file proposals with separate admin approval.
 - [x] User-facing task lifecycle controls: cancellation, explicit retry, auto-refreshed status, worker heartbeat/lease visibility, execution events and completed checkpoint inspection.
-- [ ] Human approval checkpoints that pause and resume an agent safely.
+- [x] Human approval checkpoints: exact task/step-bound action payloads, pause/resume without repeating the saved model response, rejection feedback, immutable decision history and task-owner/admin controls.
 
 ## Phase 4 — Workflow automation
 

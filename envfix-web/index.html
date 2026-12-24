@@ -181,7 +181,7 @@ async function renderTaskDetails(card,workspaceId,taskId){
  panel.append(skillElement("h4","Execution details"));
  try{
   const base="/api/workspaces/"+encodeURIComponent(workspaceId)+"/tasks/"+encodeURIComponent(taskId);
-  const [full,checkpoints]=await Promise.all([api(base),api(base+"/checkpoints")]);
+  const [full,checkpoints,approvals]=await Promise.all([api(base),api(base+"/checkpoints"),api(base+"/approvals")]);
   const worker=full.worker_id||"No active worker";
   panel.append(skillElement("p","Worker: "+worker+" · Attempt: "+full.attempt_count+"/"+full.max_attempts,"muted"));
   panel.append(skillElement("p","Last heartbeat: "+taskTimestamp(full.heartbeat_at)+" · Lease expires: "+taskTimestamp(full.lease_expires_at),"muted"));
@@ -189,6 +189,25 @@ async function renderTaskDetails(card,workspaceId,taskId){
   panel.append(skillElement("h4","Result"));
   const resultText=full.result?.content||(full.result?JSON.stringify(full.result,null,2):full.error_summary||"No result has been recorded yet.");
   panel.append(skillElement("pre",resultText,"task-output"));
+  panel.append(skillElement("h4","Human approval requests ("+approvals.length+")"));
+  for(const approval of approvals){
+   const item=skillElement("article",undefined,"card skill-card");
+   item.append(skillElement("b",approval.tool_name+" · "+approval.status),skillElement("p",approval.summary,"muted"));
+   item.append(skillElement("pre",JSON.stringify(approval.arguments,null,2).slice(0,8000),"task-output"));
+   item.append(skillElement("small","Requested "+taskTimestamp(approval.created_at)+(approval.decided_at?" · Decided "+taskTimestamp(approval.decided_at):""),"muted"));
+   if(approval.status==="pending"&&full.status==="waiting_approval"){
+    const controls=skillElement("div",undefined,"skill-actions");
+    for(const decision of ["approve","reject"]){
+     const button=skillElement("button",decision==="approve"?"Approve exact action":"Reject action",decision==="approve"?"btn primary":"btn");
+     button.type="button";
+     button.onclick=async()=>{button.disabled=true;try{await api(base+"/approvals/"+encodeURIComponent(approval.id)+"/decision",{method:"POST",body:JSON.stringify({decision})});$("taskNotice").textContent="Approval "+decision+"d. Task returned to the queue.";await refreshTasks()}catch(err){$("taskNotice").textContent=err.message;button.disabled=false}};
+     controls.append(button);
+    }
+    item.append(controls);
+   }
+   panel.append(item);
+  }
+  if(!approvals.length)panel.append(skillElement("p","No human approval checkpoints.","muted"));
   panel.append(skillElement("h4","Execution timeline"));
   const timeline=skillElement("ol",undefined,"task-timeline");
   for(const event of full.events||[]){
@@ -254,7 +273,7 @@ async function refreshTasks(){
     cancel.type="button";
     cancel.onclick=async()=>{cancel.disabled=true;try{await api("/api/workspaces/"+encodeURIComponent(workspaceId)+"/tasks/"+encodeURIComponent(task.id)+"/cancel",{method:"POST"});await refreshTasks()}catch(err){$("taskNotice").textContent=err.message;cancel.disabled=false}};
     actions.append(cancel);
-   }else if(task.status==="cancel_requested"){
+   }else if(task.status==="waiting_approval"){actions.append(skillElement("span","Waiting for your approval","skill-badge"));}else if(task.status==="cancel_requested"){
     actions.append(skillElement("span","Cancellation requested","skill-badge"));
    }
    if(task.status==="failed"){

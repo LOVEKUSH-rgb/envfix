@@ -193,3 +193,44 @@ def test_agent_tool_result_is_reused_after_worker_retry_without_reinvoking_tool(
     db.close()
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
+
+
+def test_approval_pause_resume_reuses_saved_model_response_and_executes_exact_payload(monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(bind=engine)
+    db = sessionmaker(autocommit=False, autoflush=False, bind=engine)()
+    user = models.User(email="approval-resume@example.com", full_name="Approval Resume", password_hash="fake")
+    workspace = models.Organization(name="Approval Resume Workspace", admin_api_key="approval-resume-key")
+    db.add_all([user, workspace]); db.flush()
+    connection = models.ProviderConnection(id="approval-provider", workspace_id=workspace.id, created_by_user_id=user.id, provider="openai", label="test", default_model="test-model", encrypted_api_key="encrypted", key_hint="test", is_enabled=True)
+    task = models.AgentTask(id="approval-task-0001", workspace_id=workspace.id, created_by_user_id=user.id, provider_connection_id=connection.id, title="Stage a project proposal", goal="Prepare a proposed change", status="running", worker_id="worker-a", attempt_count=1, max_attempts=3, context_json={"project_id":"project-1"})
+    db.add_all([connection, task]); db.commit()
+    provider_calls = {"count": 0}
+    tool_calls = []
+    async def fake_provider(*args, **kwargs):
+        provider_calls["count"] += 1
+        if provider_calls["count"] == 1:
+            return ('{"action":"approval_request","tool_name":"workspace.projects.changes.stage","arguments":{"project_id":"project-1","changes":[{"path":"README.md","content":"proposal"}]},"summary":"Stage the README proposal for review"}', 20, 8)
+        return ('{"action":"final","content":"The proposal was handled."}', 9, 3)
+    def fake_tool(db_arg, workspace_id, user_id, tool_name, arguments, context):
+        tool_calls.append((tool_name, arguments, context))
+        return {"request_id":"change-1","status":"pending"}
+    monkeypatch.setattr(agent_executor, "_call_provider", fake_provider)
+    monkeypatch.setattr(agent_executor, "decrypt_provider_secret", lambda value: "fake-secret")
+    monkeypatch.setattr(agent_executor, "invoke_agent_read_tool", fake_tool)
+    task_input = {"id":task.id,"worker_id":"worker-a","workspace_id":workspace.id,"created_by_user_id":user.id,"provider_connection_id":connection.id,"title":task.title,"goal":task.goal,"context":task.context_json,"max_steps":2}
+    paused = agent_executor.execute_model_task(task_input, db)
+    assert paused["__task_status"] == "waiting_approval"
+    approval = db.query(models.AgentTaskApproval).filter_by(task_id=task.id).one()
+    assert approval.status == "pending"
+    assert tool_calls == []
+    task.worker_id = "worker-b"; task.attempt_count = 2
+    approval.status = "approved"
+    db.commit()
+    task_input["worker_id"] = "worker-b"
+    result = agent_executor.execute_model_task(task_input, db)
+    assert result["content"] == "The proposal was handled."
+    assert provider_calls["count"] == 2  # cached approval-request response, then final response
+    assert tool_calls[0][0] == "workspace.projects.changes.stage"
+    assert tool_calls[0][1] == approval.arguments_json
+    db.close(); Base.metadata.drop_all(bind=engine); engine.dispose()

@@ -220,3 +220,19 @@ def test_executor_receives_lease_identity_for_checkpoint_writes(runtime_task):
     assert captured["attempt_count"] == 1
     task = db.query(models.AgentTask).filter_by(id=task_id).one()
     assert task.status == "succeeded"
+
+
+def test_complete_task_pauses_for_approval_and_releases_worker(runtime_task):
+    db, task_id = runtime_task
+    claim_next_task(db, "approval-worker")
+    assert complete_task(db, task_id, "approval-worker", {
+        "__task_status": "waiting_approval", "approval_id": "approval-123"
+    })
+    task = db.query(models.AgentTask).filter_by(id=task_id).one()
+    assert task.status == "waiting_approval"
+    assert task.completed_at is None
+    assert task.result_json is None
+    assert task.worker_id is None
+    assert task.lease_expires_at is None
+    assert [event.event_type for event in task.events][-1] == "task.waiting_approval"
+    assert claim_next_task(db, "another-worker") is None
