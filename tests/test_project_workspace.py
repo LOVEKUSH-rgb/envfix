@@ -133,10 +133,12 @@ def test_project_change_requires_different_admin_approval_and_creates_revision(c
 
 def test_project_file_search_is_workspace_scoped_and_bounded(client):
     owner, headers = register(client, "project-search@example.com", "Search Workspace")
+    member, member_headers = register(client, "project-search-member@example.com", "Member Workspace")
     _, outsider_headers = register(client, "project-search-outsider@example.com", "Other Workspace")
     workspace_id = owner["workspace"]["id"]
+    add_member(client, workspace_id, member)
     project_id = create_project(client, workspace_id, headers)
-    staged = stage(client, workspace_id, project_id, headers, content="alpha\nbeta important setting\nomega\n")
+    staged = stage(client, workspace_id, project_id, member_headers, content="alpha\nbeta important setting\nomega\n")
     assert staged.status_code == 201, staged.text
     approved = client.post(
         f"/api/workspaces/{workspace_id}/projects/{project_id}/change-requests/{staged.json()['id']}/approve",
