@@ -76,6 +76,32 @@ class SkillCapabilityReviewRequest(BaseModel):
         return value
 
 
+class SkillExecuteRequest(BaseModel):
+    input: dict = Field(default_factory=dict)
+    @field_validator("input")
+    @classmethod
+    def validate_input(cls, value):
+        import json
+        try:
+            encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Execution input must be JSON-compatible") from exc
+        if len(encoded.encode("utf-8")) > 16 * 1024:
+            raise ValueError("Execution input must be 16 KB or smaller")
+        sensitive = {"api_key", "apikey", "access_token", "refresh_token", "token", "password", "secret", "authorization", "credential", "private_key"}
+        def inspect(item):
+            if isinstance(item, dict):
+                for key, child in item.items():
+                    if str(key).lower().replace("-", "_") in sensitive:
+                        raise ValueError("Execution input must not contain credentials or secret fields")
+                    inspect(child)
+            elif isinstance(item, list):
+                for child in item:
+                    inspect(child)
+        inspect(value)
+        return value
+
+
 class GitHubSkillImportRequest(BaseModel):
     repository: str
     ref: str = "main"
@@ -427,6 +453,46 @@ def evaluate_workspace_skill(
     _require_workspace_member(db, workspace_id, user)
     skill = _get_skill(db, workspace_id, skill_id)
     return evaluate_skill_package(skill)
+
+
+@router.post("/{skill_id}/execute")
+def execute_skill_wasm(workspace_id: int, skill_id: str, payload: SkillExecuteRequest, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    """Run an approved, enabled, import-free WebAssembly module."""
+    _require_workspace_member(db, workspace_id, user)
+    skill = _get_skill(db, workspace_id, skill_id)
+    manifest = skill.manifest_json if isinstance(skill.manifest_json, dict) else {}
+    runtime = manifest.get("runtime")
+    if not skill.enabled or skill.risk_flags_json:
+        raise HTTPException(status_code=409, detail="Skill must be enabled and have no high-risk review flags")
+    if not isinstance(runtime, dict) or runtime.get("type") != "wasm":
+        raise HTTPException(status_code=409, detail="This skill version does not declare a WebAssembly runtime")
+    if "workspace.skills.execute" not in manifest.get("capabilities", []):
+        raise HTTPException(status_code=403, detail="This skill did not request WebAssembly execution capability")
+    if "workspace.skills.execute" not in (skill.approved_capabilities_json or []):
+        raise HTTPException(status_code=403, detail="A workspace admin has not approved WebAssembly execution for this skill version")
+    grant = db.query(models.WorkspaceToolGrant).filter(
+        models.WorkspaceToolGrant.workspace_id == workspace_id,
+        models.WorkspaceToolGrant.user_id == user.id,
+        models.WorkspaceToolGrant.tool_name == "workspace.skills.execute",
+        models.WorkspaceToolGrant.is_enabled.is_(True),
+    ).first()
+    if grant is None:
+        raise HTTPException(status_code=403, detail="An enabled workspace tool grant is required for this user")
+    import base64
+    from skill_wasm_runtime import WASM_STORAGE_PREFIX, SkillWasmError, execute_wasm_module
+    stored = (skill.files_json or {}).get(runtime.get("entrypoint")) if isinstance(skill.files_json, dict) else None
+    if not isinstance(stored, str) or not stored.startswith(WASM_STORAGE_PREFIX):
+        raise HTTPException(status_code=422, detail="The immutable skill package has no valid WebAssembly module")
+    try:
+        module_bytes = base64.b64decode(stored[len(WASM_STORAGE_PREFIX):], validate=True)
+        result = execute_wasm_module(module_bytes, payload.input)
+    except (ValueError, SkillWasmError) as exc:
+        _record_skill_event(db, workspace_id, skill.id, user.id, "execution_failed", "WebAssembly skill execution failed.", {"runtime": "wasm", "error_type": type(exc).__name__})
+        db.commit()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    _record_skill_event(db, workspace_id, skill.id, user.id, "execution_succeeded", "WebAssembly skill execution completed.", {"runtime": "wasm", "input_bytes": len(__import__("json").dumps(payload.input, ensure_ascii=False).encode("utf-8")), "output_keys": sorted(result.keys())[:32]})
+    db.commit()
+    return {"skill_id": skill.id, "version": skill.version, "runtime": "wasm", "result": result, "limits": {"fuel": 2000000, "memory_bytes": 16777216, "input_bytes": 16384, "output_bytes": 16384, "host_imports": "none"}}
 
 
 @router.get("/{skill_id}")

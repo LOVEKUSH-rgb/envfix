@@ -145,3 +145,13 @@ Update this file when a durable decision changes.
 - A skill-bound agent tool invocation requires both the version's approved capability and the task owner's independent workspace tool grant.
 - A capability manifest is a request, not executable code or an ambient grant. No shell, arbitrary network, filesystem, or secret capabilities are available.
 - Skill scripts and code remain inert. This review layer is not a sandbox; isolated execution with resource/time limits remains a separate security milestone.
+
+
+## Initial isolated WebAssembly skill runtime (2026-12-24)
+
+- The first executable skill runtime supports WebAssembly modules only. Python, shell, native binaries and other scripts remain inert.
+- A package must declare one `runtime: {type: wasm, entrypoint: path.wasm}` and request `workspace.skills.execute`.
+- Execution requires an enabled, risk-clear skill, workspace-admin approval for that immutable version, and an independent enabled workspace tool grant for the invoking user.
+- Modules with any imports are rejected. No WASI linker or host functions are provided: no filesystem, network, environment, clock, subprocess, secrets or provider credentials.
+- Runtime limits: 2,000,000 Wasm instruction fuel, 16 MiB linear memory, 512 KiB module, 16 KiB input/output, and two concurrent module executions per API process.
+- WebAssembly reduces the exposed host surface but is not a guarantee against runtime vulnerabilities. Keep Wasmtime patched; adding host imports requires a separate security review.

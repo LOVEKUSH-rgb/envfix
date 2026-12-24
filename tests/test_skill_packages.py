@@ -181,3 +181,38 @@ def test_skill_capability_manifest_rejects_invalid_requests(capabilities):
     archive = make_archive([("SKILL.md", f"---\nname: invalid-capabilities\ndescription: Invalid capabilities.\ncapabilities:\n{capabilities}\n---\n")])
     with pytest.raises(SkillPackageError, match="capabilit"):
         parse_skill_archive(archive)
+
+
+def test_parse_declared_wasm_module_and_store_as_base64():
+    module = bytes([0, 97, 115, 109, 1, 0, 0, 0])
+    archive = make_archive([
+        ("SKILL.md", "---\nname: wasm-helper\ndescription: Pure compute skill.\ncapabilities:\n  - workspace.skills.execute\nruntime:\n  type: wasm\n  entrypoint: module.wasm\n---\n"),
+        ("module.wasm", module),
+    ])
+    parsed = parse_skill_archive(archive)
+    assert parsed.files["module.wasm"].startswith("wasm-base64:")
+    assert parsed.manifest["runtime"] == {"type": "wasm", "entrypoint": "module.wasm"}
+
+
+def test_reject_wasm_without_runtime_and_bad_module_magic():
+    no_runtime = make_archive([
+        ("SKILL.md", "---\nname: wasm-helper\ndescription: Pure compute skill.\n---\n"),
+        ("module.wasm", bytes([0, 97, 115, 109, 1, 0, 0, 0])),
+    ])
+    with pytest.raises(SkillPackageError, match="runtime declaration"):
+        parse_skill_archive(no_runtime)
+    bad = make_archive([
+        ("SKILL.md", "---\nname: wasm-helper\ndescription: Pure compute skill.\nruntime:\n  type: wasm\n  entrypoint: module.wasm\n---\n"),
+        ("module.wasm", b"not wasm"),
+    ])
+    with pytest.raises(SkillPackageError, match="valid WebAssembly"):
+        parse_skill_archive(bad)
+
+
+def test_reject_unsafe_wasm_entrypoint():
+    archive = make_archive([
+        ("SKILL.md", "---\nname: wasm-helper\ndescription: Pure compute skill.\nruntime:\n  type: wasm\n  entrypoint: ../module.wasm\n---\n"),
+        ("module.wasm", bytes([0, 97, 115, 109, 1, 0, 0, 0])),
+    ])
+    with pytest.raises(SkillPackageError, match="safe relative path"):
+        parse_skill_archive(archive)

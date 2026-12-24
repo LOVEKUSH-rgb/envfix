@@ -380,3 +380,43 @@ def test_skill_capability_review_is_admin_scoped_and_limited_to_declared_request
     assert reviewed.json()["capability_review_status"] == "partially_approved"
     history = client.get(f"/api/workspaces/{workspace_id}/skills/{skill['id']}/history", headers=headers).json()
     assert any(event["event_type"] == "capabilities_reviewed" for event in history["events"])
+
+
+def test_wasm_execution_requires_all_three_gates(client, monkeypatch):
+    import sys
+    from pathlib import Path
+    backend = Path(__file__).resolve().parents[1] / "envfix-backend"
+    if str(backend) not in sys.path:
+        sys.path.insert(0, str(backend))
+    import skill_wasm_runtime
+    buffer = BytesIO()
+    with ZipFile(buffer, "w") as archive:
+        archive.writestr("wasm-tool/SKILL.md", "---\nname: wasm-tool\ndescription: Pure bounded computation.\ncapabilities:\n  - workspace.skills.execute\nruntime:\n  type: wasm\n  entrypoint: module.wasm\n---\n")
+        archive.writestr("wasm-tool/module.wasm", bytes([0,97,115,109,1,0,0,0]))
+    account, headers = register(client, "wasm-skill@example.com")
+    workspace_id = account["workspace"]["id"]
+    imported = import_skill(client, workspace_id, headers, buffer.getvalue())
+    assert imported.status_code == 201, imported.text
+    skill = imported.json()
+    url = f"/api/workspaces/{workspace_id}/skills/{skill['id']}/execute"
+    assert client.post(url, headers=headers, json={"input": {}}).status_code == 409
+    enabled = client.post(f"/api/workspaces/{workspace_id}/skills/{skill['id']}/enable", headers=headers, json={"acknowledge_untrusted": True})
+    assert enabled.status_code == 200
+    assert client.post(url, headers=headers, json={"input": {}}).status_code == 403
+    reviewed = client.post(f"/api/workspaces/{workspace_id}/skills/{skill['id']}/capabilities/review", headers=headers, json={"approved_capabilities": ["workspace.skills.execute"]})
+    assert reviewed.status_code == 200
+    assert client.post(url, headers=headers, json={"input": {}}).status_code == 403
+    grant = client.post(f"/api/workspaces/{workspace_id}/tools/grants", headers=headers, json={"user_id": account["user"]["id"], "tool_name": "workspace.skills.execute", "enabled": True})
+    assert grant.status_code == 200, grant.text
+    monkeypatch.setattr(skill_wasm_runtime, "execute_wasm_module", lambda module, data: {"received": data})
+    success = client.post(url, headers=headers, json={"input": {"answer": 42}})
+    assert success.status_code == 200, success.text
+    assert success.json()["result"] == {"received": {"answer": 42}}
+    assert success.json()["limits"]["host_imports"] == "none"
+
+
+def test_wasm_execution_input_rejects_secret_fields(client):
+    account, headers = register(client, "wasm-secret@example.com")
+    workspace_id = account["workspace"]["id"]
+    response = client.post(f"/api/workspaces/{workspace_id}/skills/not-found/execute", headers=headers, json={"input": {"api_key": "never"}})
+    assert response.status_code == 422
