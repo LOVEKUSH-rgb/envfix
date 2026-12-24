@@ -10,6 +10,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Typed, permission-scoped local inference relay over the outbound agent channel (initial text-only request/response path; verify PR/CI).
 - [x] Unified model capability metadata foundation: text observed; vision/tools/structured-output remain unknown unless provider metadata is available.
 - [ ] Unified local/cloud model request and usage experience (in progress).
+- [ ] Persistent AI workspace conversations, history, and model switching (current milestone).
 - [ ] Provider connection test and health state.
 - [ ] Free-only routing with strict no-paid-fallback policy.
 - [ ] Usage, rate-limit, and provider quota views with clear provenance.
