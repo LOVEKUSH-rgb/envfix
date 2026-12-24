@@ -176,7 +176,7 @@ def test_skill_capability_manifest_accepts_allowlisted_names():
     assert parsed.manifest["capabilities"] == ["workspace.skills.read", "workspace.projects.files.read"]
 
 
-@pytest.mark.parametrize("capabilities", ["workspace.skills.read", "  - workspace.skills.read\n  - workspace.skills.read", "  - shell.execute"])
+@pytest.mark.parametrize("capabilities", ["  - 123", "  - workspace.skills.read\n  - workspace.skills.read", "  - shell.execute"])
 def test_skill_capability_manifest_rejects_invalid_requests(capabilities):
     archive = make_archive([("SKILL.md", f"---\nname: invalid-capabilities\ndescription: Invalid capabilities.\ncapabilities:\n{capabilities}\n---\n")])
     with pytest.raises(SkillPackageError, match="capabilit"):
