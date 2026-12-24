@@ -151,3 +151,17 @@ These are a continuity index, not a substitute for checking the current implemen
 - No generation request is made, no model tokens are consumed, and raw credentials/provider response bodies are never returned.
 - Results distinguish invalid credentials, rate limits, timeouts, provider errors, and a configured default model missing from the provider catalog.
 - Admin-only endpoint and per-connection UI action; status is session-local and not represented as a persistent uptime guarantee.
+
+
+## Completed milestone: Provider Connection Health Checks
+
+- PR #40 merged on 2026-12-24; merge commit `3fb7b50a724fa86f4fd2d5d77eb4ca9332dbcfea`.
+- Post-merge Tests workflow run `51601210129` succeeded.
+- Admin-only on-demand model-list checks for OpenAI, Anthropic, Gemini, Groq and OpenRouter; no generation tokens consumed; credentials and raw provider responses remain private.
+
+## Next milestone: Strict Free-only Chat Controls
+
+- Add explicit free-only direct-chat mode backed by server-side validation.
+- Only verified OpenRouter free router or currently catalog-verified `:free` variants are eligible; no paid fallback.
+- Ignore editable connection price metadata for live-verified `:free` variants and record zero hosted token price.
+- Durable agent tasks remain outside this guarantee until their entire routing path is free-only constrained.

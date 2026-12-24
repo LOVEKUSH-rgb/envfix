@@ -29,6 +29,7 @@ class ModelGenerateRequest(BaseModel):
     max_output_tokens: int = Field(default=1024, ge=1, le=8192)
     temperature: float = Field(default=0.2, ge=0, le=2)
     preflight_cost_limit_usd: Optional[float] = Field(default=None, gt=0, le=100)
+    free_only: bool = False
 
     @field_validator("prompt")
     @classmethod
@@ -186,13 +187,20 @@ async def generate(
 
     model_name = payload.model or connection.default_model
     free_openrouter_route = connection.provider == "openrouter" and model_name == "openrouter/free"
+    if payload.free_only and connection.provider != "openrouter":
+        raise HTTPException(status_code=400, detail="Free-only mode currently supports verified OpenRouter free routing only; no paid fallback is available")
     if connection.provider == "openrouter" and not free_openrouter_route and not await is_currently_free_openrouter_model(model_name):
         raise HTTPException(status_code=400, detail="This OpenRouter connection is restricted to currently listed :free models or the openrouter/free router")
+    if payload.free_only and not free_openrouter_route and not model_name.endswith(":free"):
+        raise HTTPException(status_code=400, detail="Free-only mode requires the OpenRouter free router or a currently verified :free model")
 
-    # openrouter/free is a provider-operated router that selects a free model.
-    # Force zero rates regardless of user-entered connection pricing metadata.
-    input_rate = 0.0 if free_openrouter_route else connection.input_cost_per_million_usd
-    output_rate = 0.0 if free_openrouter_route else connection.output_cost_per_million_usd
+    # Both provider-managed free routing and live-verified :free variants have
+    # zero published input/output prices. Never trust editable connection rates
+    # to override the live catalog's zero-price evidence.
+    verified_free_variant = connection.provider == "openrouter" and model_name.endswith(":free")
+    verified_free_route = free_openrouter_route or verified_free_variant
+    input_rate = 0.0 if verified_free_route else connection.input_cost_per_million_usd
+    output_rate = 0.0 if verified_free_route else connection.output_cost_per_million_usd
     preflight_estimate = None
     if payload.preflight_cost_limit_usd is not None:
         if input_rate is None or output_rate is None:
@@ -253,6 +261,7 @@ async def generate(
         "request_id": request_id,
         "provider": connection.provider,
         "model": model_name,
+        "free_only": bool(payload.free_only),
         "content": result_text,
         "usage": {
             "prompt_tokens": prompt_tokens,

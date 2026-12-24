@@ -102,3 +102,10 @@ Update this file when a durable decision changes.
 - Health checks are on-demand, workspace-admin-only, time-bounded, redirect-disabled and response-size-bounded.
 - Return only normalized status and model availability metadata; never expose credentials or raw provider response bodies.
 - A successful model-list response proves credential acceptance and catalog visibility at that moment, not quota remaining, billing status, or generation success.
+
+
+## Free-only direct chat boundary (2026-12-24)
+
+- Explicit `free_only` requests are server-validated and restricted to OpenRouter's provider-managed free router or a currently live-catalog-verified `:free` variant.
+- Verified `:free` variants use catalog-proven zero prices even if connection metadata contains non-zero editable prices.
+- No paid fallback is permitted. Durable agent tasks are not covered by this guarantee until their full routing path is constrained; UI must keep the distinction visible.

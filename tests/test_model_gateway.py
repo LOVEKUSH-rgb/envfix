@@ -223,6 +223,7 @@ def test_openrouter_free_router_overrides_connection_prices_and_accounts_zero_co
     assert result.status_code == 200, result.text
     assert result.json()["usage"]["estimated_cost_usd"] == 0.0
     assert result.json()["usage"]["preflight_estimate_usd"] == 0.0
+    assert result.json()["free_only"] is True
 
     usage = client.get(f"/api/workspaces/{workspace_id}/models/usage", headers=headers)
     assert usage.status_code == 200
@@ -298,3 +299,47 @@ def test_provider_connection_health_reports_missing_model_and_rejects_nonmember(
         headers=outsider_headers,
     )
     assert denied.status_code == 404
+
+def test_verified_openrouter_free_variant_ignores_configured_paid_prices(client, monkeypatch):
+    account, headers = register(client, "model-openrouter-variant-free@example.com")
+    workspace_id = account["workspace"]["id"]
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/providers",
+        headers=headers,
+        json={
+            "provider": "openrouter", "label": "OpenRouter",
+            "default_model": "vendor/model:free",
+            "api_key": "sk-or-v1-fake-openrouter-key-123456",
+            "input_cost_per_million_usd": 7.0,
+            "output_cost_per_million_usd": 15.0,
+        },
+    )
+    assert response.status_code == 201, response.text
+    connection = response.json()
+    async def fake_free_check(model_id):
+        assert model_id == "vendor/model:free"
+        return True
+    async def fake_call(provider, api_key, model, prompt, max_output_tokens, temperature):
+        return "Free variant answer", 100, 50
+    monkeypatch.setattr(model_gateway, "is_currently_free_openrouter_model", fake_free_check)
+    monkeypatch.setattr(model_gateway, "_call_provider", fake_call)
+    result = client.post(
+        f"/api/workspaces/{workspace_id}/models/generate", headers=headers,
+        json={"connection_id": connection["id"], "prompt": "Hello", "free_only": True},
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["usage"]["estimated_cost_usd"] == 0.0
+
+
+def test_free_only_mode_rejects_non_openrouter_connections(client):
+    account, headers = register(client, "model-free-only-reject@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = create_connection(client, workspace_id, headers, pricing=True)
+    result = client.post(
+        f"/api/workspaces/{workspace_id}/models/generate", headers=headers,
+        json={"connection_id": connection["id"], "prompt": "Hello", "free_only": True},
+    )
+    assert result.status_code == 400
+    assert "no paid fallback" in result.json()["detail"]
+
+

@@ -31,3 +31,8 @@
 - Cloud model gateway does not yet provide secure remote Ollama connectivity.
 - OpenRouter free routing is the only automatic free-only route in this milestone.
 - Provider rate limits, model availability, and feature compatibility can change.
+
+
+## Direct-chat free-only mode
+
+The AI workspace can expose a free-only selector for direct cloud chat. The backend accepts `free_only=true` only for OpenRouter and only for the provider-managed `openrouter/free` router or a model currently verified as a `:free` variant in the live catalog. There is no paid fallback. For verified `:free` variants, EnvFix uses the live catalog's zero input/output prices rather than editable connection price fields. This guarantee does not yet extend to durable agent tasks, evaluations, or other execution paths; the UI must not imply otherwise.

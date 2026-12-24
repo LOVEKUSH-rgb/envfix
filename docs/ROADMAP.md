@@ -13,7 +13,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Persistent AI workspace conversations, history, and model selection across cloud/local models.
 - [x] Launch durable cloud agent tasks directly from chat with enabled skills, optional workspace memory, bounded orchestration, task status polling and usage results.
 - [x] On-demand provider connection health checks for OpenAI, Anthropic, Gemini, Groq and OpenRouter (model-list request only; no generation tokens; admin-only).
-- [ ] Free-only routing with strict no-paid-fallback policy.
+- [ ] Free-only routing with strict no-paid-fallback policy (direct chat control in progress; agent execution not yet covered).
 - [ ] Usage, rate-limit, and provider quota views with clear provenance.
 
 ## Phase 2 — Skills as portable capabilities
