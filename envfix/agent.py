@@ -97,7 +97,7 @@ def _ollama_chat(job):
     output = message.get("content") if isinstance(message, dict) else None
     if not isinstance(output, str):
         raise RuntimeError("Ollama returned an invalid chat response.")
-    return output[:64000]
+    return output[:64000], int(response.get("prompt_eval_count") or 0), int(response.get("eval_count") or 0)
 
 
 def _process_one_inference(api_url, token):
@@ -107,8 +107,8 @@ def _process_one_inference(api_url, token):
         if not job:
             return False
         try:
-            output = _ollama_chat(job)
-            result = {"output": output, "error": ""}
+            output, prompt_tokens, completion_tokens = _ollama_chat(job)
+            result = {"output": output, "error": "", "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens}
         except Exception as exc:
             result = {"output": "", "error": ("Local Ollama inference failed: " + str(exc))[:500]}
         _request(api_url + "/local-agents/inference/" + job["id"] + "/result",

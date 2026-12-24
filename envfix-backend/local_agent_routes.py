@@ -195,6 +195,8 @@ class LocalInferenceCreate(BaseModel):
 class LocalInferenceResult(BaseModel):
     output: constr(max_length=64000) = ""
     error: constr(max_length=500) = ""
+    prompt_tokens: int = Field(default=0, ge=0, le=1000000)
+    completion_tokens: int = Field(default=0, ge=0, le=1000000)
 
 
 def _workspace_member(db: Session, user: models.User, workspace_id: int):
@@ -287,6 +289,7 @@ def get_local_inference(workspace_id: int, request_id: str,
         raise HTTPException(status_code=404, detail="Inference request not found")
     return {"id": row.id, "status": row.status, "model": row.model,
             "output": row.output_text, "error": row.error_summary,
+            "prompt_tokens": row.prompt_tokens, "completion_tokens": row.completion_tokens,
             "created_at": row.created_at, "completed_at": row.completed_at}
 
 
@@ -355,6 +358,12 @@ def submit_local_inference_result(request_id: str, payload: LocalInferenceResult
     else:
         row.status = "completed"
         row.output_text = payload.output
+        row.prompt_tokens = payload.prompt_tokens
+        row.completion_tokens = payload.completion_tokens
+        db.add(models.ModelUsage(id=str(uuid.uuid4()), request_id=row.id, workspace_id=row.workspace_id,
+            created_by_user_id=row.requested_by_user_id, provider_connection_id=None, provider="ollama",
+            model=row.model, prompt_tokens=row.prompt_tokens, completion_tokens=row.completion_tokens,
+            total_tokens=row.prompt_tokens + row.completion_tokens, estimated_cost_usd=None))
     row.completed_at = now
     _audit_inference(db, row.workspace_id, row.requested_by_user_id,
                      "failed" if payload.error else "completed", row.id, row.model)

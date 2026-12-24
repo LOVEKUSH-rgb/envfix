@@ -5,6 +5,7 @@ time and are never returned, logged or placed in URLs.
 """
 import uuid
 from typing import Any, Optional
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 import httpx
@@ -262,6 +263,82 @@ async def generate(
             "cost_is_estimated": actual_cost is not None,
         },
     }
+
+
+class LocalModelGenerateRequest(BaseModel):
+    local_agent_id: str = Field(min_length=36, max_length=36)
+    model: str = Field(min_length=1, max_length=120)
+    prompt: str = Field(min_length=1, max_length=16000)
+    system_prompt: str = Field(default="", max_length=2000)
+    max_output_tokens: int = Field(default=1024, ge=1, le=4096)
+
+    @field_validator("prompt")
+    @classmethod
+    def local_prompt_must_not_be_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("prompt cannot be blank")
+        return value
+
+
+@router.post("/local-generate", status_code=202)
+def generate_with_local_model(workspace_id: int, payload: LocalModelGenerateRequest,
+                              db: Session = Depends(get_db),
+                              user: models.User = Depends(current_user)):
+    _require_workspace_member(db, workspace_id, user)
+    agent = db.query(models.LocalAgent).filter(
+        models.LocalAgent.id == payload.local_agent_id,
+        models.LocalAgent.workspace_id == workspace_id,
+        models.LocalAgent.status == "active",
+        models.LocalAgent.revoked_at.is_(None),
+    ).first()
+    if not agent:
+        raise HTTPException(status_code=404, detail="Paired local device not found")
+    last_seen = agent.last_seen_at
+    if last_seen and last_seen.tzinfo is None:
+        last_seen = last_seen.replace(tzinfo=timezone.utc)
+    if not last_seen or (datetime.now(timezone.utc) - last_seen).total_seconds() > 90:
+        raise HTTPException(status_code=409, detail="Local device is offline; start envfix-agent run")
+    if not agent.ollama_reachable:
+        raise HTTPException(status_code=409, detail="Ollama is not reachable on this device")
+    if not (agent.capabilities_json or {}).get("ollama_inference"):
+        raise HTTPException(status_code=403, detail="Workspace admin has not enabled local inference for this device")
+    if payload.model not in (agent.local_models_json or []):
+        raise HTTPException(status_code=422, detail="Choose a model reported by this paired device")
+    now = datetime.now(timezone.utc)
+    request_id = str(uuid.uuid4())
+    db.add(models.LocalAgentInferenceRequest(
+        id=request_id, workspace_id=workspace_id, agent_id=agent.id,
+        requested_by_user_id=user.id, model=payload.model, prompt=payload.prompt,
+        system_prompt=payload.system_prompt, max_output_tokens=payload.max_output_tokens,
+        status="queued", expires_at=now + timedelta(minutes=10)))
+    db.add(models.ToolAuditEvent(workspace_id=workspace_id, actor_user_id=user.id,
+        tool_name="local_agent.inference", event_type="requested",
+        summary="Local Ollama inference requested",
+        metadata_json={"request_id": request_id, "model": payload.model}))
+    db.commit()
+    return {"request_id": request_id, "status": "queued", "provider": "ollama",
+            "model": payload.model, "hosted_cost_usd": None}
+
+
+@router.get("/local-requests/{request_id}")
+def get_local_model_request(workspace_id: int, request_id: str,
+                            db: Session = Depends(get_db),
+                            user: models.User = Depends(current_user)):
+    _require_workspace_member(db, workspace_id, user)
+    row = db.query(models.LocalAgentInferenceRequest).filter(
+        models.LocalAgentInferenceRequest.id == request_id,
+        models.LocalAgentInferenceRequest.workspace_id == workspace_id,
+        models.LocalAgentInferenceRequest.requested_by_user_id == user.id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Local model request not found")
+    return {"request_id": row.id, "provider": "ollama", "model": row.model,
+        "status": row.status, "content": row.output_text, "error": row.error_summary,
+        "usage": {"prompt_tokens": row.prompt_tokens, "completion_tokens": row.completion_tokens,
+            "total_tokens": row.prompt_tokens + row.completion_tokens,
+            "estimated_cost_usd": None, "cost_is_estimated": False,
+            "cost_note": "Hosted API cost is not applicable; local hardware and electricity costs are not measured."},
+        "created_at": row.created_at, "completed_at": row.completed_at}
 
 
 @router.get("/usage")

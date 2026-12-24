@@ -50,3 +50,10 @@ The relay is intentionally narrow:
 - Revoking the device invalidates its credential; disabling inference prevents new jobs from being claimed.
 
 Prompts are sent from the cloud workspace to the paired computer and stored while queued. Do not submit secrets or sensitive content unless your workspace policy permits that data flow. The local agent does not execute tools, read workspace files, run skills, or expose Ollama to the internet.
+
+
+## Unified model usage
+
+Local model requests can be submitted through the workspace model gateway at `POST /api/workspaces/{workspace_id}/models/local-generate`. Poll `GET /api/workspaces/{workspace_id}/models/local-requests/{request_id}` for the result. Completed calls appear in the same model usage ledger as cloud providers under provider `ollama`.
+
+Ollama's `prompt_eval_count` and `eval_count` are recorded when supplied by the local server. Hosted API cost remains unavailable/not applicable; EnvFix does not currently estimate electricity or hardware depreciation.
