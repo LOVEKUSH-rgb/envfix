@@ -20,9 +20,19 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\start-local.ps1
 ~~~
 
-The script creates envfix-backend/.env if it does not exist, generates unique local authentication, credential-encryption and PostgreSQL secrets, starts the API/worker/database/cache, serves the static web app on loopback, waits for the API health check and opens the browser.
+The script creates envfix-backend/.env if it does not exist, generates unique local authentication, credential-encryption and PostgreSQL secrets, starts the API/worker/database/cache, serves the static web app on loopback, waits for the API health check, runs the local stack verification checks, and opens the browser. The checks confirm the required containers, PostgreSQL, Redis, API schema, and EnvFix web page are responding.
 
 Generated secrets stay in the ignored .env file. Do not commit, upload or share it. The credential encryption key must remain stable: losing it makes provider keys already saved in this local database unreadable. Back it up securely if you need to preserve access to saved provider connections.
+
+## Run verification again
+
+Rerun the read-only checks at any time without restarting services:
+
+~~~powershell
+.\scripts\verify-local.ps1
+~~~
+
+The verifier does not create accounts, call model providers, change data, or delete volumes. It prints each check and exits nonzero if something is unhealthy.
 
 ## Local addresses
 

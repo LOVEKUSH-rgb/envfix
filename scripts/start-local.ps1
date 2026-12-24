@@ -69,6 +69,8 @@ if(-not $healthy){
 }
 try{Invoke-WebRequest -Uri "http://127.0.0.1:5173" -UseBasicParsing -TimeoutSec 5 | Out-Null}
 catch{throw "Frontend server did not respond on port 5173."}
+& (Join-Path $PSScriptRoot "verify-local.ps1")
+if($LASTEXITCODE -ne 0){throw "Local stack verification failed. See the checks above and inspect Docker Compose logs."}
 Write-Host ""
 Write-Host "EnvFix is running locally:"
 Write-Host "  Web app:  http://127.0.0.1:5173"

@@ -10,8 +10,9 @@ Default branch: `main`
 - PR #55 merge commit: `094be221ee64d0206120e117ccfc68daff9b6b1f`.
 - Post-merge Tests workflow run `51628685394` passed on Python 3.10, 3.11 and 3.12; migration validation, frontend JavaScript syntax validation and all test steps passed.
 - Durable agent tasks now have child-process isolation, checkpoint-aware retry recovery, scoped tool grants, human approval checkpoints, bounded project search/read, staged project changes, protected diffs, and task timeline events for proposal/rejection/application.
-- This is not yet the first usable EnvFix release. A Windows local launch workflow is being added in the active milestone below; it still needs CI and owner merge, then a real local smoke test.
-- Current active branch: `feature/windows-local-launcher`. Current PR: [#56](https://github.com/LOVEKUSH-rgb/envfix/pull/56), open; CI is pending verification.
+- PR #56 (Windows one-command local launcher) is merged; post-merge Windows PowerShell validation and the main test suite both passed.
+- This is not yet the first usable EnvFix release. A real local smoke test on the owner's Windows machine is still required; PR #57 adds repeatable diagnostics for that step.
+- Current active branch: `feature/local-stack-verification`. Current PR: [#57](https://github.com/LOVEKUSH-rgb/envfix/pull/57), open; Windows syntax validation passed and the remaining CI checks are running.
 - Product priority remains: get the integrated model hub + chat + skills + durable agent workflow running reliably on the owner's Windows machine, then continue the complete platform vision. Do not reduce long-term scope.
 
 The older milestone notes below are retained as a continuity/history index. If an old section says a PR is pending or a feature is incomplete, prefer the verified status above and the current GitHub PR/CI state.

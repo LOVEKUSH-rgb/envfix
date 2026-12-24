@@ -20,7 +20,7 @@ jobs:
       - name: Parse local launcher scripts
         shell: pwsh
         run: |
-          $files = @("scripts/start-local.ps1", "scripts/stop-local.ps1")
+          $files = @("scripts/start-local.ps1", "scripts/stop-local.ps1", "scripts/verify-local.ps1")
           foreach ($file in $files) {
             $tokens = $null
             $errors = $null
