@@ -12,6 +12,7 @@ import httpx
 import json
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import models
@@ -359,33 +360,60 @@ def get_local_model_request(workspace_id: int, request_id: str,
 def list_model_usage(
     workspace_id: int,
     limit: int = Query(default=50, ge=1, le=100),
+    days: int = Query(default=30, ge=1, le=90),
     db: Session = Depends(get_db),
     user: models.User = Depends(current_user),
 ):
+    """Return recent requests plus daily/provider aggregates for a rolling period."""
     _require_workspace_member(db, workspace_id, user)
-    rows = db.query(models.ModelUsage).filter(
-        models.ModelUsage.workspace_id == workspace_id
-    ).order_by(models.ModelUsage.created_at.desc()).limit(limit).all()
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(days=days)
+    period_filter = (models.ModelUsage.workspace_id == workspace_id, models.ModelUsage.created_at >= since)
+    period_count, period_tokens, period_cost, priced_count = db.query(
+        func.count(models.ModelUsage.id),
+        func.coalesce(func.sum(models.ModelUsage.total_tokens), 0),
+        func.sum(models.ModelUsage.estimated_cost_usd),
+        func.count(models.ModelUsage.estimated_cost_usd),
+    ).filter(*period_filter).one()
+    daily_rows = db.query(
+        func.date(models.ModelUsage.created_at).label("day"),
+        func.count(models.ModelUsage.id).label("requests"),
+        func.coalesce(func.sum(models.ModelUsage.total_tokens), 0).label("tokens"),
+        func.sum(models.ModelUsage.estimated_cost_usd).label("cost"),
+        func.count(models.ModelUsage.estimated_cost_usd).label("priced"),
+    ).filter(*period_filter).group_by(func.date(models.ModelUsage.created_at)).order_by(func.date(models.ModelUsage.created_at)).all()
+    provider_rows = db.query(
+        models.ModelUsage.provider,
+        func.count(models.ModelUsage.id).label("requests"),
+        func.coalesce(func.sum(models.ModelUsage.total_tokens), 0).label("tokens"),
+        func.sum(models.ModelUsage.estimated_cost_usd).label("cost"),
+        func.count(models.ModelUsage.estimated_cost_usd).label("priced"),
+    ).filter(*period_filter).group_by(models.ModelUsage.provider).order_by(models.ModelUsage.provider).all()
+    rows = db.query(models.ModelUsage).filter(*period_filter).order_by(models.ModelUsage.created_at.desc()).limit(limit).all()
+    def aggregate_cost(cost, priced):
+        return float(cost) if priced and cost is not None else None
     return {
-        "items": [
-            {
-                "request_id": row.request_id,
-                "provider": row.provider,
-                "model": row.model,
-                "prompt_tokens": row.prompt_tokens,
-                "completion_tokens": row.completion_tokens,
-                "total_tokens": row.total_tokens,
-                "estimated_cost_usd": row.estimated_cost_usd,
-                "created_at": row.created_at,
-            }
-            for row in rows
-        ],
+        "items": [{"request_id": row.request_id, "provider": row.provider, "model": row.model,
+                   "prompt_tokens": row.prompt_tokens, "completion_tokens": row.completion_tokens,
+                   "total_tokens": row.total_tokens, "estimated_cost_usd": row.estimated_cost_usd,
+                   "created_at": row.created_at} for row in rows],
+        # Keep legacy totals scoped to the bounded recent `items` list.
         "total_tokens": sum(row.total_tokens for row in rows),
-        "estimated_cost_usd": (
-            sum(row.estimated_cost_usd for row in rows if row.estimated_cost_usd is not None)
-            if any(row.estimated_cost_usd is not None for row in rows)
-            else None
-        ),
+        "estimated_cost_usd": (sum(row.estimated_cost_usd for row in rows if row.estimated_cost_usd is not None)
+                               if any(row.estimated_cost_usd is not None for row in rows) else None),
         "cost_estimates_complete": all(row.estimated_cost_usd is not None for row in rows),
         "returned": len(rows),
+        "period": {"days": days, "since": since.isoformat(), "until": now.isoformat(),
+                   "request_count": int(period_count), "total_tokens": int(period_tokens or 0),
+                   "estimated_cost_usd": aggregate_cost(period_cost, priced_count),
+                   "priced_requests": int(priced_count), "unpriced_requests": int(period_count) - int(priced_count),
+                   "cost_estimates_complete": int(period_count) == int(priced_count)},
+        "daily": [{"date": str(row.day), "requests": int(row.requests), "total_tokens": int(row.tokens or 0),
+                   "estimated_cost_usd": aggregate_cost(row.cost, row.priced),
+                   "priced_requests": int(row.priced), "unpriced_requests": int(row.requests) - int(row.priced)}
+                  for row in daily_rows],
+        "providers": [{"provider": row.provider, "requests": int(row.requests), "total_tokens": int(row.tokens or 0),
+                       "estimated_cost_usd": aggregate_cost(row.cost, row.priced),
+                       "priced_requests": int(row.priced), "unpriced_requests": int(row.requests) - int(row.priced)}
+                      for row in provider_rows],
     }
