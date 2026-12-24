@@ -8,7 +8,14 @@ Default branch: `main`
 
 Build EnvFix into a reliable AI work platform while preserving its local-first developer diagnostics CLI. The near-term user priority is one hub for discovering and using free API models without accidental paid usage.
 
-## Active milestone: Typed Local Ollama Inference Relay
+## Active milestone: Unified Local Model Gateway and Usage
+
+- PR #34 merged on 2026-12-24; merge commit `f4662c2760092b0ae362d565982099f64114ed19`.
+- Post-merge Tests workflow run `51591103835` succeeded.
+- Secure outbound local agent and bounded Ollama inference are complete.
+- Next: unify local calls with the model gateway and usage ledger; record Ollama token counts while keeping hosted cost explicitly unavailable.
+
+## Completed milestone: Typed Local Ollama Inference Relay
 
 - PR #33 merged on 2026-12-24; merge commit `408f62a279b8734341393b844bb594c365a86c3f`.
 - Post-merge Tests workflow run `51360722503` succeeded.
@@ -21,6 +28,13 @@ Build EnvFix into a reliable AI work platform while preserving its local-first d
 - Merged: 2026-12-24; merge commit `408f62a279b8734341393b844bb594c365a86c3f`.
 - Post-merge Tests workflow run `51360722503` succeeded.
 - The local agent reports health/model inventory and supports pairing, credential expiry and revocation.
+
+## Completed milestone: Unified Local Ollama Inference Relay
+
+- PR #34: https://github.com/LOVEKUSH-rgb/envfix/pull/34
+- Merged: 2026-12-24; merge commit `f4662c2760092b0ae362d565982099f64114ed19`.
+- Pre-merge Python 3.10/3.11/3.12 and EnvFix action tests passed; post-merge Tests run `51591103835` succeeded.
+- Adds admin-controlled inference enablement, bounded text-only request queue, outbound agent polling, fixed-loopback Ollama execution, dashboard UI, expiry and claim lease handling.
 
 ## Completed milestone: Multi-Provider Free Model Hub
 
@@ -68,8 +82,8 @@ These are a continuity index, not a substitute for checking the current implemen
 
 ## Next milestones
 
-1. Complete typed, permission-scoped local Ollama inference relay.
-2. Integrate local model selection and usage/cost metadata into the unified model workbench.
+1. Integrate local model selection and usage/cost metadata into the unified model workbench.
+2. Unified provider model catalog with capability and trust metadata.
 3. Unified provider model catalog: capabilities, modalities, context, health, free/paid/unknown trust labels, cache freshness, provenance.
 4. Safe free-only routing across providers only where price/quota eligibility is verifiable; no paid fallback.
 5. Connection testing and usage/limit dashboards; distinguish EnvFix-observed usage from provider-reported quota.

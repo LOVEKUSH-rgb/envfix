@@ -471,6 +471,8 @@ class LocalAgentInferenceRequest(Base):
     prompt = Column(Text, nullable=False)
     system_prompt = Column(Text, nullable=False, default="")
     max_output_tokens = Column(Integer, nullable=False, default=1024)
+    prompt_tokens = Column(Integer, nullable=False, default=0)
+    completion_tokens = Column(Integer, nullable=False, default=0)
     status = Column(String(20), nullable=False, default="queued", index=True)
     output_text = Column(Text, nullable=True)
     error_summary = Column(String(500), nullable=True)

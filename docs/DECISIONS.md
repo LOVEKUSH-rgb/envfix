@@ -67,3 +67,11 @@ Update this file when a durable decision changes.
 - Prompt/system/output sizes, output token count, request lifetime, and claim lease are bounded.
 - Prompts are user data and are not written to audit summaries; requests remain in the database while queued. The UI discloses that prompt text is sent to the paired computer.
 - Revocation invalidates the device credential. Capability disable prevents further jobs from being claimed.
+
+
+## Local model usage accounting
+
+- Local Ollama calls appear in the same workspace model usage ledger as hosted providers, under provider `ollama` and the device-reported model ID.
+- Ollama-reported prompt/evaluation token counts are recorded when present; missing values remain zero and are not fabricated.
+- Hosted API cost is `null` for local calls. EnvFix must not label local inference as zero total cost: hardware/electricity cost is not measured.
+- The model gateway exposes a typed local generation request and status endpoint; the paired local agent remains the only component that contacts the fixed loopback Ollama endpoint.

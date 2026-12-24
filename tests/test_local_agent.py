@@ -182,3 +182,49 @@ def test_local_inference_rejects_unreported_model_and_cross_workspace_agent(clie
     cross = client.post(f"/local-agents/workspaces/{other_workspace}/{paired['agent_id']}/inference",
         headers=other_headers, json={"model": "llama3.1:8b", "prompt": "hello"})
     assert cross.status_code == 404
+
+
+def test_local_gateway_records_ollama_usage_without_claiming_hosted_cost(client):
+    account = _register(client, "local-gateway-usage@example.com")
+    headers = {"Authorization": "Bearer " + account["access_token"]}
+    workspace_id = account["workspace"]["id"]
+    code = client.post(f"/local-agents/workspaces/{workspace_id}/pairing-codes",
+        headers=headers, json={"label": "Gateway PC"}).json()["pairing_code"]
+    paired = client.post("/local-agents/pair", json={
+        "pairing_code": code, "name": "Gateway PC", "platform": "windows"}).json()
+    agent_headers = {"Authorization": "Bearer " + paired["agent_token"]}
+    client.post("/local-agents/heartbeat", headers=agent_headers,
+        json={"ollama_reachable": True, "models": ["llama3.1:8b"]})
+    assert client.patch(f"/local-agents/workspaces/{workspace_id}/{paired['agent_id']}/inference-capability?enabled=true",
+        headers=headers).status_code == 200
+    queued = client.post(f"/api/workspaces/{workspace_id}/models/local-generate", headers=headers,
+        json={"local_agent_id": paired["agent_id"], "model": "llama3.1:8b", "prompt": "hello"})
+    assert queued.status_code == 202, queued.text
+    request_id = queued.json()["request_id"]
+    assert client.get("/local-agents/inference/next", headers=agent_headers).json()["request"]["id"] == request_id
+    assert client.post(f"/local-agents/inference/{request_id}/result", headers=agent_headers,
+        json={"output": "local answer", "prompt_tokens": 7, "completion_tokens": 11}).status_code == 200
+    status = client.get(f"/api/workspaces/{workspace_id}/models/local-requests/{request_id}", headers=headers)
+    assert status.status_code == 200 and status.json()["status"] == "completed"
+    assert status.json()["usage"]["total_tokens"] == 18
+    assert status.json()["usage"]["estimated_cost_usd"] is None
+    usage = client.get(f"/api/workspaces/{workspace_id}/models/usage", headers=headers).json()
+    assert usage["items"][0]["provider"] == "ollama"
+    assert usage["items"][0]["total_tokens"] == 18
+    assert usage["items"][0]["estimated_cost_usd"] is None
+
+
+def test_local_gateway_rejects_disabled_device(client):
+    account = _register(client, "local-gateway-disabled@example.com")
+    headers = {"Authorization": "Bearer " + account["access_token"]}
+    workspace_id = account["workspace"]["id"]
+    code = client.post(f"/local-agents/workspaces/{workspace_id}/pairing-codes",
+        headers=headers, json={"label": "Disabled PC"}).json()["pairing_code"]
+    paired = client.post("/local-agents/pair", json={
+        "pairing_code": code, "name": "Disabled PC", "platform": "windows"}).json()
+    agent_headers = {"Authorization": "Bearer " + paired["agent_token"]}
+    client.post("/local-agents/heartbeat", headers=agent_headers,
+        json={"ollama_reachable": True, "models": ["llama3.1:8b"]})
+    denied = client.post(f"/api/workspaces/{workspace_id}/models/local-generate", headers=headers,
+        json={"local_agent_id": paired["agent_id"], "model": "llama3.1:8b", "prompt": "hello"})
+    assert denied.status_code == 403

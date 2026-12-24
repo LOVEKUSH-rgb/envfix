@@ -94,14 +94,14 @@ $("localInferenceForm")?.addEventListener("submit",async e=>{
  e.preventDefault();const workspaceId=$("teamWorkspace").value,agentId=$("localAgentSelect").value,box=$("localInferenceResult"),notice=$("localAgentNotice");
  $("localInferenceButton").disabled=true;box.style.display="block";box.textContent="Queued. Waiting for your local agent…";
  try{
-  const created=await api("/local-agents/workspaces/"+encodeURIComponent(workspaceId)+"/"+encodeURIComponent(agentId)+"/inference",{method:"POST",body:JSON.stringify({model:$("localModelSelect").value,prompt:$("localPrompt").value,system_prompt:$("localSystemPrompt").value,max_output_tokens:Number($("localMaxTokens").value)})});
+  const created=await api("/api/workspaces/"+encodeURIComponent(workspaceId)+"/models/local-generate",{method:"POST",body:JSON.stringify({local_agent_id:agentId,model:$("localModelSelect").value,prompt:$("localPrompt").value,system_prompt:$("localSystemPrompt").value,max_output_tokens:Number($("localMaxTokens").value)})});
   for(let attempt=0;attempt<90;attempt++){
    await new Promise(resolve=>setTimeout(resolve,2000));
-   const state=await api("/local-agents/workspaces/"+encodeURIComponent(workspaceId)+"/inference/"+encodeURIComponent(created.id));
-   if(state.status==="completed"){box.textContent=state.output||"(Empty response)";return}
+   const state=await api("/api/workspaces/"+encodeURIComponent(workspaceId)+"/models/local-requests/"+encodeURIComponent(created.request_id));
+   if(state.status==="completed"){box.textContent=state.content||"(Empty response)";$("modelUsageSummary").textContent="Ollama / "+state.model+" · "+state.usage.total_tokens+" tokens · hosted API cost not applicable";await refreshModelUsage();return}
    if(["failed","expired"].includes(state.status)){box.textContent=state.error||("Local inference "+state.status);return}
   }
-  box.textContent="Still processing. Refresh later. Request ID: "+created.id;notice.textContent="The local agent may still be processing this request.";
+  box.textContent="Still processing. Refresh later. Request ID: "+created.request_id;notice.textContent="The local agent may still be processing this request.";
  }catch(err){box.textContent=err.message}
  finally{$("localInferenceButton").disabled=false;updateLocalModelOptions()}
 });

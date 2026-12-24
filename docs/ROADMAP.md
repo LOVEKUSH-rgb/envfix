@@ -9,6 +9,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Initial secure local agent pairing, revocation, heartbeat, and Ollama inventory (read-only; no inference relay yet).
 - [x] Typed, permission-scoped local inference relay over the outbound agent channel (initial text-only request/response path; verify PR/CI).
 - [ ] Unified model capability metadata: text, vision, tools, structured output, context.
+- [ ] Unified local/cloud model request and usage experience (in progress).
 - [ ] Provider connection test and health state.
 - [ ] Free-only routing with strict no-paid-fallback policy.
 - [ ] Usage, rate-limit, and provider quota views with clear provenance.
