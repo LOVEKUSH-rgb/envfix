@@ -85,3 +85,12 @@ Update this file when a durable decision changes.
 - Workspace-entered token prices are labeled configured, not independently verified.
 - Only current OpenRouter `:free` variants with exact zero prompt and completion prices are labeled verified zero-price. Gemini account eligibility and Groq price/quota remain unknown.
 - Local Ollama entries expose device state and admin-enabled inference capability; local hardware/electricity costs are not measured and are never labeled zero-cost.
+
+
+## Agent project workspace integration
+
+- Agent tasks may carry one explicit project_id; project tools are constrained to that project and workspace.
+- Agents may list/read bounded text files and stage proposals through WorkspaceChangeRequest only.
+- Staging never changes project snapshots; a different workspace admin must approve, and requesters cannot self-approve.
+- Project file contents are untrusted. Credential/environment paths, traversal, duplicate paths, stale versions and oversized changes are rejected.
+- Agent project tools require explicit per-user workspace grants and produce audit events.

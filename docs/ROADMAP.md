@@ -33,7 +33,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Durable task checkpoints and initial resume behavior.
 - [ ] Planner/executor/verifier roles with explicit budgets.
 - [ ] Checkpointed tool execution and recovery across multi-step workflows.
-- [ ] Project files, artifacts, diffs, and approvals integrated with agents.
+- [x] Agent project context, bounded file reads, and staged file proposals with separate admin approval.
 - [ ] Human checkpoints, cancellation, retry, and event timeline.
 
 ## Phase 4 — Workflow automation
