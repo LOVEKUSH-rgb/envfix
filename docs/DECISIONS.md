@@ -185,3 +185,13 @@ Update this file when a durable decision changes.
 - A pending request pauses the task and releases the worker lease. Approval requeues the task; the worker reuses the saved model response rather than paying for a duplicate model call.
 - Rejection is returned to the model as a denial result; the requested tool is not invoked. Existing project-change review remains a separate final application gate.
 - Approval checkpoints are not an exactly-once guarantee for arbitrary side effects. Tool idempotency and scoped permissions remain required.
+
+
+## Granular workspace tool grants (2026-12-24)
+
+- A workspace tool grant remains scoped to one user and one registered tool, and may additionally be restricted to one project and/or one immutable skill package version.
+- Grants may have an expiry timestamp and a rolling 24-hour invocation cap. Blank limits mean no expiry or no explicit cap; admins can revoke the grant at any time.
+- Both the direct tool gateway and durable agent tool runtime call the same backend authorization helper before executing a tool. UI-only restrictions are never trusted.
+- Project and skill scope targets must exist in the same workspace. Project scope is accepted only for project tools; skill scope only for skill read/execute tools.
+- Invocation caps are calculated from persisted tool-audit events over the preceding 24 hours. This is an auditable application-level limit; highly concurrent requests may race before their audit commits, so it is not a hard distributed quota ledger.
+- Grant changes are audited without storing secrets. Existing skill-version approvals, per-user grants, task approval checkpoints and final project-change review remain independent gates.

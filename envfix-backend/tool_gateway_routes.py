@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 import models
 from auth_routes import current_user
 from database import get_db
+from tool_authorization import authorize_workspace_tool_grant, ToolRateLimitExceeded
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}/tools", tags=["tool gateway"])
 
@@ -88,6 +89,10 @@ class GrantCreate(BaseModel):
     user_id: int = Field(gt=0)
     tool_name: str = Field(min_length=3, max_length=120)
     enabled: bool = True
+    project_id: str | None = Field(default=None, max_length=36)
+    skill_package_id: str | None = Field(default=None, max_length=36)
+    expires_in_hours: int | None = Field(default=None, ge=1, le=8760)
+    max_invocations_per_day: int | None = Field(default=None, ge=1, le=10000)
 
 
 class ApprovalCreate(BaseModel):
@@ -201,14 +206,15 @@ def invoke_read_only_tool(
     definition = _registered_tool(payload.tool_name)
     if definition["risk"] != "read" or not definition["execution_available"]:
         raise HTTPException(status_code=409, detail="This tool is not available for execution")
-    grant = db.query(models.WorkspaceToolGrant).filter(
-        models.WorkspaceToolGrant.workspace_id == workspace_id,
-        models.WorkspaceToolGrant.user_id == user.id,
-        models.WorkspaceToolGrant.tool_name == payload.tool_name,
-        models.WorkspaceToolGrant.is_enabled.is_(True),
-    ).first()
-    if grant is None:
-        raise HTTPException(status_code=403, detail="An enabled workspace tool grant is required")
+    try:
+        authorize_workspace_tool_grant(
+            db, workspace_id, user.id, payload.tool_name,
+            task_context={}, arguments=payload.arguments,
+        )
+    except ToolRateLimitExceeded as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
     args = payload.arguments
     if payload.tool_name == "workspace.tasks.list":
@@ -335,11 +341,20 @@ def list_tool_catalog(
         models.WorkspaceToolGrant.user_id == user.id,
         models.WorkspaceToolGrant.is_enabled.is_(True),
     ).all()
-    granted = {item.tool_name for item in grants}
-    return [
-        {"name": name, **definition, "granted_to_current_user": name in granted}
-        for name, definition in TOOL_REGISTRY.items()
-    ]
+    by_tool = {item.tool_name: item for item in grants}
+    now = datetime.now(timezone.utc)
+    result = []
+    for name, definition in TOOL_REGISTRY.items():
+        grant = by_tool.get(name)
+        active = bool(grant and (grant.expires_at is None or not _is_expired(grant.expires_at, now)))
+        result.append({
+            "name": name, **definition, "granted_to_current_user": active,
+            "grant_project_id": grant.project_id if active else None,
+            "grant_skill_package_id": grant.skill_package_id if active else None,
+            "grant_expires_at": grant.expires_at if active else None,
+            "grant_max_invocations_per_day": grant.max_invocations_per_day if active else None,
+        })
+    return result
 
 
 @router.get("/grants")
@@ -356,6 +371,8 @@ def list_tool_grants(
     return [{
         "id": row.id, "user_id": row.user_id, "tool_name": row.tool_name,
         "is_enabled": row.is_enabled, "granted_by_user_id": row.granted_by_user_id,
+        "project_id": row.project_id, "skill_package_id": row.skill_package_id,
+        "expires_at": row.expires_at, "max_invocations_per_day": row.max_invocations_per_day,
         "created_at": row.created_at, "updated_at": row.updated_at,
     } for row in rows]
 
@@ -370,6 +387,25 @@ def set_tool_grant(
     membership = _membership(db, workspace_id, user)
     _require_admin(membership)
     _registered_tool(payload.tool_name)
+    if payload.project_id and not payload.tool_name.startswith("workspace.projects."):
+        raise HTTPException(status_code=422, detail="Project scope is only valid for project tools")
+    if payload.skill_package_id and payload.tool_name not in {"workspace.skills.read", "workspace.skills.execute"}:
+        raise HTTPException(status_code=422, detail="Skill scope is only valid for skill read or execute tools")
+    if payload.project_id:
+        project = db.query(models.WorkspaceProject).filter(
+            models.WorkspaceProject.id == payload.project_id,
+            models.WorkspaceProject.workspace_id == workspace_id,
+        ).first()
+        if project is None:
+            raise HTTPException(status_code=404, detail="Project scope target not found in this workspace")
+    if payload.skill_package_id:
+        skill = db.query(models.SkillPackage).filter(
+            models.SkillPackage.id == payload.skill_package_id,
+            models.SkillPackage.workspace_id == workspace_id,
+        ).first()
+        if skill is None:
+            raise HTTPException(status_code=404, detail="Skill scope target not found in this workspace")
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=payload.expires_in_hours) if payload.expires_in_hours else None
     target = db.query(models.OrganizationMembership).filter(
         models.OrganizationMembership.org_id == workspace_id,
         models.OrganizationMembership.user_id == payload.user_id,
@@ -387,20 +423,32 @@ def set_tool_grant(
             id=str(uuid.uuid4()), workspace_id=workspace_id, user_id=payload.user_id,
             tool_name=payload.tool_name, granted_by_user_id=user.id,
             is_enabled=payload.enabled,
+            project_id=payload.project_id,
+            skill_package_id=payload.skill_package_id,
+            expires_at=expires_at,
+            max_invocations_per_day=payload.max_invocations_per_day,
         )
         db.add(grant)
     else:
         grant.is_enabled = payload.enabled
         grant.granted_by_user_id = user.id
+        grant.project_id = payload.project_id
+        grant.skill_package_id = payload.skill_package_id
+        grant.expires_at = expires_at
+        grant.max_invocations_per_day = payload.max_invocations_per_day
 
     _audit(db, workspace_id, user.id, payload.tool_name,
            "tool.grant_enabled" if payload.enabled else "tool.grant_disabled",
            "Workspace tool permission updated.",
-           metadata={"target_user_id": payload.user_id, "enabled": payload.enabled})
+           metadata={"target_user_id": payload.user_id, "enabled": payload.enabled,
+                     "project_scoped": bool(payload.project_id), "skill_scoped": bool(payload.skill_package_id),
+                     "has_expiry": bool(expires_at), "max_invocations_per_day": payload.max_invocations_per_day})
     db.commit()
     db.refresh(grant)
     return {"id": grant.id, "user_id": grant.user_id, "tool_name": grant.tool_name,
-            "is_enabled": grant.is_enabled, "granted_by_user_id": grant.granted_by_user_id}
+            "is_enabled": grant.is_enabled, "granted_by_user_id": grant.granted_by_user_id,
+            "project_id": grant.project_id, "skill_package_id": grant.skill_package_id,
+            "expires_at": grant.expires_at, "max_invocations_per_day": grant.max_invocations_per_day}
 
 
 @router.post("/approvals", status_code=status.HTTP_201_CREATED)
@@ -417,14 +465,15 @@ def request_tool_approval(
     if not definition["execution_available"]:
         # Do not imply that approval enables execution before a sandboxed runner exists.
         pass
-    grant = db.query(models.WorkspaceToolGrant).filter(
-        models.WorkspaceToolGrant.workspace_id == workspace_id,
-        models.WorkspaceToolGrant.user_id == user.id,
-        models.WorkspaceToolGrant.tool_name == payload.tool_name,
-        models.WorkspaceToolGrant.is_enabled.is_(True),
-    ).first()
-    if not grant:
-        raise HTTPException(status_code=403, detail="A workspace admin must grant access to this tool first")
+    try:
+        authorize_workspace_tool_grant(
+            db, workspace_id, user.id, payload.tool_name,
+            task_context={}, arguments=payload.arguments,
+        )
+    except ToolRateLimitExceeded as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
     approval = models.ToolApproval(
         id=str(uuid.uuid4()), workspace_id=workspace_id,

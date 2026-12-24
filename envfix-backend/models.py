@@ -305,6 +305,10 @@ class WorkspaceToolGrant(Base):
     tool_name = Column(String(120), nullable=False, index=True)
     granted_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     is_enabled = Column(Boolean, nullable=False, default=True)
+    project_id = Column(String(36), ForeignKey("workspace_projects.id", ondelete="CASCADE"), nullable=True, index=True)
+    skill_package_id = Column(String(36), ForeignKey("skill_packages.id", ondelete="CASCADE"), nullable=True, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    max_invocations_per_day = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 

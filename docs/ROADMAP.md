@@ -45,7 +45,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [ ] Visual workflow graph and typed nodes.
 - [ ] Schedules, triggers, webhooks, event subscriptions.
 - [ ] Durable queues, worker pools, retries, dead-letter handling.
-- [ ] Approval gates and scoped credentials.
+- [x] Approval gates and scoped credentials (task-level approval checkpoints plus project/skill-scoped tool grants).
 - [ ] Execution history, replay, metrics, and audit.
 
 ## Phase 5 — Platform and ecosystem

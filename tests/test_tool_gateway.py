@@ -311,3 +311,80 @@ def test_gateway_reads_bounded_task_events_and_skill_markdown(client):
         json={"tool_name": "workspace.tasks.events", "arguments": {"task_id": task_id, "after_id": -1}},
     )
     assert invalid_cursor.status_code == 422
+
+
+def test_grants_support_project_skill_scope_expiry_and_daily_limits(client):
+    owner, headers = register(client, "tool-scope-admin@example.com", "Scoped Workspace")
+    workspace_id = owner["workspace"]["id"]
+    db = client.testing_session()
+    project = models.WorkspaceProject(
+        id="gateway-scoped-project", workspace_id=workspace_id,
+        created_by_user_id=owner["user"]["id"], name="Scoped Project", description="",
+    )
+    skill = models.SkillPackage(
+        id="gateway-scoped-skill", workspace_id=workspace_id,
+        created_by_user_id=owner["user"]["id"], slug="scoped-skill",
+        name="Scoped Skill", description="Read-only guide.", version="1.0.0",
+        source_filename="scoped.zip", source_type="upload", sha256_digest="f"*64,
+        manifest_json={}, files_json={"SKILL.md":"# Scoped skill"},
+        risk_flags_json=[], enabled=True, review_status="approved",
+    )
+    db.add_all([project, skill]); db.commit()
+    project_id, skill_id = project.id, skill.id
+    db.close()
+
+    project_grant = client.post(
+        f"/api/workspaces/{workspace_id}/tools/grants", headers=headers,
+        json={"user_id": owner["user"]["id"], "tool_name": "workspace.projects.files.read",
+              "enabled": True, "project_id": project_id, "expires_in_hours": 24,
+              "max_invocations_per_day": 25},
+    )
+    assert project_grant.status_code == 200, project_grant.text
+    assert project_grant.json()["project_id"] == project_id
+    assert project_grant.json()["max_invocations_per_day"] == 25
+    assert project_grant.json()["expires_at"] is not None
+
+    invalid_scope = client.post(
+        f"/api/workspaces/{workspace_id}/tools/grants", headers=headers,
+        json={"user_id": owner["user"]["id"], "tool_name": "workspace.tasks.list",
+              "enabled": True, "project_id": project_id},
+    )
+    assert invalid_scope.status_code == 422
+
+    skill_grant = client.post(
+        f"/api/workspaces/{workspace_id}/tools/grants", headers=headers,
+        json={"user_id": owner["user"]["id"], "tool_name": "workspace.skills.read",
+              "enabled": True, "skill_package_id": skill_id},
+    )
+    assert skill_grant.status_code == 200, skill_grant.text
+    allowed = client.post(
+        f"/api/workspaces/{workspace_id}/tools/invoke", headers=headers,
+        json={"tool_name": "workspace.skills.read", "arguments": {"skill_id": skill_id}},
+    )
+    assert allowed.status_code == 200, allowed.text
+    denied = client.post(
+        f"/api/workspaces/{workspace_id}/tools/invoke", headers=headers,
+        json={"tool_name": "workspace.skills.read", "arguments": {"skill_id": "another-skill"}},
+    )
+    assert denied.status_code == 403
+
+
+def test_tool_grant_daily_invocation_limit_returns_429(client):
+    owner, headers = register(client, "tool-limit-admin@example.com", "Limited Workspace")
+    workspace_id = owner["workspace"]["id"]
+    grant = client.post(
+        f"/api/workspaces/{workspace_id}/tools/grants", headers=headers,
+        json={"user_id": owner["user"]["id"], "tool_name": "workspace.tasks.list",
+              "enabled": True, "max_invocations_per_day": 1},
+    )
+    assert grant.status_code == 200, grant.text
+    first = client.post(
+        f"/api/workspaces/{workspace_id}/tools/invoke", headers=headers,
+        json={"tool_name": "workspace.tasks.list", "arguments": {"limit": 5}},
+    )
+    assert first.status_code == 200, first.text
+    second = client.post(
+        f"/api/workspaces/{workspace_id}/tools/invoke", headers=headers,
+        json={"tool_name": "workspace.tasks.list", "arguments": {"limit": 5}},
+    )
+    assert second.status_code == 429

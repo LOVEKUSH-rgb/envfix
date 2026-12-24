@@ -255,3 +255,69 @@ def test_agent_wasm_skill_requires_all_three_approval_gates(tool_db):
     skill.enabled=False;db.commit()
     with pytest.raises(PermissionError,match="unavailable"):
         invoke_agent_read_tool(db,workspace.id,user.id,"workspace.skills.execute",{"input":{}},context)
+
+
+def test_scoped_project_grant_blocks_other_projects(tool_db):
+    db, user, workspace, _, _ = tool_db
+    first = models.WorkspaceProject(id="scoped-project-one", workspace_id=workspace.id, created_by_user_id=user.id, name="One", description="")
+    second = models.WorkspaceProject(id="scoped-project-two", workspace_id=workspace.id, created_by_user_id=user.id, name="Two", description="")
+    db.add_all([first, second])
+    db.add(models.WorkspaceProjectFile(id="scoped-file-one", project_id=first.id, path="README.md", content="one", sha256_digest="a" * 64, version=1))
+    db.add(models.WorkspaceProjectFile(id="scoped-file-two", project_id=second.id, path="README.md", content="two", sha256_digest="b" * 64, version=1))
+    db.commit()
+    db.add(models.WorkspaceToolGrant(
+        id="scoped-project-grant", workspace_id=workspace.id, user_id=user.id,
+        tool_name="workspace.projects.files.read", granted_by_user_id=user.id,
+        is_enabled=True, project_id=first.id,
+    ))
+    db.commit()
+    assert invoke_agent_read_tool(db, workspace.id, user.id, "workspace.projects.files.read", {"path": "README.md"}, {"project_id": first.id})["content"] == "one"
+    with pytest.raises(PermissionError, match="restricted to a different project"):
+        invoke_agent_read_tool(db, workspace.id, user.id, "workspace.projects.files.read", {"path": "README.md"}, {"project_id": second.id})
+
+
+def test_expired_and_rate_limited_tool_grants_are_enforced(tool_db):
+    from datetime import datetime, timedelta, timezone
+    from tool_authorization import ToolRateLimitExceeded
+    db, user, workspace, _, _ = tool_db
+    expired = models.WorkspaceToolGrant(
+        id="expired-tool-grant", workspace_id=workspace.id, user_id=user.id,
+        tool_name="workspace.tasks.list", granted_by_user_id=user.id, is_enabled=True,
+        expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+    )
+    db.add(expired); db.commit()
+    with pytest.raises(PermissionError, match="expired"):
+        invoke_agent_read_tool(db, workspace.id, user.id, "workspace.tasks.list", {"limit": 5})
+    expired.is_enabled = True
+    expired.expires_at = None
+    expired.max_invocations_per_day = 1
+    db.commit()
+    assert invoke_agent_read_tool(db, workspace.id, user.id, "workspace.tasks.list", {"limit": 5})
+    with pytest.raises(ToolRateLimitExceeded, match="24-hour invocation limit"):
+        invoke_agent_read_tool(db, workspace.id, user.id, "workspace.tasks.list", {"limit": 5})
+
+
+def test_skill_scoped_grant_only_allows_selected_skill(tool_db):
+    db, user, workspace, _, _ = tool_db
+    skill_a = models.SkillPackage(
+        id="scope-skill-a", workspace_id=workspace.id, created_by_user_id=user.id,
+        slug="scope-a", name="Scope A", description="A", version="1.0.0",
+        source_filename="a.zip", source_type="upload", sha256_digest="a"*64,
+        manifest_json={}, files_json={"SKILL.md":"# A"}, risk_flags_json=[], enabled=True,
+    )
+    skill_b = models.SkillPackage(
+        id="scope-skill-b", workspace_id=workspace.id, created_by_user_id=user.id,
+        slug="scope-b", name="Scope B", description="B", version="1.0.0",
+        source_filename="b.zip", source_type="upload", sha256_digest="b"*64,
+        manifest_json={}, files_json={"SKILL.md":"# B"}, risk_flags_json=[], enabled=True,
+    )
+    db.add_all([skill_a, skill_b])
+    db.add(models.WorkspaceToolGrant(
+        id="scoped-skill-grant", workspace_id=workspace.id, user_id=user.id,
+        tool_name="workspace.skills.read", granted_by_user_id=user.id,
+        is_enabled=True, skill_package_id=skill_a.id,
+    ))
+    db.commit()
+    assert invoke_agent_read_tool(db, workspace.id, user.id, "workspace.skills.read", {"skill_id": skill_a.id})["id"] == skill_a.id
+    with pytest.raises(PermissionError, match="restricted to a different skill"):
+        invoke_agent_read_tool(db, workspace.id, user.id, "workspace.skills.read", {"skill_id": skill_b.id})
