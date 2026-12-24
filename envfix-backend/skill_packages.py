@@ -25,6 +25,8 @@ MAX_FILE_BYTES = 1024 * 1024
 MAX_FILES = 100
 MAX_COMPRESSION_RATIO = 100
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+SKILL_CAPABILITIES = frozenset({"workspace.skills.read","workspace.tasks.list","workspace.tasks.read","workspace.tasks.events","workspace.projects.files.list","workspace.projects.files.read","workspace.projects.changes.stage"})
+MAX_SKILL_CAPABILITIES = 8
 SECRET_FILE_NAMES = {".env", ".env.local", ".env.production", "id_rsa", "id_ed25519", "credentials.json"}
 SECRET_PATTERNS = (
     re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----"),
@@ -110,6 +112,14 @@ def _read_manifest(skill_md: str) -> tuple[dict[str, Any], str]:
     if not isinstance(description, str) or not description.strip() or len(description) > 1024:
         raise SkillPackageError("Skill description must contain 1-1024 characters")
 
+    requested_capabilities = manifest.get("capabilities", [])
+    if not isinstance(requested_capabilities, list) or len(requested_capabilities) > MAX_SKILL_CAPABILITIES or any(not isinstance(item, str) for item in requested_capabilities):
+        raise SkillPackageError(f"Skill capabilities must be a list of at most {MAX_SKILL_CAPABILITIES} names")
+    if len(set(requested_capabilities)) != len(requested_capabilities):
+        raise SkillPackageError("Skill capabilities must not contain duplicates")
+    unsupported = sorted(set(requested_capabilities) - SKILL_CAPABILITIES)
+    if unsupported:
+        raise SkillPackageError("Skill requests unsupported capabilities: " + ", ".join(unsupported))
     metadata = manifest.get("metadata") or {}
     if not isinstance(metadata, dict):
         raise SkillPackageError("Skill metadata must be a YAML mapping")

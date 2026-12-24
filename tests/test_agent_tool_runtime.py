@@ -187,3 +187,17 @@ def test_agent_cannot_read_disabled_skill_resources(tool_db):
         invoke_agent_read_tool(db, workspace.id, user.id, "workspace.skills.read", {
             "skill_id": skill.id, "path": "references/guide.md",
         })
+
+
+def test_skill_bound_agent_tool_requires_both_skill_approval_and_workspace_grant(tool_db):
+    db, user, workspace, _, _ = tool_db
+    skill = models.SkillPackage(id="skill-capability-gated", workspace_id=workspace.id, created_by_user_id=user.id, slug="capability-guide", name="Capability Guide", description="Scoped access.", version="1.0.0", source_filename="skill.zip", source_type="upload", sha256_digest="c"*64, manifest_json={"capabilities":["workspace.tasks.list"]}, files_json={"SKILL.md":"# Guide"}, risk_flags_json=[], enabled=True, approved_capabilities_json=[])
+    db.add(skill); db.commit(); grant(db,user,workspace,"workspace.tasks.list")
+    context={"skill_package_id":skill.id}
+    with pytest.raises(PermissionError,match="not been approved"):
+        invoke_agent_read_tool(db,workspace.id,user.id,"workspace.tasks.list",{"limit":5},context)
+    skill.approved_capabilities_json=["workspace.tasks.list"]; db.commit()
+    assert isinstance(invoke_agent_read_tool(db,workspace.id,user.id,"workspace.tasks.list",{"limit":5},context),list)
+    db.query(models.WorkspaceToolGrant).filter_by(workspace_id=workspace.id,user_id=user.id,tool_name="workspace.tasks.list").one().is_enabled=False;db.commit()
+    with pytest.raises(PermissionError,match="has not enabled this tool"):
+        invoke_agent_read_tool(db,workspace.id,user.id,"workspace.tasks.list",{"limit":5},context)

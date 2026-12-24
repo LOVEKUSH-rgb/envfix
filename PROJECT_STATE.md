@@ -8,6 +8,14 @@ Default branch: `main`
 
 Build EnvFix into a reliable AI work platform while preserving its local-first developer diagnostics CLI. The near-term user priority is one hub for discovering and using free API models without accidental paid usage.
 
+## Implementation milestone: Per-skill capability requests and approval (PR pending)
+
+- Skill manifests may request only a fixed allowlist of workspace capabilities; unknown, duplicate, or unsafe declarations are rejected during parsing.
+- Workspace owners/admins can approve a subset for each immutable skill version. Decisions are audited and visible in the skill manager.
+- A skill-bound agent tool call requires both the selected version's approved capability and the task owner's independent workspace tool grant.
+- New versions start without approvals. Skill scripts/code remain inert; no sandbox or arbitrary code execution is claimed.
+- Isolated execution with resource/time limits remains pending a separately validated runtime.
+
 ## Completed milestone: End-to-End AI Workspace
 
 - PR #37 merged on 2026-12-24; merge commit `1dde9605af5fb0e082b978ec8f5f20fd76947cfb`.
@@ -24,7 +32,7 @@ Build EnvFix into a reliable AI work platform while preserving its local-first d
 - Scripts and code files remain inert and are never executed. Skill declarations do not grant additional permissions.
 - Tool reads are audited through the existing workspace tool audit log.
 
-## Implementation milestone: Skill version management UI (PR #44 open; CI pending)
+## Completed milestone: Skill version management UI (PR #44 merged; post-merge Tests passed)
 
 - Installed skill cards expose bundled package files as inert text for review, plus version history and lifecycle audit receipts.
 - Workspace admins can upload a new immutable version from the skill card; the backend enforces the same slug and stores the new version disabled for review.

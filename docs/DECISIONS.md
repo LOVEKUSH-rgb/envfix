@@ -136,3 +136,12 @@ Update this file when a durable decision changes.
 - New versions begin disabled and require explicit review/enablement. Existing enabled versions remain unchanged until an administrator changes their state.
 - The workspace UI displays package contents as text only and must not interpret imported HTML, scripts, or code.
 - Agent tasks pin the selected skill package ID, so later imports do not silently change an already-created task.
+
+
+## Skill capability review boundary
+
+- Skill packages may request only a fixed allowlist of registered workspace capabilities; unknown, duplicate, non-string, or oversized declarations are rejected at import.
+- A workspace owner/admin may approve a subset for that exact immutable skill version. The decision is audited and stored on the version; new versions start with no approvals.
+- A skill-bound agent tool invocation requires both the version's approved capability and the task owner's independent workspace tool grant.
+- A capability manifest is a request, not executable code or an ambient grant. No shell, arbitrary network, filesystem, or secret capabilities are available.
+- Skill scripts and code remain inert. This review layer is not a sandbox; isolated execution with resource/time limits remains a separate security milestone.

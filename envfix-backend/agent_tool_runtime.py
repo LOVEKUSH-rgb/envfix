@@ -33,8 +33,18 @@ def invoke_agent_read_tool(db, workspace_id: int, user_id: int, tool_name: str, 
     if grant is None:
         raise PermissionError("The task creator has not enabled this tool in the workspace")
 
-    result = []
     task_context = task_context if isinstance(task_context, dict) else {}
+    skill_package_id = task_context.get("skill_package_id")
+    if skill_package_id is not None:
+        if not isinstance(skill_package_id, str) or not skill_package_id or len(skill_package_id) > 36:
+            raise PermissionError("The selected skill capability context is invalid")
+        skill = db.query(models.SkillPackage).filter(models.SkillPackage.id == skill_package_id, models.SkillPackage.workspace_id == workspace_id, models.SkillPackage.enabled.is_(True)).first()
+        if skill is None or skill.risk_flags_json:
+            raise PermissionError("The selected skill is unavailable for capability use")
+        if tool_name not in (skill.approved_capabilities_json or []):
+            raise PermissionError("The selected skill has not been approved for this workspace capability")
+
+    result = []
     project_id = task_context.get("project_id")
     if tool_name.startswith("workspace.projects.") and (not isinstance(project_id, str) or not project_id):
         raise ValueError("This agent task has no project selected")

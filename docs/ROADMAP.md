@@ -20,8 +20,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 
 - [x] Skill package import and lifecycle foundations (verify current main).
 - [x] Workspace skill version history, immutable version uploads, review-before-enable lifecycle, and per-task version pinning.
-- [ ] Permission/capability manifest per skill.
-- [ ] Isolated execution with resource/time limits.
+- [x] Allowlisted per-skill capability request manifests and workspace-admin review; approvals intersect with task-owner workspace grants. No code execution is enabled.
+- [ ] Isolated execution with resource/time limits (scripts remain inert until a separately isolated runtime is implemented and security-tested).
 - [x] Skill evaluations and compatibility checks (deterministic text-only checks; no code execution).
 - [x] Agent access to bounded, read-only packaged skill reference documents (scripts remain inert).
 - [ ] Private/team/public sharing and marketplace policies.
