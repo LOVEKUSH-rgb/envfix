@@ -20,8 +20,9 @@ def execute_wasm_module(module_bytes: bytes, input_value: dict[str, Any]) -> dic
 
     run returns (output_pointer << 32) | output_length. No host imports are linked.
     """
-    if not isinstance(module_bytes, bytes) or not module_bytes or len(module_bytes) > MAX_WASM_MODULE_BYTES:
+    if not isinstance(module_bytes, (bytes, bytearray, memoryview)) or not module_bytes or len(module_bytes) > MAX_WASM_MODULE_BYTES:
         raise SkillWasmError("WebAssembly module is missing or exceeds the 512 KB limit")
+    module_bytes = bytes(module_bytes)
     if not module_bytes.startswith(b"\x00asm\x01\x00\x00\x00"):
         raise SkillWasmError("The selected module is not a valid WebAssembly binary")
     try:
