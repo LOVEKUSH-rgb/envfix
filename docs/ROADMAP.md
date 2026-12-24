@@ -19,7 +19,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 ## Phase 2 — Skills as portable capabilities
 
 - [x] Skill package import and lifecycle foundations (verify current main).
-- [ ] Skill registry, version pinning, update review.
+- [x] Workspace skill version history, immutable version uploads, review-before-enable lifecycle, and per-task version pinning.
 - [ ] Permission/capability manifest per skill.
 - [ ] Isolated execution with resource/time limits.
 - [x] Skill evaluations and compatibility checks (deterministic text-only checks; no code execution).
