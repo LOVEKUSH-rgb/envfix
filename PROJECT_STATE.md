@@ -8,7 +8,16 @@ Default branch: `main`
 
 Build EnvFix into a reliable AI work platform while preserving its local-first developer diagnostics CLI. The near-term user priority is one hub for discovering and using free API models without accidental paid usage.
 
-## Active milestone: Unified Provider Model Catalog
+## Active milestone: End-to-End AI Workspace
+
+- Current branch: `feat/end-to-end-ai-workspace`.
+- Planned scope: persistent workspace-owned conversations and messages, model selection from the unified cloud/local catalog, cloud gateway and local Ollama execution, conversation history, and regression coverage.
+- This is in progress; it is not merged or deployed.
+
+## Completed milestone: Unified Provider Model Catalog
+
+- PR #36 merged on 2026-12-24; merge commit `fe273a1215372d2dba963dc18337fdf3bffb0f5e`.
+- Unified catalog aggregates configured cloud providers and paired local models with explicit pricing, capability, availability and provenance metadata.
 
 - PR #35 merged on 2026-12-24; merge commit `ac95912c5f934a0fd9b24c73f5e4a6ce0bbc3ea9`.
 - Post-merge Tests workflow run `51592195793` succeeded.

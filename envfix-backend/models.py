@@ -481,3 +481,45 @@ class LocalAgentInferenceRequest(Base):
     expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
     completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+
+class WorkspaceConversation(Base):
+    """A private, workspace-scoped conversation owned by its creator."""
+    __tablename__ = "workspace_conversations"
+
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(120), nullable=False, default="New conversation")
+    model_source = Column(String(12), nullable=False)
+    model = Column(String(120), nullable=False)
+    connection_id = Column(String(36), ForeignKey("provider_connections.id", ondelete="SET NULL"), nullable=True)
+    local_agent_id = Column(String(36), ForeignKey("local_agents.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    messages = relationship(
+        "WorkspaceConversationMessage",
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="WorkspaceConversationMessage.sequence",
+    )
+
+
+class WorkspaceConversationMessage(Base):
+    """Persisted user or assistant message; provider credentials are never stored here."""
+    __tablename__ = "workspace_conversation_messages"
+    __table_args__ = (UniqueConstraint("conversation_id", "sequence", name="uq_workspace_chat_message_sequence"),)
+
+    id = Column(String(36), primary_key=True)
+    conversation_id = Column(String(36), ForeignKey("workspace_conversations.id", ondelete="CASCADE"), nullable=False, index=True)
+    sequence = Column(Integer, nullable=False)
+    role = Column(String(12), nullable=False)
+    content = Column(Text, nullable=False)
+    provider = Column(String(40), nullable=True)
+    model = Column(String(120), nullable=True)
+    usage_json = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+
+    conversation = relationship("WorkspaceConversation", back_populates="messages")
