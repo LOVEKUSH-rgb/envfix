@@ -8,7 +8,7 @@ Default branch: `main`
 
 Build EnvFix into a reliable AI work platform while preserving its local-first developer diagnostics CLI. The near-term user priority is one hub for discovering and using free API models without accidental paid usage.
 
-## Implementation milestone: Dedicated agent child-process execution (PR #49 pending)
+## Completed milestone: Dedicated agent child-process execution (PR #49 merged)
 
 - Each durable agent task runs in a spawned, killable child process, separate from the worker parent and API process.
 - The worker parent retains lease heartbeats and completion ownership; it monitors persisted cancellation and lease ownership and kills the child when ownership is lost.
@@ -16,6 +16,8 @@ Build EnvFix into a reliable AI work platform while preserving its local-first d
 - Docker Compose adds worker container CPU, memory and PID limits, drops capabilities, enables no-new-privileges and bounds temporary storage.
 - Native Windows supports process isolation and timeout termination; OS-level per-child CPU/memory quotas require Docker Compose/Linux.
 - This is not per-task container isolation or a general sandbox for arbitrary hostile code.
+- PR #49 merged on 2026-12-24; merge commit `49aa658fd35f1a2388950be97814214d9946aeee`.
+- Pre-merge Python matrix and EnvFix action checks passed; post-merge Tests run `51617633969` succeeded.
 
 ## Completed milestone: Checkpointed agent retry recovery (PR #48 merged)
 
@@ -32,12 +34,12 @@ Build EnvFix into a reliable AI work platform while preserving its local-first d
 - Manual Skill Manager execution requires an enabled, risk-clear skill, per-version admin approval and the invoking user's independent `workspace.skills.execute` grant.
 - This is constrained compute, not a guarantee against Wasmtime vulnerabilities or a separate OS process boundary.
 
-## Next implementation milestone: Agent-integrated WebAssembly skill calls (PR in progress)
+## Completed milestone: Agent-integrated WebAssembly skill calls
 
 - Add `workspace.skills.execute` to the bounded agent tool loop.
 - Only the task's selected immutable skill version can run; require manifest request, admin approval and task-owner grant.
 - Use typed JSON input, the existing bounded Wasmtime runtime, cancellation checks and metadata-only audit.
-- Dedicated worker isolation and idempotent tool checkpoints remain future hardening.
+- Dedicated worker isolation and checkpointed retry recovery were subsequently completed in PRs #48 and #49.
 
 ## Implementation milestone: Per-skill capability requests and approval
 
@@ -75,10 +77,11 @@ Build EnvFix into a reliable AI work platform while preserving its local-first d
 - PR #38 merged; durable agent tasks can be launched from chat with a selected skill, optional workspace memory and bounded orchestration.
 - The current agent runtime is being extended with approved WebAssembly skill calls.
 
-## Active milestone: Chat-to-Agent Skill Execution
+## Completed milestone: Chat-to-Agent Skill Execution
 
-- Connect chat to durable agent tasks, enabled skills, optional workspace memory and bounded multi-agent orchestration.
-- Preserve direct cloud/local chat while making agent execution observable in the existing task history.
+- Chat can launch durable agent tasks with an enabled skill, optional workspace memory and bounded orchestration.
+- Task history supports cancellation, explicit retry for failed tasks, automatic status refresh, event timeline, worker lease/heartbeat details and checkpoint inspection.
+- Task creation exposes configurable step limits, memory retrieval and multi-agent orchestration. Human approval pauses inside a running plan remain future work.
 
 ## Completed milestone: Unified Provider Model Catalog
 

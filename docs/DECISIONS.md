@@ -165,3 +165,13 @@ Update this file when a durable decision changes.
 - Execution reuses the import-free Wasmtime runtime and its fuel, memory, module, input, output and concurrency limits. Cancellation is checked immediately before and after execution; the runtime call itself is synchronous and cannot be interrupted mid-instruction.
 - Audit records include skill ID, runtime, output key names and success/failure type only; input values and output values are not copied into audit metadata.
 - At initial integration, execution still ran in the worker process; the later Dedicated agent child-process execution decision below records the subsequent process-isolation boundary. Per-task containers and tenant-level quotas remain future hardening.
+
+
+## Agent task control center
+
+- Durable tasks expose a live status view backed by the workspace-scoped task API; the UI refreshes active task state periodically while the page is visible.
+- Task creators can inspect the append-only event timeline, worker lease/heartbeat metadata, final result and committed checkpoints.
+- Retry remains an explicit user action for failed tasks only; the backend remains authoritative for creator/admin authorization and checkpoint reuse.
+- Cancellation remains a request to the worker, not a promise of instantaneous termination. The child-process supervisor enforces the cancellation boundary.
+- Task creation exposes max agent steps, optional workspace-memory retrieval and bounded multi-agent orchestration; budget and free-only policy remain enforced server-side.
+- Human approval pauses within an agent's own plan are a separate future capability; this UI milestone does not imply that capability exists.
