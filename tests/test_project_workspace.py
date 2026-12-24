@@ -318,10 +318,10 @@ def test_workspace_membership_is_required_for_project_access(client):
     )
     assert response.status_code == 404
 
- 
+
 def test_agent_staged_change_is_reviewable_and_applied_from_task_timeline_flow(client):
     owner, owner_headers = register(client, "agent-review-owner@example.com", "Agent Review Workspace")
-    member, member_headers = register(client, "agent-review-member@example.com", "Member Workspace")
+    member, _member_headers = register(client, "agent-review-member@example.com", "Member Workspace")
     workspace_id = owner["workspace"]["id"]
     add_member(client, workspace_id, member)
     project_id = create_project(client, workspace_id, owner_headers)
@@ -347,7 +347,7 @@ def test_agent_staged_change_is_reviewable_and_applied_from_task_timeline_flow(c
             "reason": "Add concise setup steps for developers joining the project.",
             "changes": [{
                 "path": "README.md",
-                "content": "# Demo App\\n\\nInstall dependencies and run the application.\\n",
+                "content": "# Demo App\n\nInstall dependencies and run the application.\n",
                 "expected_version": 0,
             }],
         },
