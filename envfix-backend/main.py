@@ -28,6 +28,7 @@ from model_evaluation_routes import router as model_evaluation_router
 from model_routing_routes import router as model_routing_router
 from workspace_memory_routes import router as workspace_memory_router
 from local_agent_routes import router as local_agent_router
+from unified_model_catalog import router as unified_model_catalog_router
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
@@ -49,6 +50,7 @@ app.include_router(model_evaluation_router)
 app.include_router(model_routing_router)
 app.include_router(workspace_memory_router)
 app.include_router(local_agent_router)
+app.include_router(unified_model_catalog_router)
 
 @app.get("/health", tags=["operations"])
 def health_check():

@@ -8,7 +8,21 @@ Default branch: `main`
 
 Build EnvFix into a reliable AI work platform while preserving its local-first developer diagnostics CLI. The near-term user priority is one hub for discovering and using free API models without accidental paid usage.
 
-## Active milestone: Unified Local Model Gateway and Usage
+## Active milestone: Unified Provider Model Catalog
+
+- PR #35 merged on 2026-12-24; merge commit `ac95912c5f934a0fd9b24c73f5e4a6ce0bbc3ea9`.
+- Post-merge Tests workflow run `51592195793` succeeded.
+- Local Ollama token usage is recorded in the shared model usage ledger; hosted cost remains null.
+- Current work: aggregate connected cloud/local models with explicit capability, pricing, availability, and provenance metadata.
+
+## Completed milestone: Unified Local Model Gateway and Usage
+
+- PR #35: https://github.com/LOVEKUSH-rgb/envfix/pull/35
+- Merged: 2026-12-24; merge commit `ac95912c5f934a0fd9b24c73f5e4a6ce0bbc3ea9`.
+- Post-merge Tests workflow run `51592195793` succeeded.
+- Adds workspace model-gateway endpoint for local Ollama, stores provider-reported token counts, and records local usage with `estimated_cost_usd=null`.
+
+## Active milestone: Unified Provider Model Catalog
 
 - PR #34 merged on 2026-12-24; merge commit `f4662c2760092b0ae362d565982099f64114ed19`.
 - Post-merge Tests workflow run `51591103835` succeeded.
@@ -82,9 +96,8 @@ These are a continuity index, not a substitute for checking the current implemen
 
 ## Next milestones
 
-1. Integrate local model selection and usage/cost metadata into the unified model workbench.
-2. Unified provider model catalog with capability and trust metadata.
-3. Unified provider model catalog: capabilities, modalities, context, health, free/paid/unknown trust labels, cache freshness, provenance.
+1. Add provider capability verification and modality/context metadata where authoritative APIs expose it.
+2. Add connection health tests, catalog caching/freshness controls, and model compatibility filters.
 4. Safe free-only routing across providers only where price/quota eligibility is verifiable; no paid fallback.
 5. Connection testing and usage/limit dashboards; distinguish EnvFix-observed usage from provider-reported quota.
 6. Durable workflow builder and resumable agent execution beyond single model-response checkpoints.
