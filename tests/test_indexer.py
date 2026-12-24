@@ -57,8 +57,9 @@ def test_build_index(mock_get_embedding, mock_persistent_client, mock_update_git
          mock.patch("envfix.indexer.MTIME_FILE", str(tmp_path / "mtimes.json")):
         build_index()
         
+    assert mock_client.delete_collection.called
     assert mock_collection.add.called
-    assert mock_update_gitignore.called
+    mock_update_gitignore.assert_called_once()
     
     # Check if mtimes file was created
     assert os.path.exists(tmp_path / "mtimes.json")
@@ -143,3 +144,45 @@ def test_indexer_supports_relative_project_paths(tmp_path, monkeypatch):
     assert str(source.resolve()) in files
     assert skipped_large == 0
     assert skipped_sensitive == 0
+
+
+def test_update_gitignore_targets_the_indexed_project(tmp_path):
+    from envfix.indexer import _update_gitignore
+
+    project = tmp_path / "target-project"
+    project.mkdir()
+    _update_gitignore(str(project))
+
+    assert ".envfix_index/" in (project / ".gitignore").read_text(encoding="utf-8")
+    assert not (tmp_path / ".gitignore").exists()
+
+
+def test_git_index_filter_handles_windows_separators_and_excludes_local_index(tmp_path, monkeypatch):
+    import subprocess
+    from pathlib import Path
+    from envfix.indexer import _get_files_to_index
+
+    project = tmp_path / "project"
+    project.mkdir()
+    files = {
+        "src.py": "print('safe')",
+        "node_modules/pkg/dependency.js": "module.exports = 1",
+        ".private/secret.py": "password = 'not for indexing'",
+        ".envfix_index/mtimes.json": "{}",
+    }
+    for relative, content in files.items():
+        target = project / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+
+    subprocess.run(["git", "init", str(project)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(project), "add", "-f", *files.keys()],
+        check=True,
+        capture_output=True,
+    )
+    # Simulate Windows path separators while Git still emits slash-separated paths.
+    monkeypatch.setattr(os, "sep", "\\")
+    indexed, _, _ = _get_files_to_index(str(project))
+
+    assert {Path(path).relative_to(project).as_posix() for path in indexed} == {"src.py"}

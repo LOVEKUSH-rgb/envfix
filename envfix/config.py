@@ -36,10 +36,19 @@ def load_config() -> Dict[str, Any]:
         save_config(global_config)
 
     project_config = load_project_config()
-    
-    # Merge project config over global config
-    for k, v in project_config.items():
-        global_config[k] = v
+
+    # Repository configuration is untrusted input. It may select ordinary
+    # project preferences, but must never override user credentials, privacy
+    # consent, backend destinations, installation identity, or shell hooks.
+    project_allowed_keys = {
+        "default_provider",
+        "default_model",
+        "default_category",
+        "ignore_patterns",
+    }
+    for key, value in project_config.items():
+        if key in project_allowed_keys:
+            global_config[key] = value
         
     return global_config
 

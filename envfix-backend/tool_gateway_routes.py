@@ -4,6 +4,7 @@ This module deliberately does not execute tools. It establishes the authorizatio
 and approval records that a later isolated tool runner must enforce.
 """
 import json
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -82,8 +83,14 @@ TOOL_REGISTRY = {
 
 SENSITIVE_ARGUMENT_KEYS = {
     "api_key", "apikey", "access_token", "refresh_token", "token",
-    "password", "secret", "authorization", "credential", "private_key",
+    "password", "secret", "authorization", "credential", "credentials",
+    "private_key", "privatekey", "client_secret", "secret_key", "bearer_token",
 }
+SENSITIVE_ARGUMENT_SUFFIXES = (
+    "_api_key", "_access_token", "_refresh_token", "_token", "_password",
+    "_secret", "_secret_key", "_access_key", "_private_key", "_credentials",
+)
+SENSITIVE_ARGUMENT_PREFIXES = ("secret_", "password_", "credential_", "private_key_")
 
 
 class GrantCreate(BaseModel):
@@ -122,7 +129,15 @@ class ApprovalCreate(BaseModel):
         def inspect_keys(item):
             if isinstance(item, dict):
                 for key, child in item.items():
-                    if str(key).lower().replace("-", "_") in SENSITIVE_ARGUMENT_KEYS:
+                    raw_key = str(key)
+                    normalized = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", raw_key).lower().replace("-", "_")
+                    compact = normalized.replace("_", "")
+                    if (
+                        normalized in SENSITIVE_ARGUMENT_KEYS
+                        or compact in SENSITIVE_ARGUMENT_KEYS
+                        or normalized.endswith(SENSITIVE_ARGUMENT_SUFFIXES)
+                        or normalized.startswith(SENSITIVE_ARGUMENT_PREFIXES)
+                    ):
                         raise ValueError("arguments must not contain credentials or secret fields")
                     inspect_keys(child)
             elif isinstance(item, list):

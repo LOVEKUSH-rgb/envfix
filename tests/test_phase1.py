@@ -117,6 +117,12 @@ class TestCleanFix:
     def test_python_m_pip_unchanged(self):
         assert _clean_fix("python -m pip install torch") == "python -m pip install torch"
 
+    def test_cleans_cached_list_of_fix_commands(self):
+        assert _clean_fix(["pip install numpy", "`python -m venv .venv`"]) == [
+            "python -m pip install numpy",
+            "python -m venv .venv",
+        ]
+
     def test_backtick_with_spaces(self):
         assert _clean_fix("  `python -m pip install torch`  ") == "python -m pip install torch"
 

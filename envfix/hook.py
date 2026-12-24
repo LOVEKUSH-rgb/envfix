@@ -94,17 +94,24 @@ def run_hook_check() -> None:
     
     for file_str in files:
         filepath = Path(file_str)
-        if not filepath.exists() or filepath.suffix not in {".py", ".js", ".ts"}:
+        if filepath.suffix.lower() not in {".py", ".js", ".ts"}:
             continue
-            
-        if filepath.suffix != ".py":
+
+        if filepath.suffix.lower() != ".py":
             # Fast syntax checking for JS/TS is not yet implemented locally
             continue
-            
+
         try:
-            with open(filepath, "r", encoding="utf-8") as f:
-                content = f.read()
+            # Validate the exact staged blob, not the mutable working-tree file.
+            staged = subprocess.check_output(
+                ["git", "show", f":{file_str}"],
+                stderr=subprocess.DEVNULL,
+            )
+            content = staged.decode("utf-8")
             ast.parse(content, filename=str(filepath))
+        except subprocess.CalledProcessError:
+            # The path may have disappeared from the index during a concurrent edit.
+            continue
         except UnicodeDecodeError:
             # Skip files that cannot be decoded as UTF-8 (e.g., binary files misnamed as .py)
             continue

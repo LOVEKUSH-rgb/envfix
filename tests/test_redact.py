@@ -52,3 +52,25 @@ def test_generic_assignment_redaction():
     # Short string should NOT be redacted
     text4 = "export API_KEY=short123"
     assert redact_secrets(text4) == text4
+
+
+
+def test_common_provider_environment_variable_names_are_redacted():
+    samples = [
+        "OPENAI_API_KEY=opaque_openai_key_value_1234567890",
+        "GROQ_API_KEY=opaque_groq_key_value_1234567890",
+        "AWS_SECRET_ACCESS_KEY=opaque_aws_secret_value_1234567890",
+        "GITHUB_TOKEN=opaque_github_token_value_1234567890",
+        "STRIPE_SECRET_KEY=opaque_stripe_secret_value_1234567890",
+        "PRIVATE_KEY=opaque_private_key_value_1234567890",
+    ]
+    for sample in samples:
+        redacted = redact_secrets(sample)
+        assert "[REDACTED:SECRET]" in redacted
+        assert sample.split("=", 1)[1] not in redacted
+
+
+def test_opaque_bearer_token_is_redacted():
+    value = "Authorization: Bearer opaque_token_value_123456789012345"
+    redacted = redact_secrets(value)
+    assert redacted == "Authorization: Bearer [REDACTED:BEARER_TOKEN]"

@@ -10,7 +10,7 @@ _RULES: list[tuple[str, Optional[str]]] = [
     # ── Destructive / irreversible ────────────────────────────────────────
     (r"rm\s+.*-[a-z]*r[a-z]*|-rf\b", "⚠  Permanently deletes files/directories — cannot be undone"),
     (r"^del\b|^rd\s|^rmdir\b",        "⚠  Permanently deletes files or directories"),
-    (r"git\s+clean\b",                 "Removes all untracked files from the git working directory"),
+    (r"git\s+clean\b",                 "⚠  Removes untracked files from the git working directory"),
     (r"git\s+reset\s+--hard\b",        "⚠  Discards ALL uncommitted changes — cannot be undone"),
     # ── System configuration ──────────────────────────────────────────────
     (r"setx\b",                        "Permanently sets a Windows environment variable (survives reboot)"),
@@ -18,8 +18,11 @@ _RULES: list[tuple[str, Optional[str]]] = [
     (r"chmod\b",                       "Changes file permissions on disk"),
     (r"chown\b",                       "Changes file ownership on disk"),
     # ── Internet + shell execution risk ──────────────────────────────────
-    (r"(curl|wget).+\|\s*(bash|sh|python)", "⚠  Downloads a script from the internet and executes it immediately"),
-    (r"\|\s*(bash|sh)\b",             "⚠  Pipes output directly into a shell interpreter"),
+    (r"(curl|wget|iwr|invoke-webrequest).+\|\s*(bash|sh|python|iex|invoke-expression)", "⚠  Downloads a script from the internet and executes it immediately"),
+    (r"\|\s*(bash|sh|python|iex)\b", "⚠  Pipes output directly into a shell or interpreter"),
+    (r"\b(?:iex|invoke-expression)\b", "⚠  Executes a dynamically supplied PowerShell expression"),
+    (r"\b(?:remove-item|ri)\b.*(?:-recurse|-force)", "⚠  Recursively deletes files or directories"),
+    (r"\b(?:format|mkfs(?:\.\w+)?|diskpart)\b", "⚠  May format or repartition a storage device"),
     (r"\bsudo\b",                      "⚠  Runs the command with administrator (root) privileges"),
     # ── Package management ────────────────────────────────────────────────
     (r"python\s+-m\s+pip\s+uninstall\b|^pip\s+uninstall\b",
@@ -80,7 +83,16 @@ def is_destructive(fix_cmd: str) -> bool:
         r"\brd\s",
         r"\brmdir\b",
         r"git\s+reset\s+--hard\b",
+        r"\bgit\s+clean\b",
         r"\bsudo\b",
+        r"(?:curl|wget|iwr|invoke-webrequest).+\|\s*(?:bash|sh|python|iex|invoke-expression)",
+        r"\|\s*(?:bash|sh|python|iex)\b",
+        r"\b(?:iex|invoke-expression)\b",
+        r"\b(?:remove-item|ri)\b.*(?:-recurse|-force)",
+        r"\b(?:format|mkfs(?:\.\w+)?|diskpart)\b",
+        r"\bshred\b",
+        r"\bdd\s+if=",
+        r"\bchmod\s+-R\b|\bchown\s+-R\b",
         r"delete",
     ]
     for cmd in fix_cmd:

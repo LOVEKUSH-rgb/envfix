@@ -320,11 +320,31 @@ def create_workspace(payload: WorkspaceCreate, user: models.User = Depends(curre
     org = models.Organization(name=payload.name.strip(), admin_api_key=_new_key())
     db.add(org)
     db.flush()
-    db.add_all([models.OrganizationMembership(user_id=user.id, org_id=org.id, role="owner"),
-                models.Team(name="Engineering", api_key=_new_key(), api_key_hash=hashlib.sha256(secrets.token_urlsafe(32).encode("utf-8")).hexdigest(), org_id=org.id, plan=org.plan)])
+
+    # Show the generated CLI credential once, matching the registration and
+    # dedicated team-creation flows. Only its hash is used for authentication.
+    team_api_key = secrets.token_urlsafe(32)
+    team = models.Team(
+        name="Engineering",
+        api_key=_new_key(),
+        api_key_hash=hashlib.sha256(team_api_key.encode("utf-8")).hexdigest(),
+        org_id=org.id,
+        plan=org.plan,
+    )
+    db.add_all([
+        models.OrganizationMembership(user_id=user.id, org_id=org.id, role="owner"),
+        team,
+    ])
     db.commit()
     db.refresh(org)
-    return {"id": org.id, "name": org.name, "role": "owner", "created_at": org.created_at}
+    db.refresh(team)
+    return {
+        "id": org.id,
+        "name": org.name,
+        "role": "owner",
+        "created_at": org.created_at,
+        "team": {"id": team.id, "name": team.name, "api_key": team_api_key, "plan": team.plan},
+    }
 
 
 

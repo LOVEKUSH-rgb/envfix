@@ -6,17 +6,15 @@ Default branch: `main`
 
 ## Current verified state
 
-- PRs #52–#55 are merged; PR #55 merge commit: `094be221ee64d0206120e117ccfc68daff9b6b1f`.
-- PR #56 (Windows one-command local launcher) is merged; its Windows validation and main test suite passed.
-- PR #57 (repeatable local stack smoke verification) is merged; post-merge Windows launcher syntax and Python test workflows passed.
-- PR #58 is the active security/reliability audit: [Harden local deployment and untrusted data boundaries](https://github.com/LOVEKUSH-rgb/envfix/pull/58). It is one milestone commit on `feature/security-reliability-audit`.
-- PR #58 addresses API-origin token/credential redirection, Docker Redis hostname configuration, loopback-only API/database ports, unprivileged API/worker containers, weak database-password fallback, project-index symlink escapes, unbounded provider and local-agent HTTP responses, and legacy dashboard credential/rendering practices.
-- The added PostgreSQL migration validation exposed a pre-existing failure: the final Alembic revision ID exceeds the default `VARCHAR(32)` version column. The migration environment now provisions/widens that column before applying revisions; CI also simulates an existing 32-character PostgreSQL version table to protect upgrades.
-- Do not merge PR #58 until the Windows workflow, PostgreSQL + SQLite migration validation, Python test matrix, frontend syntax check, and EnvFix action checks pass.
-- This is not yet the first usable EnvFix release. A real Docker Desktop smoke test and account/model/chat/project/skill-backed agent journey on the owner's Windows machine are still required after the audit PR is merged.
+- PRs #52–#57 are merged.
+- PR #58 (security and local-deployment hardening) is merged at `9f5138a0b3f0299a624a75a37edc17a88c5a9529`. Post-merge Windows launcher syntax run `51635141359` and Tests run `51635141290` both passed; see GitHub Actions for the exact run IDs.
+- PR #59 is the active broader code-audit follow-up: [Close remaining authorization and request-boundary gaps](https://github.com/LOVEKUSH-rgb/envfix/pull/59), branch `feature/close-audit-gaps`, currently one consolidated milestone commit.
+- PR #59 closes direct WebAssembly skill-grant expiry/scope/rate-limit bypasses, caps Stripe webhook bodies, returns the generated team key when creating a workspace, makes malformed AI responses non-executable, hardens dangerous-command confirmations, improves secret redaction, and prevents project YAML from overriding global security/consent settings or trusted hooks, and removes direct shell interpolation of GitHub Action inputs.
+- PR #59 also fixes the pre-commit hook to validate staged blobs, not mutable working-tree files, and improves project indexing: target-project .gitignore handling, Windows path filtering, exclusion of the local index, and clean full rebuilds. Tool-approval argument validation also normalizes camelCase and namespaced credential keys.
+- Do not merge PR #59 until the latest-head Python 3.10/3.11/3.12 tests, Docker/Compose checks, Windows launcher syntax, and EnvFix action checks all pass.
+- The audit has found concrete defects, but this is not a formal proof of zero bugs. Continue reviewing the remaining modules and run the actual application.
+- This is not yet the first usable EnvFix release. A real Docker Desktop startup and account/model/chat/project/skill-backed agent journey on the owner's Windows machine are still required.
 - Product priority remains: get the integrated model hub + chat + skills + durable agent workflow running reliably on the owner's Windows machine, then continue the complete platform vision. Do not reduce long-term scope.
-
-The older milestone notes below are retained as a continuity/history index. If an old section says a PR is pending or a feature is incomplete, prefer the verified status above and the current GitHub PR/CI state.
 
 ## Historical milestone notes
 
