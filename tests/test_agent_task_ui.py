@@ -33,3 +33,14 @@ def test_task_control_center_exposes_human_approval_decisions():
     assert "Approve exact action" in html
     assert "Reject action" in html
     assert "Waiting for your approval" in html
+
+
+def test_task_creation_can_bind_a_project_and_explicit_model_override():
+    html = (Path(__file__).resolve().parents[1] / "envfix-web" / "index.html").read_text(encoding="utf-8")
+
+    assert 'id="taskProject"' in html
+    assert 'model:$("modelOverride").value.trim()||null' in html
+    assert 'context:$("taskProject").value?{project_id:$("taskProject").value}:{}' in html
+    assert 'const taskProjectSelect=$("taskProject")' in html
+    assert "Choose a project so the agent can inspect its files" in html
+

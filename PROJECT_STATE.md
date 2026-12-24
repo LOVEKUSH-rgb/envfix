@@ -1,10 +1,13 @@
 # EnvFix project state
 
-Last verified update: 2026-12-24 (UTC)
+Last verified update: 2026-12-25 (UTC)
 Repository: https://github.com/LOVEKUSH-rgb/envfix
 Default branch: `main`
 
 ## Current verified state
+
+- PR #61 is merged at `7c32bc2ce5a57f9b6c3d4f2d2ce22e4c7b177606`; post-merge Python 3.10/3.11/3.12 checks passed.
+- Next integration milestone: connect durable task creation directly to the selected project and explicit model override in the web UI. The agent already enforces project-scoped tools server-side; the task form previously submitted an empty context, leaving that project-aware execution path inaccessible from this form.
 
 - PR #59 is merged at `093bf6c4e7378729202deaa400c0e21a983f31f3`; post-merge Python 3.10, 3.11, and 3.12 checks all passed.
 - PR #57 (repeatable local stack smoke verification) is merged at `893dfd1f77e38d36bb29bc6b2148a9f9ab439021`.
