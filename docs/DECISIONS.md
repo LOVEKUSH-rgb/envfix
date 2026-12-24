@@ -203,3 +203,10 @@ Update this file when a durable decision changes.
 - Search requires an authenticated workspace member and an explicit project ID, uses a bounded query, scans at most 500 files / 2 MiB of text, and returns at most 20 short line snippets.
 - Credential/environment paths rejected by the shared project path validator are excluded. Search results are untrusted project data and must not be treated as instructions.
 - Agent search requires its own project-scoped workspace tool grant and is audited like other agent tools.
+
+
+## Project change review diffs (2026-12-24)
+
+- Staged file contents are omitted from change-request list responses and returned only by a project/workspace-scoped detail endpoint to the original requester or workspace owner/admin.
+- Review responses expose before/after text and a bounded unified diff; the frontend renders all returned content as text, not HTML.
+- A diff is informational only. Applying changes still requires the existing separate admin approval, no-self-approval rule, and version-conflict checks.

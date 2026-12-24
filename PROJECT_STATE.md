@@ -268,3 +268,12 @@ These are a continuity index, not a substitute for checking the current implemen
 - Grant lists, grant responses and the workspace permission UI display scope, expiry and daily cap.
 - Added migration and regression tests for scope isolation, expired grants, rate limits and admin API validation.
 - Invocation caps are based on persisted audit events and are application-level protections, not a strongly serialized distributed quota ledger.
+
+
+## Implementation milestone: Project change review diffs (PR pending)
+
+- Added a requester/admin-only detail endpoint for staged project changes. List responses continue to omit file contents.
+- Review details show the current snapshot, proposed content, current/base versions, SHA-256, and a bounded unified diff.
+- The project workspace UI exposes a Review diff action on change requests; rendered diff content is inserted as text, never interpreted as HTML.
+- Approval remains a separate explicit action and is still guarded by workspace-admin role, no-self-approval, and optimistic version checks.
+- Regression coverage verifies before/after content, unified diff, requester/admin access, and cross-workspace isolation. CI must pass before merge.

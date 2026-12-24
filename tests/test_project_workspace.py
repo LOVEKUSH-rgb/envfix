@@ -165,6 +165,49 @@ def test_project_file_search_is_workspace_scoped_and_bounded(client):
     assert forbidden.status_code == 404
 
 
+def test_change_request_detail_returns_safe_unified_diff_to_requester_and_admin(client):
+    owner, owner_headers = register(client, "project-diff-owner@example.com", "Diff Workspace")
+    member, member_headers = register(client, "project-diff-member@example.com", "Member Workspace")
+    outsider, outsider_headers = register(client, "project-diff-outsider@example.com", "Outside Workspace")
+    workspace_id = owner["workspace"]["id"]
+    add_member(client, workspace_id, member)
+    project_id = create_project(client, workspace_id, owner_headers)
+
+    initial = stage(client, workspace_id, project_id, member_headers, content="old line\\nkeep\\n")
+    assert initial.status_code == 201, initial.text
+    approved = client.post(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/change-requests/{initial.json()['id']}/approve",
+        headers=owner_headers,
+    )
+    assert approved.status_code == 200
+    proposed = stage(client, workspace_id, project_id, member_headers,
+                     content="new line\\nkeep\\n", expected_version=1)
+    assert proposed.status_code == 201, proposed.text
+    request_id = proposed.json()["id"]
+
+    detail = client.get(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/change-requests/{request_id}",
+        headers=owner_headers,
+    )
+    assert detail.status_code == 200, detail.text
+    file = detail.json()["files"][0]
+    assert file["before"] == "old line\\nkeep\\n"
+    assert file["after"] == "new line\\nkeep\\n"
+    assert "-old line" in file["diff"] and "+new line" in file["diff"]
+    assert file["current_version"] == 1
+
+    requester_detail = client.get(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/change-requests/{request_id}",
+        headers=member_headers,
+    )
+    assert requester_detail.status_code == 200
+    hidden_from_outsider = client.get(
+        f"/api/workspaces/{workspace_id}/projects/{project_id}/change-requests/{request_id}",
+        headers=outsider_headers,
+    )
+    assert hidden_from_outsider.status_code == 404
+
+
 def test_change_request_uses_optimistic_version_and_blocks_unsafe_paths(client):
     owner, headers = register(client, "project-validation@example.com", "Validation Workspace")
     workspace_id = owner["workspace"]["id"]
