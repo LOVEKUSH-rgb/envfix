@@ -5,6 +5,9 @@ Repository: https://github.com/LOVEKUSH-rgb/envfix
 Default branch: `main`
 
 ## Current verified state
+- PR #62 is merged at `e0201402ac43017abb15474e57797712e4512f95`; Python 3.10/3.11/3.12 passed.
+- Agent project-context follow-up: the durable task UI now sends a project ID, and the tool runtime already enforces project-scoped grants. The executor must additionally present a verified project inventory to the model and prove file reads happen through granted tools; the next milestone adds that prompt/runtime integration and regression tests.
+
 
 - PR #61 is merged at `7c32bc2ce5a57f9b6c3d4f2d2ce22e4c7b177606`; post-merge Python 3.10/3.11/3.12 checks passed.
 - Next integration milestone: connect durable task creation directly to the selected project and explicit model override in the web UI. The agent already enforces project-scoped tools server-side; the task form previously submitted an empty context, leaving that project-aware execution path inaccessible from this form.

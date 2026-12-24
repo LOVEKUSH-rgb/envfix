@@ -1,5 +1,6 @@
 """Tests for the trusted one-step task executor."""
 import sys
+import json
 from pathlib import Path
 
 import pytest
@@ -382,3 +383,89 @@ def test_executor_routes_approved_wasm_skill_tool_call_and_returns_result(execut
     with pytest.raises(ValueError, match="credential or secret fields"):
         agent_tool_runtime.invoke_agent_read_tool(db, workspace_id, user_id, "workspace.skills.execute", {"input":{"api_key":"should-not-pass"}}, {"skill_package_id":skill_id})
     assert db.query(models.ToolAuditEvent).filter_by(event_type="agent.skill_execution_succeeded").count()==1
+
+
+def test_executor_exposes_selected_project_inventory_and_reads_file_through_granted_tool(executor_db, monkeypatch):
+    db, workspace_id, user_id, connection_id, _skill_id = executor_db
+    project = models.WorkspaceProject(
+        id="executor-project-001", workspace_id=workspace_id, created_by_user_id=user_id,
+        name="EnvFix Demo", description="A project used to verify agent project context.",
+    )
+    db.add(project)
+    db.add(models.WorkspaceProjectFile(
+        id="executor-project-file-001", project_id=project.id, path="README.md",
+        content="# EnvFix Demo\\nUse FastAPI for the backend.\\n",
+        sha256_digest="b" * 64, version=1, updated_by_user_id=user_id,
+    ))
+    db.add(models.WorkspaceToolGrant(
+        id="executor-project-read-grant", workspace_id=workspace_id, user_id=user_id,
+        tool_name="workspace.projects.files.read", granted_by_user_id=user_id, is_enabled=True,
+        project_id=project.id,
+    ))
+    db.commit()
+
+    prompts = []
+    responses = [
+        json.dumps({
+            "action": "tool_call",
+            "tool_name": "workspace.projects.files.read",
+            "arguments": {"path": "README.md"},
+        }),
+        json.dumps({"action": "final", "content": "The README confirms the backend uses FastAPI."}),
+    ]
+
+    async def fake_call(provider, api_key, model, prompt, max_output_tokens, temperature, system_prompt=None):
+        prompts.append(prompt)
+        return responses.pop(0), 100, 40
+
+    monkeypatch.setattr(agent_executor, "_call_provider", fake_call)
+    result = agent_executor.execute_model_task({
+        "id": "task-project-context",
+        "workspace_id": workspace_id,
+        "created_by_user_id": user_id,
+        "provider_connection_id": connection_id,
+        "title": "Inspect the EnvFix project",
+        "goal": "Read the project README and explain its backend framework.",
+        "context": {"project_id": project.id},
+        "max_steps": 3,
+    }, db)
+
+    assert "EnvFix Demo" in prompts[0]
+    assert '"path": "README.md"' in prompts[0]
+    assert "Use FastAPI for the backend" not in prompts[0]
+    assert "Use FastAPI for the backend" in prompts[1]
+    assert "Treat retrieved workspace memory" in prompts[0] or "untrusted" in prompts[0].lower()
+    assert result["content"] == "The README confirms the backend uses FastAPI."
+    assert result["tool_calls"] == [{
+        "tool_name": "workspace.projects.files.read", "status": "succeeded",
+    }]
+    assert result["usage"]["total_tokens"] == 280
+
+
+def test_executor_rejects_project_id_from_another_workspace(executor_db, monkeypatch):
+    db, workspace_id, user_id, connection_id, _skill_id = executor_db
+    other_workspace = models.Organization(name="Other Executor Workspace", admin_api_key="other-executor-key")
+    db.add(other_workspace)
+    db.flush()
+    foreign_project = models.WorkspaceProject(
+        id="executor-foreign-project", workspace_id=other_workspace.id,
+        created_by_user_id=user_id, name="Foreign Project", description="Must remain inaccessible.",
+    )
+    db.add(foreign_project)
+    db.commit()
+
+    async def unexpected_call(*args, **kwargs):
+        raise AssertionError("Model must not be called with a foreign project ID")
+
+    monkeypatch.setattr(agent_executor, "_call_provider", unexpected_call)
+    with pytest.raises(ValueError, match="not found in this workspace"):
+        agent_executor.execute_model_task({
+            "id": "task-foreign-project",
+            "workspace_id": workspace_id,
+            "created_by_user_id": user_id,
+            "provider_connection_id": connection_id,
+            "title": "Inspect a project",
+            "goal": "Read a project file and explain what it does.",
+            "context": {"project_id": foreign_project.id},
+            "max_steps": 1,
+        }, db)
