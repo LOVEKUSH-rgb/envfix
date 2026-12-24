@@ -249,7 +249,20 @@ async function renderTaskDetails(card,workspaceId,taskId){
    item.append(skillElement("small",taskTimestamp(event.created_at),"muted"));
    if(event.payload?.change_request_id&&event.payload?.project_id){
     const review=skillElement("button","Review project change","btn");review.type="button";
-    review.onclick=async()=>{review.disabled=true;try{const detail=await api("/api/workspaces/"+encodeURIComponent(workspaceId)+"/projects/"+encodeURIComponent(event.payload.project_id)+"/change-requests/"+encodeURIComponent(event.payload.change_request_id));let preview=item.querySelector(".task-project-diff");if(!preview){preview=skillElement("section",undefined,"task-project-diff");item.append(preview)}preview.replaceChildren();preview.append(skillElement("b",detail.request.title+" · "+detail.request.status));for(const file of detail.files){preview.append(skillElement("small",file.path+" · current v"+file.current_version,"muted"));preview.append(skillElement("pre",file.diff||"No textual differences.","task-output"))}}catch(err){$("taskNotice").textContent=err.message}finally{review.disabled=false}};
+    review.onclick=async()=>{review.disabled=true;try{
+     const projectBase="/api/workspaces/"+encodeURIComponent(workspaceId)+"/projects/"+encodeURIComponent(event.payload.project_id);
+     const detail=await api(projectBase+"/change-requests/"+encodeURIComponent(event.payload.change_request_id));
+     let preview=item.querySelector(".task-project-diff");if(!preview){preview=skillElement("section",undefined,"task-project-diff");item.append(preview)}
+     preview.replaceChildren();preview.append(skillElement("b",detail.request.title+" · "+detail.request.status));
+     preview.append(skillElement("p",detail.request.reason||"Agent-proposed project update","muted"));
+     for(const file of detail.files){preview.append(skillElement("small",file.path+" · current v"+file.current_version+" → proposed","muted"));const diff=skillElement("pre",file.diff||"No textual differences.","task-output");diff.style.whiteSpace="pre-wrap";diff.style.overflowX="auto";diff.style.maxHeight="420px";diff.style.overflowY="auto";preview.append(diff)}
+     if(detail.request.status==="pending"){
+      preview.append(skillElement("p","Approval applies these exact staged contents to the project. Only a different workspace owner/admin can approve or reject.","muted"));
+      const controls=skillElement("div",undefined,"skill-actions");
+      for(const decision of ["approve","reject"]){const button=skillElement("button",decision==="approve"?"Approve & apply":"Reject change",decision==="approve"?"btn primary":"btn");button.type="button";button.onclick=async()=>{button.disabled=true;try{await api(projectBase+"/change-requests/"+encodeURIComponent(event.payload.change_request_id)+"/"+decision,{method:"POST"});$("taskNotice").textContent=decision==="approve"?"Project changes approved and applied.":"Project changes rejected.";await refreshProjects();await renderTaskDetails(card,workspaceId,taskId)}catch(err){$("taskNotice").textContent=err.message;button.disabled=false}};controls.append(button)}
+      preview.append(controls);
+     }
+    }catch(err){$("taskNotice").textContent=err.message}finally{review.disabled=false}};
     item.append(review);
    }
    if(event.payload&&Object.keys(event.payload).length){
