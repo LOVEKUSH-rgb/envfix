@@ -67,6 +67,16 @@ if ($failures.Count -eq 0) {
             if ($running -contains $service) { Pass "Compose service '$service' is running." }
             else { Fail "Compose service '$service' is not running." }
         }
+        # A running container can still be stuck before the worker enters its poll loop.
+        # Require the worker's own startup log marker, not just Docker's container state.
+        $workerLogs = @(& docker compose logs --no-color --tail 100 worker 2>&1)
+        $workerLogExit = $LASTEXITCODE
+        if ($workerLogExit -eq 0 -and ($workerLogs -join "`n") -match "EnvFix task worker started:") {
+            Pass "Durable task worker initialized and entered its polling loop."
+        }
+        else {
+            Fail "Worker container is running but its startup marker was not found. Inspect: docker compose logs --tail 100 worker"
+        }
     }
     else { Fail "Could not inspect Docker Compose services: $($running -join ' ')" }
     $null = Invoke-ComposeProbe -Arguments @("exec", "-T", "db", "pg_isready", "-U", "envfix", "-d", "envfix_analytics") -Description "PostgreSQL accepts connections."
