@@ -397,6 +397,7 @@ class WorkspaceChangeRequest(Base):
     project_id = Column(String(36), ForeignKey("workspace_projects.id", ondelete="CASCADE"), nullable=False, index=True)
     workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
     requested_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    task_id = Column(String(36), ForeignKey("agent_tasks.id", ondelete="SET NULL"), nullable=True, index=True)
     reviewed_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     title = Column(String(160), nullable=False)
     reason = Column(String(500), nullable=False)

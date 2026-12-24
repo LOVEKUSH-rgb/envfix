@@ -208,6 +208,33 @@ def test_change_request_detail_returns_safe_unified_diff_to_requester_and_admin(
     assert hidden_from_outsider.status_code == 404
 
 
+def test_task_linked_project_change_records_apply_and_reject_events(client):
+    owner, owner_headers = register(client, "project-lifecycle-owner@example.com", "Lifecycle Workspace")
+    member, member_headers = register(client, "project-lifecycle-member@example.com", "Member Workspace")
+    workspace_id = owner["workspace"]["id"]
+    add_member(client, workspace_id, member)
+    project_id = create_project(client, workspace_id, owner_headers)
+    db = client.testing_session()
+    task = models.AgentTask(id="linked-project-task", workspace_id=workspace_id, created_by_user_id=member["user"]["id"], title="Update application", goal="Stage safe project edits")
+    db.add(task); db.commit()
+    task_id = task.id
+    db.close()
+    for content, decision, expected in [("first\\n", "reject", "rejected"), ("second\\n", "approve", "applied")]:
+        staged = stage(client, workspace_id, project_id, member_headers, content=content)
+        assert staged.status_code == 201, staged.text
+        db = client.testing_session()
+        request = db.query(models.WorkspaceChangeRequest).filter_by(id=staged.json()["id"]).one()
+        request.task_id = task_id
+        db.commit(); db.close()
+        response = client.post(f"/api/workspaces/{workspace_id}/projects/{project_id}/change-requests/{staged.json()['id']}/{decision}", headers=owner_headers)
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == expected
+    db = client.testing_session()
+    events = db.query(models.AgentTaskEvent).filter_by(task_id=task.id).order_by(models.AgentTaskEvent.id).all()
+    assert [event.event_type for event in events] == ["project.change_rejected", "project.change_applied"]
+    db.close()
+
+
 def test_change_request_uses_optimistic_version_and_blocks_unsafe_paths(client):
     owner, headers = register(client, "project-validation@example.com", "Validation Workspace")
     workspace_id = owner["workspace"]["id"]
