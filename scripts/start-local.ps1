@@ -19,7 +19,7 @@ $templatePath=Join-Path $backendPath ".env.example"
 if(Test-Path $envPath){$envText=[System.IO.File]::ReadAllText($envPath)}else{$envText=[System.IO.File]::ReadAllText($templatePath)}
 $needsAuth=$envText -notmatch "(?m)^ENVFIX_AUTH_SECRET=.+$" -or $envText -match "(?m)^ENVFIX_AUTH_SECRET=(replace-with.*)?$"
 $needsEncryption=$envText -notmatch "(?m)^ENVFIX_CREDENTIAL_ENCRYPTION_KEY=.+$" -or $envText -match "(?m)^ENVFIX_CREDENTIAL_ENCRYPTION_KEY=(replace-with.*)?$"
-$needsPostgres=$envText -notmatch "(?m)^POSTGRES_PASSWORD=.+$" -or $envText -match "(?m)^POSTGRES_PASSWORD=$"
+$needsPostgres=$envText -notmatch "(?m)^POSTGRES_PASSWORD=.+$" -or $envText -match "(?m)^POSTGRES_PASSWORD=(envfix_local_only|replace-with.*)?\r?$"
 if($needsAuth -or $needsEncryption -or $needsPostgres){
     Write-Host "Generating any missing local secrets..."
     $secretCode="import base64,secrets; print(secrets.token_urlsafe(48)); print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()); print(secrets.token_urlsafe(32))"
@@ -35,6 +35,14 @@ if($needsAuth -or $needsEncryption -or $needsPostgres){
     [System.IO.File]::WriteAllText($envPath,$envText,[System.Text.UTF8Encoding]::new($false))
     Write-Host "Local environment secrets are saved in envfix-backend/.env (git-ignored)."
 }
+# The API runs inside Compose, so localhost would point at the API container,
+# not the Redis service. Normalize older .env files as well as new ones.
+if($envText -match "(?m)^REDIS_URL=.*$"){
+    $envText=[regex]::Replace($envText,"(?m)^REDIS_URL=.*$","REDIS_URL=redis://cache:6379/0")
+}else{
+    $envText += [Environment]::NewLine + "REDIS_URL=redis://cache:6379/0" + [Environment]::NewLine
+}
+[System.IO.File]::WriteAllText($envPath,$envText,[System.Text.UTF8Encoding]::new($false))
 Push-Location $backendPath
 try{
     Write-Host "Checking Docker Desktop..."

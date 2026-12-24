@@ -7,10 +7,12 @@ No provider credential is required for public catalog discovery.
 from decimal import Decimal, InvalidOperation
 
 import httpx
+import json
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 import models
+from bounded_http import ResponseTooLarge, read_bounded_body
 from auth_routes import current_user
 from database import get_db
 
@@ -73,17 +75,21 @@ async def fetch_openrouter_free_models() -> list[dict]:
     """Fetch and normalize the current public zero-priced OpenRouter models."""
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(15.0), follow_redirects=False) as client:
-            response = await client.get(OPENROUTER_MODELS_URL)
+            async with client.stream("GET", OPENROUTER_MODELS_URL) as response:
+                if response.status_code == 429:
+                    raise HTTPException(status_code=429, detail="OpenRouter catalog rate limit reached; retry later")
+                if response.status_code >= 400:
+                    raise HTTPException(status_code=502, detail="OpenRouter model catalog is temporarily unavailable")
+                try:
+                    raw_body = await read_bounded_body(response)
+                except ResponseTooLarge as exc:
+                    raise HTTPException(status_code=502, detail="OpenRouter model catalog exceeded the 2 MB safety limit") from exc
     except httpx.TimeoutException as exc:
         raise HTTPException(status_code=504, detail="OpenRouter model catalog timed out") from exc
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail="Could not reach OpenRouter model catalog") from exc
-    if response.status_code == 429:
-        raise HTTPException(status_code=429, detail="OpenRouter catalog rate limit reached; retry later")
-    if response.status_code >= 400:
-        raise HTTPException(status_code=502, detail="OpenRouter model catalog is temporarily unavailable")
     try:
-        return _normalize_free_models(response.json())
+        return _normalize_free_models(json.loads(raw_body))
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=502, detail="OpenRouter returned an invalid model catalog") from exc
 

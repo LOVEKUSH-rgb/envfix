@@ -16,6 +16,7 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 import models  # noqa: E402
 import auth_routes  # noqa: E402
+import main as main_module  # noqa: E402
 from database import Base, get_db  # noqa: E402
 from main import app  # noqa: E402
 
@@ -414,3 +415,28 @@ def test_logout_revokes_current_and_other_sessions(client):
     assert logout.status_code == 200
     assert client.get("/auth/me", headers=headers).status_code == 401
     assert client.get("/auth/me", headers=second_headers).status_code == 401
+
+
+
+def test_readiness_checks_database_and_redis(client, monkeypatch):
+    class FakeRedis:
+        def ping(self):
+            return True
+
+        def close(self):
+            return None
+
+    monkeypatch.setenv("REDIS_URL", "redis://cache:6379/0")
+    monkeypatch.setattr(main_module.redis.Redis, "from_url", lambda *args, **kwargs: FakeRedis())
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "database": "ok", "cache": "ok"}
+
+
+def test_frontend_email_links_never_override_api_origin(monkeypatch):
+    monkeypatch.setenv("ENVFIX_WEB_URL", "https://app.example.test")
+    monkeypatch.setenv("ENVFIX_API_URL", "https://attacker.example.test")
+    link = auth_routes._frontend_link(verify="one-time-token")
+    query = parse_qs(urlparse(link).query)
+    assert urlparse(link).netloc == "app.example.test"
+    assert query == {"verify": ["one-time-token"]}

@@ -691,8 +691,8 @@
         // --- Auth Logic ---
         function openAuthModal() {
             document.getElementById('auth-modal').classList.add('active');
-            document.getElementById('teamIdInput').value = localStorage.getItem('envfix_team_id') || '1';
-            document.getElementById('apiKeyInput').value = localStorage.getItem('envfix_api_key') || '';
+            document.getElementById('teamIdInput').value = sessionStorage.getItem('envfix_team_id') || '1';
+            document.getElementById('apiKeyInput').value = sessionStorage.getItem('envfix_api_key') || '';
         }
 
         function closeAuthModal() {
@@ -708,16 +708,16 @@
             
             if (!teamId || !apiKey) return;
             
-            localStorage.setItem('envfix_team_id', teamId);
-            localStorage.setItem('envfix_api_key', apiKey);
+            sessionStorage.setItem('envfix_team_id', teamId);
+            sessionStorage.setItem('envfix_api_key', apiKey);
             
             closeAuthModal();
             fetchData();
         }
 
         function checkAuth() {
-            const teamId = localStorage.getItem('envfix_team_id');
-            const apiKey = localStorage.getItem('envfix_api_key');
+            const teamId = sessionStorage.getItem('envfix_team_id');
+            const apiKey = sessionStorage.getItem('envfix_api_key');
             
             if (!teamId || !apiKey) {
                 showState('none');
@@ -752,8 +752,8 @@
             
             showState('loading');
             
-            const teamId = localStorage.getItem('envfix_team_id');
-            const apiKey = localStorage.getItem('envfix_api_key');
+            const teamId = sessionStorage.getItem('envfix_team_id');
+            const apiKey = sessionStorage.getItem('envfix_api_key');
             
             try {
                 const res = await fetch(`${API_BASE}/teams/${teamId}/stats`, {
@@ -826,7 +826,7 @@
             
             // If success_rate is null due to 0 attempts, show N/A
             if (data.success_rate === null) {
-                accEl.innerHTML = "N/A";
+                accEl.textContent = "N/A";
             }
 
             animateValue('val-successful', 0, data.total_fixes_successful, 800, "");
@@ -835,7 +835,7 @@
 
             // Recent failures list
             const failsList = document.getElementById('failures-list');
-            failsList.innerHTML = '';
+            failsList.textContent = '';
             if (data.recent_failures && data.recent_failures.length > 0) {
                 data.recent_failures.forEach(err => {
                     const li = document.createElement('li');
@@ -859,7 +859,7 @@
 
         function animateValue(id, start, end, duration, suffix = "", prefix = "") {
             if (start === end) {
-                document.getElementById(id).innerHTML = prefix + end + suffix;
+                document.getElementById(id).textContent = prefix + end + suffix;
                 return;
             }
             const obj = document.getElementById(id);
@@ -870,7 +870,7 @@
                 // easeOutQuart
                 const ease = 1 - Math.pow(1 - progress, 4);
                 const current = Math.floor(ease * (end - start) + start);
-                obj.innerHTML = prefix + current + suffix;
+                obj.textContent = prefix + current + suffix;
                 if (progress < 1) {
                     window.requestAnimationFrame(step);
                 }

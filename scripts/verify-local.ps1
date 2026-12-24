@@ -79,6 +79,14 @@ try {
 }
 catch { Fail "API health endpoint is unavailable: $($_.Exception.Message)" }
 try {
+    $ready = Invoke-RestMethod -Uri ($ApiUrl.TrimEnd("/") + "/ready") -TimeoutSec 8
+    if ($ready.status -eq "ok" -and $ready.database -eq "ok" -and $ready.cache -eq "ok") {
+        Pass "API can reach PostgreSQL and the configured Redis cache."
+    }
+    else { Fail "API readiness check did not confirm both PostgreSQL and Redis." }
+}
+catch { Fail "API readiness endpoint failed; check the Compose REDIS_URL and database connection: $($_.Exception.Message)" }
+try {
     $openApi = Invoke-RestMethod -Uri ($ApiUrl.TrimEnd("/") + "/openapi.json") -TimeoutSec 10
     $routeCount = $openApi.paths.PSObject.Properties.Count
     if ($openApi.info.title -like "*EnvFix*" -and $routeCount -gt 10) { Pass "EnvFix API schema is served ($routeCount routes)." }

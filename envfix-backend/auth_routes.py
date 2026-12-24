@@ -80,10 +80,9 @@ def current_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(b
     return user
 
 def _frontend_link(**params):
+    # API origins are trusted deployment configuration in the frontend's
+    # envfix-api-base meta tag, never a URL query parameter supplied by a visitor.
     base = os.getenv("ENVFIX_WEB_URL", "http://localhost:5173").rstrip("/")
-    api_url = os.getenv("ENVFIX_API_URL")
-    if api_url:
-        params["api"] = api_url
     return f"{base}/?{urlencode(params)}"
 
 def _send_email(recipient: str, subject: str, body: str):

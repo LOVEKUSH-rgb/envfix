@@ -7,10 +7,12 @@ publish per-model prices or the caller's remaining quota.
 from typing import Any
 
 import httpx
+import json
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 import models
+from bounded_http import ResponseTooLarge, read_bounded_body
 from auth_routes import current_user
 from credential_vault import decrypt_provider_secret
 from database import get_db
@@ -54,19 +56,23 @@ async def _get_json(url: str, api_key: str, provider: str, *, google_header: boo
     headers = {"x-goog-api-key": api_key} if google_header else {"Authorization": f"Bearer {api_key}"}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(15.0), follow_redirects=False) as client:
-            response = await client.get(url, headers=headers)
+            async with client.stream("GET", url, headers=headers) as response:
+                if response.status_code in {401, 403}:
+                    raise HTTPException(status_code=502, detail=f"{provider} rejected the saved credential; check the connection")
+                if response.status_code == 429:
+                    raise HTTPException(status_code=429, detail=f"{provider} catalog rate limit reached; retry later")
+                if response.status_code >= 400:
+                    raise HTTPException(status_code=502, detail=f"{provider} model catalog returned HTTP {response.status_code}")
+                try:
+                    raw_body = await read_bounded_body(response)
+                except ResponseTooLarge as exc:
+                    raise HTTPException(status_code=502, detail=f"{provider} model catalog exceeded the 2 MB safety limit") from exc
     except httpx.TimeoutException as exc:
         raise HTTPException(status_code=504, detail=f"{provider} model catalog timed out") from exc
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"Could not reach {provider} model catalog") from exc
-    if response.status_code in {401, 403}:
-        raise HTTPException(status_code=502, detail=f"{provider} rejected the saved credential; check the connection")
-    if response.status_code == 429:
-        raise HTTPException(status_code=429, detail=f"{provider} catalog rate limit reached; retry later")
-    if response.status_code >= 400:
-        raise HTTPException(status_code=502, detail=f"{provider} model catalog returned HTTP {response.status_code}")
     try:
-        payload = response.json()
+        payload = json.loads(raw_body)
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=f"{provider} returned an invalid model catalog") from exc
     if not isinstance(payload, dict):
