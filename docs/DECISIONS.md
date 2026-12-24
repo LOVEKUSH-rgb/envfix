@@ -94,3 +94,11 @@ Update this file when a durable decision changes.
 - Staging never changes project snapshots; a different workspace admin must approve, and requesters cannot self-approve.
 - Project file contents are untrusted. Credential/environment paths, traversal, duplicate paths, stale versions and oversized changes are rejected.
 - Agent project tools require explicit per-user workspace grants and produce audit events.
+
+
+## Provider connection health
+
+- Test saved provider credentials through fixed model-list endpoints only; never send a prompt or generate tokens for a health check.
+- Health checks are on-demand, workspace-admin-only, time-bounded, redirect-disabled and response-size-bounded.
+- Return only normalized status and model availability metadata; never expose credentials or raw provider response bodies.
+- A successful model-list response proves credential acceptance and catalog visibility at that moment, not quota remaining, billing status, or generation success.
