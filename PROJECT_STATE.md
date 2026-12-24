@@ -134,3 +134,11 @@ These are a continuity index, not a substitute for checking the current implemen
 3. Inspect latest Actions runs for that exact head.
 4. If open, retrieve failed logs and fix the root cause.
 5. If merged, verify post-merge CI and advance to the next milestone.
+
+
+## Project-aware agent workspace milestone (in progress)
+
+- Chat-launched agent tasks inherit the explicitly selected project from Project Workspace.
+- Granted agents can list/read bounded project text files and stage version-checked proposals through the existing change-request system.
+- Staging never changes project snapshots; a separate workspace admin must approve the request.
+- Project file content is untrusted data and is never executed.

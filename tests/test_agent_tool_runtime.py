@@ -121,3 +121,30 @@ def test_agent_can_read_bounded_skill_markdown_only(tool_db):
     assert result["skill_markdown"].startswith("# Safe Guide")
     assert "extra.py" not in result
     assert "untrusted" in result["trust_note"]
+
+
+def test_agent_project_tools_are_scoped_and_stage_without_applying(tool_db):
+    db,user,workspace,_,_=tool_db
+    project=models.WorkspaceProject(id="agent-project-1",workspace_id=workspace.id,created_by_user_id=user.id,name="Agent Project",description="")
+    db.add(project)
+    db.add(models.WorkspaceProjectFile(id="agent-project-file-1",project_id=project.id,path="README.md",content="# Original\\n",sha256_digest="a"*64,version=1,updated_by_user_id=user.id))
+    db.commit()
+    for name in ("workspace.projects.files.list","workspace.projects.files.read","workspace.projects.changes.stage"): grant(db,user,workspace,name)
+    context={"project_id":project.id}
+    assert invoke_agent_read_tool(db,workspace.id,user.id,"workspace.projects.files.list",{},context)[0]["path"]=="README.md"
+    assert invoke_agent_read_tool(db,workspace.id,user.id,"workspace.projects.files.read",{"path":"README.md"},context)["content"]=="# Original\\n"
+    staged=invoke_agent_read_tool(db,workspace.id,user.id,"workspace.projects.changes.stage",{"title":"Improve project readme","reason":"Clarify the project setup instructions.","changes":[{"path":"README.md","content":"# Updated\\n","expected_version":1}]},context)
+    assert staged["status"]=="pending"
+    assert db.query(models.WorkspaceProjectFile).filter_by(project_id=project.id).one().content=="# Original\\n"
+    assert db.query(models.WorkspaceChangeRequest).filter_by(id=staged["change_request_id"]).one().status=="pending"
+
+
+def test_agent_project_tools_require_project_and_reject_unsafe_paths(tool_db):
+    db,user,workspace,_,_=tool_db
+    grant(db,user,workspace,"workspace.projects.files.read")
+    with pytest.raises(ValueError,match="no project selected"):
+        invoke_agent_read_tool(db,workspace.id,user.id,"workspace.projects.files.read",{"path":"README.md"},{})
+    project=models.WorkspaceProject(id="agent-project-safe",workspace_id=workspace.id,created_by_user_id=user.id,name="Safe Project",description="")
+    db.add(project);db.commit()
+    with pytest.raises(ValueError,match="Unsafe project file path"):
+        invoke_agent_read_tool(db,workspace.id,user.id,"workspace.projects.files.read",{"path":"../outside"},{"project_id":project.id})
