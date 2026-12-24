@@ -128,3 +128,11 @@ Update this file when a durable decision changes.
 - Skill references are limited to UTF-8 text documentation/data extensions (Markdown, TXT, JSON, YAML, CSV, TOML); paths are relative and traversal is rejected.
 - Each reference response is bounded to 8,000 characters; the prompt includes at most 40 reference paths.
 - Package scripts, source code, shell commands and binaries remain inert. No skill manifest declaration can grant tool permissions; workspace grants and runtime allowlists remain authoritative.
+
+
+## Skill version lifecycle UI
+
+- Skill versions are immutable records; publishing a new version never overwrites an existing package.
+- New versions begin disabled and require explicit review/enablement. Existing enabled versions remain unchanged until an administrator changes their state.
+- The workspace UI displays package contents as text only and must not interpret imported HTML, scripts, or code.
+- Agent tasks pin the selected skill package ID, so later imports do not silently change an already-created task.
