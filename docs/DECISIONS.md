@@ -75,3 +75,13 @@ Update this file when a durable decision changes.
 - Ollama-reported prompt/evaluation token counts are recorded when present; missing values remain zero and are not fabricated.
 - Hosted API cost is `null` for local calls. EnvFix must not label local inference as zero total cost: hardware/electricity cost is not measured.
 - The model gateway exposes a typed local generation request and status endpoint; the paired local agent remains the only component that contacts the fixed loopback Ollama endpoint.
+
+
+## Unified model catalog metadata
+
+- The workspace catalog aggregates enabled cloud connections and active paired local Ollama inventory.
+- Catalog entries carry source/provenance and availability status; a provider discovery failure is reported as a per-connection warning instead of failing the entire catalog.
+- Capability values are nullable. Unknown is not the same as unsupported; only populate facts supplied by an authoritative provider catalog.
+- Workspace-entered token prices are labeled configured, not independently verified.
+- Only current OpenRouter `:free` variants with exact zero prompt and completion prices are labeled verified zero-price. Gemini account eligibility and Groq price/quota remain unknown.
+- Local Ollama entries expose device state and admin-enabled inference capability; local hardware/electricity costs are not measured and are never labeled zero-cost.

@@ -5,10 +5,10 @@ This roadmap describes intended direction, not a claim that every item is implem
 ## Phase 1 — Reliable model access
 
 - [x] OpenRouter provider connection and initial free catalog slice (verify current main).
-- [ ] Multi-provider catalog discovery with honest free-tier trust labels.
+- [x] Unified workspace model catalog across configured cloud connections, live OpenRouter/Gemini/Groq discovery, and paired Ollama inventory (capabilities/pricing retain provenance and unknown values).
 - [x] Initial secure local agent pairing, revocation, heartbeat, and Ollama inventory (read-only; no inference relay yet).
 - [x] Typed, permission-scoped local inference relay over the outbound agent channel (initial text-only request/response path; verify PR/CI).
-- [ ] Unified model capability metadata: text, vision, tools, structured output, context.
+- [x] Unified model capability metadata foundation: text observed; vision/tools/structured-output remain unknown unless provider metadata is available.
 - [ ] Unified local/cloud model request and usage experience (in progress).
 - [ ] Provider connection test and health state.
 - [ ] Free-only routing with strict no-paid-fallback policy.
