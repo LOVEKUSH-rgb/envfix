@@ -202,6 +202,8 @@ def test_approval_pause_resume_reuses_saved_model_response_and_executes_exact_pa
     user = models.User(email="approval-resume@example.com", full_name="Approval Resume", password_hash="fake")
     workspace = models.Organization(name="Approval Resume Workspace", admin_api_key="approval-resume-key")
     db.add_all([user, workspace]); db.flush()
+    project = models.WorkspaceProject(id="project-1", workspace_id=workspace.id, created_by_user_id=user.id, name="Approval Resume Project", description="Project used by the approval resume test")
+    db.add(project)
     connection = models.ProviderConnection(id="approval-provider", workspace_id=workspace.id, created_by_user_id=user.id, provider="openai", label="test", default_model="test-model", encrypted_api_key="encrypted", key_hint="test", is_enabled=True)
     task = models.AgentTask(id="approval-task-0001", workspace_id=workspace.id, created_by_user_id=user.id, provider_connection_id=connection.id, title="Stage a project proposal", goal="Prepare a proposed change", status="running", worker_id="worker-a", attempt_count=1, max_attempts=3, context_json={"project_id":"project-1"})
     db.add_all([connection, task]); db.commit()
