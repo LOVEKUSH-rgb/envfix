@@ -12,5 +12,8 @@ RUN python -m pip install --upgrade pip \
 
 COPY . .
 
+RUN addgroup --system envfix && adduser --system --ingroup envfix --home /home/envfix envfix
+USER envfix
+
 EXPOSE 8000
 CMD ["sh", "-c", "alembic upgrade head && uvicorn main:app --host 0.0.0.0 --port 8000"]

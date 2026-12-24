@@ -47,8 +47,26 @@ def _update_gitignore():
             f.write(f"# envfix local index\n{entry}\n")
 
 
+def _resolve_safe_index_file(base_path: str, candidate_path: str | Path) -> Path | None:
+    """Resolve a candidate and reject symlinks that escape the selected project."""
+    root = Path(base_path).resolve()
+    candidate = Path(candidate_path)
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    try:
+        resolved = candidate.resolve(strict=True)
+        resolved.relative_to(root)
+        if not resolved.is_file():
+            return None
+        return resolved
+    except (ValueError, OSError, RuntimeError):
+        return None
+
+
 def _get_files_to_index(base_path: str) -> tuple[List[str], int, int]:
     """Return all non-ignored codebase files, with a live count."""
+    # Normalize once so both git and os.walk paths resolve against the project root.
+    base_path = str(Path(base_path).resolve())
     filtered = []
     skipped_large = 0
     skipped_sensitive = 0
@@ -97,12 +115,12 @@ def _get_files_to_index(base_path: str) -> tuple[List[str], int, int]:
                     f = line.strip()
                     allowed, reason = _is_allowed(f, os.path.dirname(f))
                     if allowed:
-                        full_path = str(Path(base_path) / f)
-                        if os.path.isfile(full_path):
-                            if os.path.getsize(full_path) > 1024 * 1024:
+                        safe_path = _resolve_safe_index_file(base_path, Path(base_path) / f)
+                        if safe_path is not None:
+                            if safe_path.stat().st_size > 1024 * 1024:
                                 skipped_large += 1
                                 continue
-                            filtered.append(str(Path(full_path).resolve()))
+                            filtered.append(str(safe_path))
                             if len(filtered) % 100 == 0:
                                 status.update(f"[bold green]Scanning directory for files to index ({len(filtered):,} found)...")
                     elif reason == "sensitive":
@@ -128,12 +146,12 @@ def _get_files_to_index(base_path: str) -> tuple[List[str], int, int]:
             for file in files:
                 allowed, reason = _is_allowed(file, rel_root)
                 if allowed:
-                    full_path = str(Path(root) / file)
-                    if os.path.isfile(full_path):
-                        if os.path.getsize(full_path) > 1024 * 1024:
+                    safe_path = _resolve_safe_index_file(base_path, Path(root) / file)
+                    if safe_path is not None:
+                        if safe_path.stat().st_size > 1024 * 1024:
                             skipped_large += 1
                             continue
-                        filtered.append(str(Path(full_path).resolve()))
+                        filtered.append(str(safe_path))
                         if len(filtered) % 100 == 0:
                             status.update(f"[bold green]Scanning directory for files to index ({len(filtered):,} found)...")
                 elif reason == "sensitive":

@@ -13,6 +13,20 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: envfix
+          POSTGRES_PASSWORD: envfix_ci_password
+          POSTGRES_DB: envfix_analytics
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U envfix -d envfix_analytics"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     strategy:
       matrix:
         python-version: ["3.10", "3.11", "3.12"]
@@ -31,8 +45,29 @@ jobs:
         pip install -e .[dev]
         pip install -r envfix-backend/requirements.txt
         
-    - name: Validate database migrations
+    - name: Validate database migrations (SQLite)
       working-directory: envfix-backend
+      run: alembic upgrade head
+
+    - name: Prepare legacy PostgreSQL Alembic version table
+      env:
+        DATABASE_URL: postgresql+psycopg2://envfix:envfix_ci_password@localhost:5432/envfix_analytics
+      run: |
+        python - <<'PY'
+        import os
+        from sqlalchemy import create_engine, text
+        engine = create_engine(os.environ["DATABASE_URL"])
+        with engine.begin() as connection:
+            connection.execute(text(
+                "CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)"
+            ))
+        engine.dispose()
+        PY
+
+    - name: Validate database migrations (PostgreSQL)
+      working-directory: envfix-backend
+      env:
+        DATABASE_URL: postgresql+psycopg2://envfix:envfix_ci_password@localhost:5432/envfix_analytics
       run: alembic upgrade head
 
     - name: Validate frontend JavaScript syntax
@@ -47,6 +82,17 @@ jobs:
         Path("/tmp/envfix-web.js").write_text(match.group(1), encoding="utf-8")
         PY
         node --check /tmp/envfix-web.js
+
+    - name: Validate Docker Compose configuration
+      if: matrix.python-version == '3.12'
+      working-directory: envfix-backend
+      env:
+        POSTGRES_PASSWORD: envfix_ci_password
+      run: docker compose config --quiet
+
+    - name: Build backend container image
+      if: matrix.python-version == '3.12'
+      run: docker build -t envfix-backend-audit ./envfix-backend
 
     - name: Run tests
       run: |

@@ -34,3 +34,30 @@ def test_compose_worker_has_container_resource_and_privilege_limits():
     assert "ALL" in worker["cap_drop"]
     assert "no-new-privileges:true" in worker["security_opt"]
     assert any(item.startswith("/tmp:") for item in worker["tmpfs"])
+
+
+def test_local_launcher_normalizes_compose_redis_host():
+    launcher = (Path(__file__).resolve().parents[1] / "scripts" / "start-local.ps1").read_text(encoding="utf-8")
+    assert "REDIS_URL=redis://cache:6379/0" in launcher
+    assert "envfix_local_only|replace-with" in launcher
+
+
+def test_backend_image_runs_as_unprivileged_user():
+    dockerfile = (Path(__file__).resolve().parents[1] / "envfix-backend" / "Dockerfile").read_text(encoding="utf-8")
+    assert "adduser --system --ingroup envfix" in dockerfile
+    assert "USER envfix" in dockerfile
+
+
+
+def test_compose_binds_host_ports_to_loopback_and_requires_database_secret():
+    root = Path(__file__).resolve().parents[1]
+    compose = yaml.safe_load((root / "envfix-backend" / "docker-compose.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+    assert services["api"]["ports"] == ["127.0.0.1:8000:8000"]
+    assert services["db"]["ports"] == ["127.0.0.1:5432:5432"]
+    assert services["api"]["environment"]["REDIS_URL"] == "${REDIS_URL:-redis://cache:6379/0}"
+    assert "POSTGRES_PASSWORD:?" in services["db"]["environment"]["POSTGRES_PASSWORD"]
+    assert "POSTGRES_PASSWORD:?" in services["api"]["environment"]["DATABASE_URL"]
+    assert "POSTGRES_PASSWORD:?" in services["worker"]["environment"]["DATABASE_URL"]
+    example = (root / "envfix-backend" / ".env.example").read_text(encoding="utf-8")
+    assert "REDIS_URL=redis://cache:6379/0" in example

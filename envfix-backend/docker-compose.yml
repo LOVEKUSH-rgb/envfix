@@ -11,10 +11,10 @@ services:
     image: postgres:15-alpine
     environment:
       POSTGRES_USER: envfix
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-envfix_local_only}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in envfix-backend/.env}
       POSTGRES_DB: envfix_analytics
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -32,10 +32,9 @@ services:
       REDIS_URL: ${REDIS_URL:-redis://cache:6379/0}
       ENVFIX_AUTH_SECRET: ${ENVFIX_AUTH_SECRET:-}
       ENVFIX_CREDENTIAL_ENCRYPTION_KEY: ${ENVFIX_CREDENTIAL_ENCRYPTION_KEY:-}
-      DATABASE_URL: postgresql+psycopg2://envfix:${POSTGRES_PASSWORD:-envfix_local_only}@db:5432/envfix_analytics
+      DATABASE_URL: postgresql+psycopg2://envfix:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in envfix-backend/.env}@db:5432/envfix_analytics
       ENVFIX_CORS_ORIGINS: ${ENVFIX_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       ENVFIX_WEB_URL: ${ENVFIX_WEB_URL:-http://localhost:5173}
-      ENVFIX_API_URL: ${ENVFIX_API_URL:-http://localhost:8000}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       STRIPE_PRICE_ID_PRO: ${STRIPE_PRICE_ID_PRO:-}
@@ -49,14 +48,14 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       SMTP_USE_SSL: ${SMTP_USE_SSL:-false}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       db:
         condition: service_healthy
       cache:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -67,7 +66,7 @@ services:
       dockerfile: Dockerfile
     command: ["python", "-m", "execution_worker"]
     environment:
-      DATABASE_URL: postgresql+psycopg2://envfix:${POSTGRES_PASSWORD:-envfix_local_only}@db:5432/envfix_analytics
+      DATABASE_URL: postgresql+psycopg2://envfix:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in envfix-backend/.env}@db:5432/envfix_analytics
       ENVFIX_CREDENTIAL_ENCRYPTION_KEY: ${ENVFIX_CREDENTIAL_ENCRYPTION_KEY:-}
       ENVFIX_WORKER_POLL_SECONDS: ${ENVFIX_WORKER_POLL_SECONDS:-2}
       ENVFIX_WORKER_LEASE_SECONDS: ${ENVFIX_WORKER_LEASE_SECONDS:-90}

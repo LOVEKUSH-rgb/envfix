@@ -8,7 +8,8 @@ from fastapi import FastAPI, Depends, HTTPException, Security
 from fastapi.security import APIKeyHeader
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
-from sqlalchemy import func, desc, or_, and_
+from sqlalchemy import func, desc, or_, and_, text
+import redis
 
 from database import engine, Base, get_db
 import models
@@ -56,8 +57,35 @@ app.include_router(workspace_chat_router)
 
 @app.get("/health", tags=["operations"])
 def health_check():
-    """Lightweight container and uptime-probe endpoint."""
+    """Lightweight liveness probe; does not depend on external services."""
     return {"status": "ok", "service": "envfix-api"}
+
+
+@app.get("/ready", tags=["operations"])
+def readiness_check(db: Session = Depends(get_db)):
+    """Readiness probe for the database and the configured shared rate-limit store."""
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Database is not ready") from exc
+
+    cache_status = "not_configured"
+    redis_url = os.getenv("REDIS_URL")
+    if redis_url:
+        client = None
+        try:
+            client = redis.Redis.from_url(
+                redis_url, socket_connect_timeout=2, socket_timeout=2
+            )
+            client.ping()
+            cache_status = "ok"
+        except (redis.RedisError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail="Redis is not ready") from exc
+        finally:
+            if client is not None:
+                client.close()
+
+    return {"status": "ok", "database": "ok", "cache": cache_status}
 
 app.add_middleware(
     CORSMiddleware,

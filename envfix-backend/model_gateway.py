@@ -9,11 +9,13 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 import httpx
+import json
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 import models
+from bounded_http import ResponseTooLarge, read_bounded_body
 from auth_routes import current_user
 from credential_vault import decrypt_provider_secret
 from database import get_db
@@ -146,21 +148,24 @@ async def _call_provider(
 
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0), follow_redirects=False) as client:
-            response = await client.post(url, headers=headers, json=body)
+            async with client.stream("POST", url, headers=headers, json=body) as response:
+                if response.status_code in {401, 403}:
+                    raise HTTPException(status_code=502, detail="Provider rejected the saved credential; check the connection")
+                if response.status_code == 429:
+                    raise HTTPException(status_code=429, detail="Provider rate limit reached; retry later")
+                if response.status_code >= 400:
+                    raise HTTPException(status_code=502, detail=f"Provider request failed with HTTP {response.status_code}")
+                try:
+                    raw_body = await read_bounded_body(response)
+                except ResponseTooLarge as exc:
+                    raise HTTPException(status_code=502, detail="Provider response exceeded the 2 MB safety limit") from exc
     except httpx.TimeoutException as exc:
         raise HTTPException(status_code=504, detail="Model provider request timed out") from exc
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail="Could not reach the model provider") from exc
 
-    if response.status_code in {401, 403}:
-        raise HTTPException(status_code=502, detail="Provider rejected the saved credential; check the connection")
-    if response.status_code == 429:
-        raise HTTPException(status_code=429, detail="Provider rate limit reached; retry later")
-    if response.status_code >= 400:
-        raise HTTPException(status_code=502, detail=f"Provider request failed with HTTP {response.status_code}")
-
     try:
-        payload = response.json()
+        payload = json.loads(raw_body)
         text, prompt_tokens, completion_tokens = _usage_values(provider, payload)
     except (ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
         raise HTTPException(status_code=502, detail="Provider returned an unsupported response") from exc

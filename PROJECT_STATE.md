@@ -6,13 +6,14 @@ Default branch: `main`
 
 ## Current verified state
 
-- PR #52 (scoped/rate-limited workspace tool grants), PR #53 (bounded project file search), PR #54 (project change review diffs), and PR #55 (task-linked project change lifecycle) are merged.
-- PR #55 merge commit: `094be221ee64d0206120e117ccfc68daff9b6b1f`.
-- Post-merge Tests workflow run `51628685394` passed on Python 3.10, 3.11 and 3.12; migration validation, frontend JavaScript syntax validation and all test steps passed.
-- Durable agent tasks now have child-process isolation, checkpoint-aware retry recovery, scoped tool grants, human approval checkpoints, bounded project search/read, staged project changes, protected diffs, and task timeline events for proposal/rejection/application.
-- PR #56 (Windows one-command local launcher) is merged; post-merge Windows PowerShell validation and the main test suite both passed.
-- This is not yet the first usable EnvFix release. A real local smoke test on the owner's Windows machine is still required; PR #57 adds repeatable diagnostics for that step.
-- Current active branch: `feature/local-stack-verification`. Current PR: [#57](https://github.com/LOVEKUSH-rgb/envfix/pull/57), open; Windows syntax validation passed and the remaining CI checks are running.
+- PRs #52–#55 are merged; PR #55 merge commit: `094be221ee64d0206120e117ccfc68daff9b6b1f`.
+- PR #56 (Windows one-command local launcher) is merged; its Windows validation and main test suite passed.
+- PR #57 (repeatable local stack smoke verification) is merged; post-merge Windows launcher syntax and Python test workflows passed.
+- PR #58 is the active security/reliability audit: [Harden local deployment and untrusted data boundaries](https://github.com/LOVEKUSH-rgb/envfix/pull/58). It is one milestone commit on `feature/security-reliability-audit`.
+- PR #58 addresses API-origin token/credential redirection, Docker Redis hostname configuration, loopback-only API/database ports, unprivileged API/worker containers, weak database-password fallback, project-index symlink escapes, unbounded provider and local-agent HTTP responses, and legacy dashboard credential/rendering practices.
+- The added PostgreSQL migration validation exposed a pre-existing failure: the final Alembic revision ID exceeds the default `VARCHAR(32)` version column. The migration environment now provisions/widens that column before applying revisions; CI also simulates an existing 32-character PostgreSQL version table to protect upgrades.
+- Do not merge PR #58 until the Windows workflow, PostgreSQL + SQLite migration validation, Python test matrix, frontend syntax check, and EnvFix action checks pass.
+- This is not yet the first usable EnvFix release. A real Docker Desktop smoke test and account/model/chat/project/skill-backed agent journey on the owner's Windows machine are still required after the audit PR is merged.
 - Product priority remains: get the integrated model hub + chat + skills + durable agent workflow running reliably on the owner's Windows machine, then continue the complete platform vision. Do not reduce long-term scope.
 
 The older milestone notes below are retained as a continuity/history index. If an old section says a PR is pending or a feature is incomplete, prefer the verified status above and the current GitHub PR/CI state.

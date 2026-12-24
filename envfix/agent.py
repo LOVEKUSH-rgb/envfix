@@ -43,6 +43,25 @@ def _load_config():
     return data
 
 
+MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
+
+
+def _read_limited_response(response, max_bytes=MAX_HTTP_RESPONSE_BYTES):
+    """Bound response memory even when a local or remote server omits Content-Length."""
+    declared = response.headers.get("Content-Length")
+    if declared:
+        try:
+            declared_size = int(declared)
+        except (TypeError, ValueError):
+            declared_size = None
+        if declared_size is not None and declared_size > max_bytes:
+            raise ValueError("HTTP response exceeded EnvFix's 2 MB safety limit")
+    raw = response.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError("HTTP response exceeded EnvFix's 2 MB safety limit")
+    return raw
+
+
 def _request(url, method="GET", payload=None, token=None, timeout=10):
     body = None if payload is None else json.dumps(payload).encode("utf-8")
     headers = {"Accept": "application/json"}
@@ -56,7 +75,7 @@ def _request(url, method="GET", payload=None, token=None, timeout=10):
             return None
     opener = urllib.request.build_opener(NoRedirect)
     with opener.open(request, timeout=timeout) as response:
-        return json.loads(response.read().decode("utf-8"))
+        return json.loads(_read_limited_response(response).decode("utf-8"))
 
 
 def _validate_api_url(value):

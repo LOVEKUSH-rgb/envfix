@@ -99,3 +99,47 @@ def test_query_index(mock_exists, mock_get_embedding, mock_persistent_client):
     assert "foo.py (lines 1-2)" in chunks[0]
     assert "def foo(): pass" in chunks[0]
 
+
+
+def test_indexer_rejects_symlink_outside_project(tmp_path):
+    from envfix.indexer import _resolve_safe_index_file
+
+    project = tmp_path / "project"
+    project.mkdir()
+    outside = tmp_path / "private-not-project.txt"
+    outside.write_text("do not index this file", encoding="utf-8")
+    link = project / "external.txt"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is unavailable on this platform")
+
+    assert _resolve_safe_index_file(project, link) is None
+
+
+def test_indexer_accepts_regular_file_inside_project(tmp_path):
+    from envfix.indexer import _resolve_safe_index_file
+
+    project = tmp_path / "project"
+    project.mkdir()
+    source = project / "src.py"
+    source.write_text("print('safe')", encoding="utf-8")
+
+    assert _resolve_safe_index_file(project, source) == source.resolve()
+
+
+
+def test_indexer_supports_relative_project_paths(tmp_path, monkeypatch):
+    from envfix.indexer import _get_files_to_index
+
+    project = tmp_path / "project"
+    project.mkdir()
+    source = project / "example.py"
+    source.write_text("print('inside project')", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    files, skipped_large, skipped_sensitive = _get_files_to_index("project")
+
+    assert str(source.resolve()) in files
+    assert skipped_large == 0
+    assert skipped_sensitive == 0
