@@ -201,3 +201,57 @@ def test_skill_bound_agent_tool_requires_both_skill_approval_and_workspace_grant
     db.query(models.WorkspaceToolGrant).filter_by(workspace_id=workspace.id,user_id=user.id,tool_name="workspace.tasks.list").one().is_enabled=False;db.commit()
     with pytest.raises(PermissionError,match="has not enabled this tool"):
         invoke_agent_read_tool(db,workspace.id,user.id,"workspace.tasks.list",{"limit":5},context)
+
+
+def test_agent_can_execute_only_selected_approved_wasm_skill_with_workspace_grant(tool_db, monkeypatch):
+    import base64
+    import skill_wasm_runtime
+    db, user, workspace, _, _ = tool_db
+    skill = models.SkillPackage(
+        id="agent-wasm-skill", workspace_id=workspace.id, created_by_user_id=user.id,
+        slug="wasm-transform", name="Wasm Transform", description="Bounded transform.",
+        version="1.0.0", source_filename="wasm-transform.skill", source_type="upload",
+        sha256_digest="d" * 64,
+        manifest_json={"capabilities": ["workspace.skills.execute"],
+                       "runtime": {"type": "wasm", "entrypoint": "module.wasm"}},
+        files_json={"SKILL.md": "# Transform", "module.wasm": "wasm-base64:" + base64.b64encode(b"module-bytes").decode()},
+        risk_flags_json=[], enabled=True, approved_capabilities_json=["workspace.skills.execute"],
+    )
+    db.add(skill); db.commit()
+    grant(db, user, workspace, "workspace.skills.execute")
+    monkeypatch.setattr(skill_wasm_runtime, "execute_wasm_module", lambda module, value: {"answer": value["n"] + 1})
+    context={"skill_package_id": skill.id, "task_id": "agent-tool-task-1"}
+    result=invoke_agent_read_tool(db, workspace.id, user.id, "workspace.skills.execute", {"input":{"n":4}}, context)
+    assert result == {"skill_id": skill.id, "version":"1.0.0", "runtime":"wasm", "result":{"answer":5}}
+    audit=db.query(models.ToolAuditEvent).filter_by(event_type="agent.skill_execution_succeeded").one()
+    assert audit.metadata_json == {"skill_id":skill.id,"runtime":"wasm","output_keys":["answer"]}
+    with pytest.raises(ValueError, match="credential or secret fields"):
+        invoke_agent_read_tool(db, workspace.id, user.id, "workspace.skills.execute", {"input":{"api_key":"must-not-pass"}}, context)
+    with pytest.raises(ValueError, match="requires one JSON object"):
+        invoke_agent_read_tool(db, workspace.id, user.id, "workspace.skills.execute", {"input":{"n":4},"skill_id":"other"}, context)
+
+
+def test_agent_wasm_skill_requires_all_three_approval_gates(tool_db):
+    import base64
+    db,user,workspace,_,_=tool_db
+    skill=models.SkillPackage(
+        id="agent-wasm-gates",workspace_id=workspace.id,created_by_user_id=user.id,
+        slug="wasm-gates",name="Wasm Gates",description="Gated module.",version="1.0.0",
+        source_filename="gates.skill",source_type="upload",sha256_digest="e"*64,
+        manifest_json={"capabilities":["workspace.skills.execute"],"runtime":{"type":"wasm","entrypoint":"module.wasm"}},
+        files_json={"module.wasm":"wasm-base64:"+base64.b64encode(b"module-bytes").decode()},
+        risk_flags_json=[],enabled=True,approved_capabilities_json=[],
+    )
+    db.add(skill);db.commit()
+    grant(db,user,workspace,"workspace.skills.execute")
+    context={"skill_package_id":skill.id}
+    with pytest.raises(PermissionError,match="not been approved"):
+        invoke_agent_read_tool(db,workspace.id,user.id,"workspace.skills.execute",{"input":{}},context)
+    skill.approved_capabilities_json=["workspace.skills.execute"];db.commit()
+    db.query(models.WorkspaceToolGrant).filter_by(workspace_id=workspace.id,user_id=user.id,tool_name="workspace.skills.execute").one().is_enabled=False;db.commit()
+    with pytest.raises(PermissionError,match="has not enabled this tool"):
+        invoke_agent_read_tool(db,workspace.id,user.id,"workspace.skills.execute",{"input":{}},context)
+    db.query(models.WorkspaceToolGrant).filter_by(workspace_id=workspace.id,user_id=user.id,tool_name="workspace.skills.execute").one().is_enabled=True;db.commit()
+    skill.enabled=False;db.commit()
+    with pytest.raises(PermissionError,match="unavailable"):
+        invoke_agent_read_tool(db,workspace.id,user.id,"workspace.skills.execute",{"input":{}},context)

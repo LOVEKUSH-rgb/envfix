@@ -10,6 +10,7 @@ READ_ONLY_AGENT_TOOLS = {
     "workspace.tasks.read",
     "workspace.skills.list",
     "workspace.skills.read",
+    "workspace.skills.execute",
     "workspace.tasks.events",
     "workspace.projects.files.list",
     "workspace.projects.files.read",
@@ -18,9 +19,9 @@ READ_ONLY_AGENT_TOOLS = {
 
 
 def invoke_agent_read_tool(db, workspace_id: int, user_id: int, tool_name: str, arguments: dict[str, Any], task_context: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Execute one registered read-only tool as the task owner, never as the worker."""
+    """Execute one registered workspace tool as the task owner, never as the worker."""
     if tool_name not in READ_ONLY_AGENT_TOOLS:
-        raise ValueError("Tool is not in the agent's read-only allowlist")
+        raise ValueError("Tool is not in the agent's registered tool allowlist")
     if not isinstance(arguments, dict):
         raise ValueError("Tool arguments must be a JSON object")
 
@@ -41,7 +42,8 @@ def invoke_agent_read_tool(db, workspace_id: int, user_id: int, tool_name: str, 
         skill = db.query(models.SkillPackage).filter(models.SkillPackage.id == skill_package_id, models.SkillPackage.workspace_id == workspace_id, models.SkillPackage.enabled.is_(True)).first()
         if skill is None or skill.risk_flags_json:
             raise PermissionError("The selected skill is unavailable for capability use")
-        if tool_name not in (skill.approved_capabilities_json or []):
+        approved = skill.approved_capabilities_json if isinstance(skill.approved_capabilities_json, list) else []
+        if tool_name not in approved:
             raise PermissionError("The selected skill has not been approved for this workspace capability")
 
     result = []
@@ -144,6 +146,62 @@ def invoke_agent_read_tool(db, workspace_id: int, user_id: int, tool_name: str, 
             "message": row.message, "payload": row.payload or {},
             "created_at": row.created_at.isoformat() if row.created_at else None,
         } for row in rows]
+    elif tool_name == "workspace.skills.execute":
+        if set(arguments) != {"input"} or not isinstance(arguments.get("input"), dict):
+            raise ValueError("workspace.skills.execute requires one JSON object named input")
+        sensitive_fields = {"api_key", "apikey", "access_token", "refresh_token", "token", "password", "secret", "authorization", "credential", "private_key"}
+        def reject_secret_fields(value):
+            if isinstance(value, dict):
+                for key, child in value.items():
+                    if str(key).lower().replace("-", "_") in sensitive_fields:
+                        raise ValueError("WebAssembly input must not contain credential or secret fields")
+                    reject_secret_fields(child)
+            elif isinstance(value, list):
+                for child in value:
+                    reject_secret_fields(child)
+        reject_secret_fields(arguments["input"])
+        if not skill_package_id:
+            raise PermissionError("A selected skill package is required for WebAssembly execution")
+        manifest = skill.manifest_json if isinstance(skill.manifest_json, dict) else {}
+        runtime = manifest.get("runtime")
+        if not isinstance(runtime, dict) or runtime.get("type") != "wasm":
+            raise ValueError("The selected skill version does not declare a WebAssembly runtime")
+        requested = manifest.get("capabilities")
+        if not isinstance(requested, list) or "workspace.skills.execute" not in requested:
+            raise PermissionError("The selected skill did not request WebAssembly execution")
+        entrypoint = runtime.get("entrypoint")
+        if not isinstance(entrypoint, str) or not entrypoint.lower().endswith(".wasm"):
+            raise ValueError("The selected skill has an invalid WebAssembly entrypoint")
+        from skill_packages import _safe_archive_path
+        from skill_wasm_runtime import WASM_STORAGE_PREFIX, SkillWasmError, execute_wasm_module
+        import base64
+        try:
+            entrypoint = _safe_archive_path(entrypoint)
+        except Exception as exc:
+            raise ValueError("The selected skill has an unsafe WebAssembly entrypoint") from exc
+        stored = (skill.files_json or {}).get(entrypoint) if isinstance(skill.files_json, dict) else None
+        if not isinstance(stored, str) or not stored.startswith(WASM_STORAGE_PREFIX):
+            raise ValueError("The selected skill has no valid packaged WebAssembly module")
+        try:
+            module_bytes = base64.b64decode(stored[len(WASM_STORAGE_PREFIX):], validate=True)
+            wasm_result = execute_wasm_module(module_bytes, arguments["input"])
+        except (ValueError, SkillWasmError) as exc:
+            db.add(models.ToolAuditEvent(
+                workspace_id=workspace_id, actor_user_id=user_id,
+                tool_name=tool_name, event_type="agent.skill_execution_failed",
+                summary="Agent WebAssembly skill execution failed.",
+                metadata_json={"skill_id": skill.id, "runtime": "wasm", "error_type": type(exc).__name__},
+            ))
+            db.commit()
+            raise ValueError(str(exc)) from exc
+        db.add(models.ToolAuditEvent(
+            workspace_id=workspace_id, actor_user_id=user_id,
+            tool_name=tool_name, event_type="agent.skill_execution_succeeded",
+            summary="Agent WebAssembly skill execution completed.",
+            metadata_json={"skill_id": skill.id, "runtime": "wasm", "output_keys": sorted(wasm_result.keys())[:32]},
+        ))
+        db.commit()
+        result = {"skill_id": skill.id, "version": skill.version, "runtime": "wasm", "result": wasm_result}
     elif tool_name == "workspace.skills.read":
         if set(arguments) - {"skill_id", "path"} or "skill_id" not in arguments:
             raise ValueError("skill_id is required; path is optional")

@@ -155,3 +155,13 @@ Update this file when a durable decision changes.
 - Modules with any imports are rejected. No WASI linker or host functions are provided: no filesystem, network, environment, clock, subprocess, secrets or provider credentials.
 - Runtime limits: 2,000,000 Wasm instruction fuel, 16 MiB linear memory, 512 KiB module, 16 KiB input/output, and two concurrent module executions per API process.
 - WebAssembly reduces the exposed host surface but is not a guarantee against runtime vulnerabilities. Keep Wasmtime patched; adding host imports requires a separate security review.
+
+
+## Agent-integrated WebAssembly skill calls (2026-12-24)
+
+- The durable agent tool loop may call `workspace.skills.execute` only for the task's explicitly selected skill package version.
+- The skill must be enabled and risk-clear, declare `workspace.skills.execute`, have that capability approved for this immutable version by a workspace admin, and the task owner must independently hold an enabled workspace tool grant.
+- The model may supply only one bounded JSON object under the `input` key. It cannot choose another skill ID, entrypoint, module path, or host capability.
+- Execution reuses the import-free Wasmtime runtime and its fuel, memory, module, input, output and concurrency limits. Cancellation is checked immediately before and after execution; the runtime call itself is synchronous and cannot be interrupted mid-instruction.
+- Audit records include skill ID, runtime, output key names and success/failure type only; input values and output values are not copied into audit metadata.
+- This integration is not yet a dedicated worker/process/container boundary. API-process isolation, OS-level CPU/memory/time limits, tenant quotas and idempotent checkpoint recovery for completed tool calls remain required hardening.
