@@ -164,4 +164,4 @@ Update this file when a durable decision changes.
 - The model may supply only one bounded JSON object under the `input` key. It cannot choose another skill ID, entrypoint, module path, or host capability.
 - Execution reuses the import-free Wasmtime runtime and its fuel, memory, module, input, output and concurrency limits. Cancellation is checked immediately before and after execution; the runtime call itself is synchronous and cannot be interrupted mid-instruction.
 - Audit records include skill ID, runtime, output key names and success/failure type only; input values and output values are not copied into audit metadata.
-- This integration is not yet a dedicated worker/process/container boundary. API-process isolation, OS-level CPU/memory/time limits, tenant quotas and idempotent checkpoint recovery for completed tool calls remain required hardening.
+- At initial integration, execution still ran in the worker process; the later Dedicated agent child-process execution decision below records the subsequent process-isolation boundary. Per-task containers and tenant-level quotas remain future hardening.
