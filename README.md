@@ -32,6 +32,10 @@ $ python -m pip install torch           │ python -m pip install torch         
 ---
 
 
+## Run the integrated AI workspace locally (Windows)
+
+The repository includes a one-command local launcher for the web app, API, durable agent worker, PostgreSQL and Redis. See [Windows local development](docs/LOCAL_DEVELOPMENT.md). After installing Python 3.10+, Git and Docker Desktop, run `Set-ExecutionPolicy -Scope Process Bypass` and then `./scripts/start-local.ps1` from PowerShell. The launcher creates a private local `.env` with generated secrets; never commit or share that file. Stop with `./scripts/stop-local.ps1` (your database is preserved by default).
+
 ## EnvFix SaaS platform (early foundation)
 
 EnvFix is evolving from a local-first developer CLI into a platform for individual developers, teams, and engineering organizations. The initial account service and web experience live in [envfix-backend](envfix-backend/README.md) and [envfix-web](envfix-web/index.html).
