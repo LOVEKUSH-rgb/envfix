@@ -3,6 +3,7 @@
 Project file contents are inert text. This module never executes scripts, runs shell
 commands, or writes to the host filesystem.
 """
+import difflib
 import hashlib
 import uuid
 from datetime import datetime, timezone
@@ -290,6 +291,49 @@ def create_change_request(workspace_id: int, project_id: str, payload: ChangeReq
     db.commit()
     db.refresh(item)
     return _change_data(item)
+
+
+@router.get("/{project_id}/change-requests/{request_id}")
+def get_change_request_detail(workspace_id: int, project_id: str, request_id: str,
+                              db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    """Return a review-only before/after view; never expose staged contents in list responses."""
+    membership = _member(db, workspace_id, user)
+    _project(db, workspace_id, project_id)
+    item = db.query(models.WorkspaceChangeRequest).filter(
+        models.WorkspaceChangeRequest.id == request_id,
+        models.WorkspaceChangeRequest.project_id == project_id,
+        models.WorkspaceChangeRequest.workspace_id == workspace_id,
+    ).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Change request not found")
+    if membership.role not in {"owner", "admin"} and item.requested_by_user_id != user.id:
+        raise HTTPException(status_code=404, detail="Change request not found")
+
+    details = []
+    for change in item.changes_json or []:
+        path = _safe_path(change.get("path", ""))
+        current = db.query(models.WorkspaceProjectFile).filter(
+            models.WorkspaceProjectFile.project_id == project_id,
+            models.WorkspaceProjectFile.path == path,
+        ).first()
+        before = current.content if current else ""
+        after = change.get("content", "")
+        diff = "".join(difflib.unified_diff(
+            before.splitlines(keepends=True), after.splitlines(keepends=True),
+            fromfile=f"a/{path}" if current else "/dev/null",
+            tofile=f"b/{path}",
+            n=3,
+        ))
+        details.append({
+            "path": path,
+            "expected_version": change.get("expected_version", 0),
+            "current_version": current.version if current else 0,
+            "before": before,
+            "after": after,
+            "diff": diff[:MAX_CHANGE_BYTES * 2],
+            "new_sha256": change.get("sha256"),
+        })
+    return {"request": _change_data(item), "files": details}
 
 
 @router.get("/{project_id}/change-requests")
