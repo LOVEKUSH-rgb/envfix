@@ -10,7 +10,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Typed, permission-scoped local inference relay over the outbound agent channel (initial text-only request/response path; verify PR/CI).
 - [x] Unified model capability metadata foundation: text observed; vision/tools/structured-output remain unknown unless provider metadata is available.
 - [ ] Unified local/cloud model request and usage experience (in progress).
-- [ ] Persistent AI workspace conversations, history, and model switching (current milestone).
+- [x] Persistent AI workspace conversations, history, and model selection across cloud/local models.
+- [x] Launch durable cloud agent tasks directly from chat with enabled skills, optional workspace memory, bounded orchestration, task status polling and usage results.
 - [ ] Provider connection test and health state.
 - [ ] Free-only routing with strict no-paid-fallback policy.
 - [ ] Usage, rate-limit, and provider quota views with clear provenance.
