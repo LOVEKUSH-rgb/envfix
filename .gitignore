@@ -50,3 +50,7 @@ test_output.log
 .envfix_index/
 
 envfix-backend/.envfix-web.pid
+
+# ── React frontend ────────────────────────────────────────────────────────────
+/frontend/node_modules/
+/frontend/dist/

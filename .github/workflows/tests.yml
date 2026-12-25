@@ -97,3 +97,24 @@ jobs:
     - name: Run tests
       run: |
         pytest
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm install --no-audit --no-fund
+      - name: Type-check React frontend
+        working-directory: frontend
+        run: npm run typecheck
+      - name: Test frontend route model
+        working-directory: frontend
+        run: npm test
+      - name: Build React frontend
+        working-directory: frontend
+        run: npm run build

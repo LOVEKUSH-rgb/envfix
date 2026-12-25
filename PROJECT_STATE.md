@@ -1,3 +1,11 @@
+## Current implementation milestone: React + TypeScript frontend foundation (in progress)
+
+- PR #72 merged on 2026-12-25 at `f9afff308b1ea29ed47ee3d3af622457f64d03c1`; post-merge Tests run `51738419396` passed.
+- The owner authorized choosing the frontend stack. The migration target is React + TypeScript + Vite, introduced incrementally rather than through a risky rewrite.
+- The isolated `frontend/` workspace establishes a typed nine-route catalog, responsive React navigation preview, unit tests, and a dedicated Node 22 CI job.
+- The existing `envfix-web/index.html` remains the production entry point and is intentionally untouched. The React preview does not yet connect to auth, API, or live workspace data.
+- Local Windows/Docker testing remains deferred until the consolidated product test pass. Do not switch the production frontend until migrated features pass parity and security checks.
+
 ## Current implementation milestone: Frontend feature-page experience (in progress)
 
 - PR #71 merged on 2026-12-25 at `2bd147939eb10c2487e583ddfa9f2709a7054b2b`; its post-merge Tests workflow run `51736954267` passed.
