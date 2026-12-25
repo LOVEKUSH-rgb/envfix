@@ -20,15 +20,23 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
   const [warnings, setWarnings] = useState<string[]>([]);
   const alive = useRef(true);
   const controller = useRef<AbortController | null>(null);
+  const workspaceEpoch = useRef(0);
+  const workspaceRef = useRef(workspaceId);
+  workspaceRef.current = workspaceId;
+  const isCurrent = (scope: string, epoch: number) => alive.current && workspaceRef.current === scope && workspaceEpoch.current === epoch;
   const selectedConfig = options.find((option) => option.value === selectedModel)?.config || null;
 
   useEffect(() => {
+    const scope = workspaceId, epoch = ++workspaceEpoch.current;
     const abort = new AbortController(); controller.current = abort; alive.current = true;
+    setModels([]); setOptions([]); setSelectedModel(""); setFreeOnly(false);
+    setConversations([]); setActiveConversation(null); setMessages([]); setDraft("");
+    setWarnings([]); setBusy(false); setStatus("Loading your models and conversations…");
     void (async () => {
       try {
-        if (!workspaceId) { setStatus("Choose a workspace to start chatting."); return; }
-        const [catalog, history] = await Promise.all([api.listModels(workspaceId), api.listConversations(workspaceId)]);
-        if (!alive.current || abort.signal.aborted) return;
+        if (!scope) { setStatus("Choose a workspace to start chatting."); return; }
+        const [catalog, history] = await Promise.all([api.listModels(scope), api.listConversations(scope)]);
+        if (!isCurrent(scope, epoch) || abort.signal.aborted) return;
         setModels(catalog.models || []);
         setWarnings((catalog.warnings || []).map((w) => w.provider + ": " + w.message));
         setConversations(history.items || []);
@@ -36,10 +44,10 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
         setOptions(next); setSelectedModel(next[0]?.value || "");
         setStatus(next.length ? "Ready. Choose a model and start a conversation." : "No ready models yet. Connect a provider or enable a paired Ollama device in Models.");
       } catch (error) {
-        if (alive.current && !abort.signal.aborted) setStatus(error instanceof Error ? error.message : "Could not load chat workspace.");
+        if (isCurrent(scope, epoch) && !abort.signal.aborted) setStatus(error instanceof Error ? error.message : "Could not load chat workspace.");
       }
     })();
-    return () => { alive.current = false; abort.abort(); };
+    return () => { alive.current = false; workspaceEpoch.current += 1; abort.abort(); };
   }, [api, workspaceId]);
 
   function updateModelOptions(nextFreeOnly: boolean) {
@@ -53,24 +61,26 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
   }
 
   async function refresh() {
+    const scope = workspaceId, epoch = workspaceEpoch.current;
     setBusy(true);
     try {
-      const [catalog, history] = await Promise.all([api.listModels(workspaceId), api.listConversations(workspaceId)]);
-      if (!alive.current) return;
+      const [catalog, history] = await Promise.all([api.listModels(scope), api.listConversations(scope)]);
+      if (!isCurrent(scope, epoch)) return;
       setModels(catalog.models || []); setWarnings((catalog.warnings || []).map((w) => w.provider + ": " + w.message));
       setConversations(history.items || []);
       const next = chatModelOptions(catalog.models || [], freeOnly); setOptions(next);
       if (!next.some((o) => o.value === selectedModel)) setSelectedModel(next[0]?.value || "");
       setStatus("Model catalog and conversation history refreshed.");
-    } catch (error) { if (alive.current) setStatus(error instanceof Error ? error.message : "Refresh failed."); }
-    finally { if (alive.current) setBusy(false); }
+    } catch (error) { if (isCurrent(scope, epoch)) setStatus(error instanceof Error ? error.message : "Refresh failed."); }
+    finally { if (isCurrent(scope, epoch)) setBusy(false); }
   }
 
   async function openConversation(id: string) {
+    const scope = workspaceId, epoch = workspaceEpoch.current;
     setBusy(true);
     try {
-      const row = await api.getConversation(workspaceId, id);
-      if (!alive.current) return;
+      const row = await api.getConversation(scope, id);
+      if (!isCurrent(scope, epoch)) return;
       setActiveConversation(row); setMessages(row.messages || []);
       const config = configForConversation(row), next = chatModelOptions(models, config.free_only);
       const match = next.find((o) => o.value === modelValue(config));
@@ -80,34 +90,36 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
       } else {
         setStatus("The original model connection is unavailable. You can read this history; start another conversation to choose a new model.");
       }
-    } catch (error) { if (alive.current) setStatus(error instanceof Error ? error.message : "Could not open conversation."); }
-    finally { if (alive.current) setBusy(false); }
+    } catch (error) { if (isCurrent(scope, epoch)) setStatus(error instanceof Error ? error.message : "Could not open conversation."); }
+    finally { if (isCurrent(scope, epoch)) setBusy(false); }
   }
 
   async function newConversation() {
     if (!selectedConfig) { setStatus("Choose a ready model first."); return; }
+    const scope = workspaceId, epoch = workspaceEpoch.current;
     setBusy(true);
     try {
-      const row = await api.createConversation(workspaceId, selectedConfig);
-      if (!alive.current) return;
+      const row = await api.createConversation(scope, selectedConfig);
+      if (!isCurrent(scope, epoch)) return;
       setActiveConversation(row); setMessages(row.messages || []);
       setConversations((current) => [row, ...current.filter((item) => item.id !== row.id)]);
       setStatus("New conversation created. Your messages will be saved automatically.");
-    } catch (error) { if (alive.current) setStatus(error instanceof Error ? error.message : "Could not create conversation."); }
-    finally { if (alive.current) setBusy(false); }
+    } catch (error) { if (isCurrent(scope, epoch)) setStatus(error instanceof Error ? error.message : "Could not create conversation."); }
+    finally { if (isCurrent(scope, epoch)) setBusy(false); }
   }
 
   async function removeConversation(row: ChatConversation) {
     if (!window.confirm("Delete this conversation and all its messages?")) return;
+    const scope = workspaceId, epoch = workspaceEpoch.current;
     setBusy(true);
     try {
-      await api.deleteConversation(workspaceId, row.id);
-      if (!alive.current) return;
+      await api.deleteConversation(scope, row.id);
+      if (!isCurrent(scope, epoch)) return;
       setConversations((current) => current.filter((item) => item.id !== row.id));
       if (activeConversation?.id === row.id) { setActiveConversation(null); setMessages([]); }
       setStatus("Conversation deleted.");
-    } catch (error) { if (alive.current) setStatus(error instanceof Error ? error.message : "Could not delete conversation."); }
-    finally { if (alive.current) setBusy(false); }
+    } catch (error) { if (isCurrent(scope, epoch)) setStatus(error instanceof Error ? error.message : "Could not delete conversation."); }
+    finally { if (isCurrent(scope, epoch)) setBusy(false); }
   }
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
@@ -131,13 +143,14 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
     if (selectedConfig.source === "cloud" && limit !== undefined && (!Number.isFinite(limit) || limit <= 0 || limit > 100)) {
       setStatus("Enter a positive preflight limit up to $100."); return;
     }
+    const scope = workspaceId, epoch = workspaceEpoch.current;
     setBusy(true); const signal = controller.current?.signal;
     try {
-      const row = activeConversation || await api.createConversation(workspaceId, selectedConfig);
-      if (!alive.current || signal?.aborted) return;
+      const row = activeConversation || await api.createConversation(scope, selectedConfig);
+      if (!isCurrent(scope, epoch) || signal?.aborted) return;
       if (!activeConversation) { setActiveConversation(row); setConversations((current) => [row, ...current.filter((item) => item.id !== row.id)]); }
-      const userMessage = await api.appendMessage(workspaceId, row.id, { role: "user", content, model: selectedConfig.model });
-      if (!alive.current || signal?.aborted) return;
+      const userMessage = await api.appendMessage(scope, row.id, { role: "user", content, model: selectedConfig.model });
+      if (!isCurrent(scope, epoch) || signal?.aborted) return;
       const history = [...messages, userMessage]; setMessages(history); setDraft("");
       setConversations((current) => current.map((item) => item.id === row.id ? {
         ...item, title: item.title === "New conversation" ? content.slice(0, 117) + (content.length > 120 ? "..." : "") : item.title,
@@ -146,23 +159,23 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
       setStatus("Sending your message…");
       let result: { content: string; provider: string; model: string; usage: ChatMessage["usage"] };
       if (selectedConfig.source === "cloud") {
-        result = await api.generateCloud(workspaceId, selectedConfig, prompt, Math.min(Math.max(1, maxTokens), 8192), limit);
+        result = await api.generateCloud(scope, selectedConfig, prompt, Math.min(Math.max(1, maxTokens), 8192), limit);
       } else {
-        const queued = await api.queueLocal(workspaceId, selectedConfig, prompt, Math.min(Math.max(1, maxTokens), 4096));
+        const queued = await api.queueLocal(scope, selectedConfig, prompt, Math.min(Math.max(1, maxTokens), 4096));
         setStatus("Waiting for your local Ollama device…");
-        const completed = await pollLocalInference({ getStatus: () => api.getLocalStatus(workspaceId, queued.request_id, signal), signal });
+        const completed = await pollLocalInference({ getStatus: () => api.getLocalStatus(scope, queued.request_id, signal), signal });
         result = { content: completed.content || "", provider: completed.provider || "ollama", model: completed.model, usage: completed.usage };
       }
-      if (!alive.current || signal?.aborted) return;
+      if (!isCurrent(scope, epoch) || signal?.aborted) return;
       const assistant = await api.appendMessage(workspaceId, row.id, { role: "assistant", content: result.content, provider: result.provider, model: result.model, usage: result.usage });
-      if (!alive.current || signal?.aborted) return;
+      if (!isCurrent(scope, epoch) || signal?.aborted) return;
       setMessages((current) => [...current, assistant]);
       setConversations((current) => current.map((item) => item.id === row.id
         ? { ...item, title: item.title === "New conversation" ? content.slice(0, 117) + (content.length > 120 ? "..." : "") : item.title, last_message: result.content.slice(0, 180), message_count: item.message_count + 1 }
         : item));
       setStatus(result.provider + " · " + result.model + " · " + formatChatUsage(result.usage, result.provider));
-    } catch (error) { if (alive.current && !signal?.aborted) setStatus(error instanceof Error ? error.message : "Message could not be sent."); }
-    finally { if (alive.current && !signal?.aborted) setBusy(false); }
+    } catch (error) { if (isCurrent(scope, epoch) && !signal?.aborted) setStatus(error instanceof Error ? error.message : "Message could not be sent."); }
+    finally { if (isCurrent(scope, epoch) && !signal?.aborted) setBusy(false); }
   }
 
   if (!workspaceId) return <div className="chat-empty"><h2>Select a workspace</h2><p>Choose a workspace before opening private conversations.</p></div>;

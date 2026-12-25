@@ -128,7 +128,7 @@ test("authenticated users can navigate all ten workspace destinations", async ({
     if (destination.id === "overview") {
       await expect(page.getByRole("heading", { name: "Welcome, Test Developer." })).toBeVisible();
     } else {
-      await expect(page.getByRole("heading", { name: destination.label, level: 1 })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
     }
   }
 
@@ -403,11 +403,128 @@ test("project changes remain proposals until reviewed and approved", async ({ pa
   await page.getByRole("button", { name: /Change proposals/ }).click();
   await expect(page.getByText("pending", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Inspect before/after" }).click();
-  await expect(page.getByText("Update project README", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Update project README", exact: true })).toBeVisible();
   await expect(page.locator("pre.project-diff")).toContainText("Reviewed update.");
 
   await page.getByRole("button", { name: "Approve & apply" }).click();
   await expect(page.getByRole("status")).toContainText("Approved changes applied.");
   await expect(page.getByText("applied", { exact: true })).toBeVisible();
   expect(changeStatus).toBe("applied");
+});
+
+test("workspace shell remains usable without page overflow at phone and tablet widths", async ({ page }) => {
+  await mockAuthenticatedApi(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+
+  for (const width of [320, 390, 620, 768, 900]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const shell = await page.locator(".sidebar").evaluate((element) => ({
+      position: getComputedStyle(element).position,
+      width: element.getBoundingClientRect().width,
+      viewport: window.innerWidth,
+    }));
+    expect(shell.position).toBe("relative");
+    expect(shell.width).toBeLessThanOrEqual(shell.viewport);
+    await expect(page.getByRole("navigation", { name: "Workspace navigation" })).toBeVisible();
+    await expect(page.getByLabel("Active workspace")).toBeVisible();
+  }
+
+  await page.getByRole("link", { name: "Models", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Models", level: 1 })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("switching between owner and member workspaces recalculates administration controls", async ({ page }) => {
+  const adminRequestsForMemberWorkspace: string[] = [];
+  const workspaces = [
+    { id: 41, name: "Owner workspace", role: "owner", teams: [] },
+    { id: 42, name: "Member workspace", role: "member", teams: [] },
+  ];
+  await page.route("http://127.0.0.1:8000/**", async route => {
+    const url = new URL(route.request().url()), path = url.pathname, method = route.request().method();
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/auth/login" && method === "POST") return json({ access_token: "browser-test-session", token_type: "bearer", expires_in: 3600, user: fixtureUser, workspaces });
+    if (path === "/auth/me") return json({ user: fixtureUser, workspaces: workspaces.map(({ teams: _teams, ...item }) => item) });
+    if (path === "/auth/overview") return json({ totals: { teams: 0, events: 0, fixes_successful: 0 }, workspaces });
+    const memberMatch = path.match(/^\/auth\/workspaces\/(41|42)\/members$/);
+    if (memberMatch && method === "GET") {
+      const workspace = Number(memberMatch[1]);
+      return json({ current_user_role: workspace === 41 ? "owner" : "member", items: [{
+        user_id: workspace === 41 ? 7 : 8,
+        email: workspace === 41 ? fixtureUser.email : "member@example.test",
+        full_name: workspace === 41 ? fixtureUser.full_name : "Workspace Member",
+        role: workspace === 41 ? "owner" : "member", joined_at: "2026-12-25T09:00:00Z",
+      }] });
+    }
+    const toolMatch = path.match(/^\/api\/workspaces\/(41|42)\/tools\/(catalog|approvals|grants|audit)$/);
+    if (toolMatch && method === "GET") {
+      const workspace = toolMatch[1], resource = toolMatch[2];
+      if (workspace === "42" && (resource === "grants" || resource === "audit")) adminRequestsForMemberWorkspace.push(resource);
+      if (resource === "catalog") return json([{ name: "workspace.tasks.list", description: "List workspace tasks.", category: "workspace", risk: "read", approval_required: false, execution_available: true, granted_to_current_user: true, grant_project_id: null, grant_skill_package_id: null, grant_expires_at: null, grant_max_invocations_per_day: null }]);
+      return json([]);
+    }
+    return json({ detail: "Unexpected workspace-role fixture request: " + method + " " + path });
+  });
+
+  await signIn(page);
+  await page.getByRole("link", { name: "Tools & Access", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Grant a scoped tool permission" })).toBeVisible();
+
+  await page.getByLabel("Active workspace").selectOption("42");
+  await expect(page.getByLabel("Active workspace")).toHaveValue("42");
+  await expect(page.getByRole("heading", { name: "Tools & access", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Grant a scoped tool permission" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Recent tool audit" })).toHaveCount(0);
+  expect(adminRequestsForMemberWorkspace).toEqual([]);
+
+  await page.getByLabel("Active workspace").selectOption("41");
+  await expect(page.getByLabel("Active workspace")).toHaveValue("41");
+  await expect(page.getByRole("heading", { name: "Grant a scoped tool permission" })).toBeVisible();
+});
+
+test("all ten workspace routes fit mobile and tablet viewports without horizontal page overflow", async ({ page }) => {
+  await mockAuthenticatedApi(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  const destinations = [
+    { label: "AI Chat", id: "chat" },
+    { label: "Models", id: "models" },
+    { label: "Skills", id: "skills" },
+    { label: "Agents", id: "agents" },
+    { label: "Projects", id: "projects" },
+    { label: "Tools & Access", id: "tools" },
+    { label: "Evaluations", id: "evaluations" },
+    { label: "Workspace Settings", id: "settings" },
+    { label: "Workflows", id: "workflows" },
+    { label: "Overview", id: "overview" },
+  ];
+  for (const width of [320, 390, 620, 768, 900]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const destination of destinations) {
+      await page.getByRole("link", { name: destination.label, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp("#\\/workspace\\/" + destination.id + "$"));
+      if (destination.id === "overview") {
+        await expect(page.getByRole("heading", { name: "Welcome, Test Developer." })).toBeVisible();
+      } else {
+        await expect(page.getByRole("heading", { name: destination.label, level: 1 })).toBeVisible();
+      }
+      const metrics = await page.evaluate(() => {
+        const main = document.querySelector("main.workspace-main, .main-content, main");
+        return {
+          viewport: window.innerWidth,
+          documentWidth: document.documentElement.scrollWidth,
+          mainWidth: main?.clientWidth ?? 0,
+          mainScrollWidth: main?.scrollWidth ?? 0,
+          overflowing: Array.from(document.querySelectorAll("body *")).map(element => {
+            const rect = element.getBoundingClientRect();
+            return { tag: element.tagName, className: typeof element.className === "string" ? element.className : "", text: (element.textContent || "").trim().slice(0, 45), left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width), scrollWidth: (element as HTMLElement).scrollWidth };
+          }).filter(element => element.width > 0 && element.right > window.innerWidth + 1).slice(0, 8),
+        };
+      });
+      expect(metrics.documentWidth, destination.id + " at " + width + "px document overflow: " + JSON.stringify(metrics)).toBeLessThanOrEqual(width);
+      expect(metrics.mainScrollWidth, destination.id + " at " + width + "px content overflow: " + JSON.stringify(metrics)).toBeLessThanOrEqual(metrics.mainWidth + 1);
+    }
+  }
 });

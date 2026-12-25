@@ -118,6 +118,8 @@ jobs:
       - name: Build React frontend
         working-directory: frontend
         run: npm run build
+      - name: Verify non-destructive React cutover and legacy rollback
+        run: python scripts/verify_frontend_cutover.py
 
   browser:
     runs-on: ubuntu-latest
