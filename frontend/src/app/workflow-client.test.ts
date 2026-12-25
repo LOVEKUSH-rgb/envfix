@@ -33,3 +33,13 @@ describe("WorkflowClient",()=>{
   expect(request.mock.calls[1][1]).toEqual({method:"PUT",body:JSON.stringify({interval_minutes:60,enabled:true})});
   expect(request.mock.calls[2][1]).toEqual({method:"DELETE"});
  });
+
+ it('reads and saves versioned graph definitions',async()=>{
+  const request=vi.fn().mockResolvedValue({workflow_id:'wf-1',revision:2,graph:{version:1,nodes:[],edges:[]}});
+  const api=new WorkflowClient({request} as unknown as AuthClient);
+  await api.graph('9','wf/1');
+  await api.saveGraph('9','wf/1',{revision:1,graph:{version:1,nodes:[],edges:[]}});
+  expect(request.mock.calls[0][0]).toBe('/api/workspaces/9/workflows/wf%2F1/graph');
+  expect(request.mock.calls[1][0]).toBe('/api/workspaces/9/workflows/wf%2F1/graph');
+  expect(request.mock.calls[1][1]).toEqual({method:'PUT',body:JSON.stringify({revision:1,graph:{version:1,nodes:[],edges:[]}})});
+ });

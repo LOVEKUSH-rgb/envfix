@@ -205,3 +205,44 @@ def test_due_schedule_creates_one_durable_agent_task(workflow_client):
         assert schedule.last_run_at is not None
         assert schedule_workflows_once(db) == 0
         assert db.query(models.AgentTask).filter_by(workspace_id=workspace_id).count() == 1
+
+
+def test_workflow_graph_defaults_save_revision_and_validation(workflow_client):
+    client, _ = workflow_client
+    account, headers = register(client, "workflow-graph-api@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = provider(client, workspace_id, headers)
+    created = client.post(f"/api/workspaces/{workspace_id}/workflows", headers=headers, json=payload(connection["id"]))
+    workflow_id = created.json()["id"]
+    root = f"/api/workspaces/{workspace_id}/workflows/{workflow_id}/graph"
+    initial = client.get(root, headers=headers)
+    assert initial.status_code == 200 and initial.json()["revision"] == 1
+    assert [node["type"] for node in initial.json()["graph"]["nodes"]] == ["trigger.manual", "agent.execute"]
+    graph = {"version": 1, "nodes": [
+        {"id":"start","type":"trigger.webhook","label":"GitHub push","config":{"event_type":"push"}},
+        {"id":"review","type":"agent.execute","label":"Review change","config":{"instruction":"Review the event."}},
+        {"id":"gate","type":"approval","label":"Human approval","config":{}},
+    ], "edges":[{"source":"start","target":"review"},{"source":"review","target":"gate"}]}
+    saved = client.put(root, headers=headers, json={"revision":1,"graph":graph})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["revision"] == 2
+    assert client.put(root, headers=headers, json={"revision":1,"graph":graph}).status_code == 409
+
+
+def test_workflow_graph_rejects_cycles_and_unauthorized_edit(workflow_client):
+    client, _ = workflow_client
+    account, headers = register(client, "workflow-graph-owner@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = provider(client, workspace_id, headers)
+    created = client.post(f"/api/workspaces/{workspace_id}/workflows", headers=headers, json=payload(connection["id"]))
+    root = f"/api/workspaces/{workspace_id}/workflows/{created.json()['id']}/graph"
+    graph = {"version":1,"nodes":[
+        {"id":"start","type":"trigger.manual","label":"Start","config":{}},
+        {"id":"agent","type":"agent.execute","label":"Agent","config":{}},
+        {"id":"gate","type":"approval","label":"Review","config":{}},
+    ],"edges":[{"source":"start","target":"agent"},{"source":"agent","target":"gate"},{"source":"gate","target":"agent"}]}
+    assert client.put(root,headers=headers,json={"revision":1,"graph":graph}).status_code == 422
+    other = client.post("/auth/register",json={"full_name":"Other","email":"workflow-graph-outsider@example.com","password":"a-strong-test-password-123","workspace_name":"Other"})
+    outsider = {"Authorization":f"Bearer {other.json()['access_token']}"}
+    valid_graph = {"version":1,"nodes":[{"id":"start","type":"trigger.manual","label":"Start","config":{}},{"id":"agent","type":"agent.execute","label":"Agent","config":{}}],"edges":[{"source":"start","target":"agent"}]}
+    assert client.put(root,headers=outsider,json={"revision":1,"graph":valid_graph}).status_code == 404

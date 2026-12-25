@@ -3,6 +3,7 @@ import type {AuthClient} from "./app/auth-client";
 import {WorkflowClient,type AgentWorkflow,type WorkflowInput,type WorkflowRun,type WorkflowSchedule,type WorkflowWebhook,type WorkflowWebhookDelivery,type CreatedWorkflowWebhook} from "./app/workflow-client";
 import {ModelsClient,type ProviderConnection} from "./app/models-client";
 import {SkillClient,type SkillPackage} from "./app/skill-client";
+import WorkflowGraphEditor from "./WorkflowGraphEditor";
 const message=(e:unknown)=>e instanceof Error?e.message:"Workflow request failed.";
 const date=(s:string|null|undefined)=>s?new Date(s).toLocaleString():"—";
 const pretty=(v:unknown)=>JSON.stringify(v,null,2);
@@ -48,6 +49,7 @@ export default function WorkflowsWorkspace({auth,workspaceId,role}:{auth:AuthCli
     </form>}
    </section>
   </div>
+  <WorkflowGraphEditor auth={auth} workspaceId={workspaceId} workflowId={selected} admin={admin}/>
   <section className="wf-panel"><div className="wf-panel-title"><div><h3>Recurring schedule</h3><p>Run this workflow automatically using the durable agent queue. Minimum interval: 15 minutes; maximum: 30 days.</p></div></div>
    {!selected&&<p className="wf-muted">Select a workflow to configure its schedule.</p>}
    {selected&&<div className="wf-schedule-controls">

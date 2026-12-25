@@ -14,7 +14,7 @@ Default branch: `main`
 
 ## Current verified state
 
-- Main is at `57ddea040403ed51c90a47c31fd55876425c3d9b` after PR #83 merged.
+- Main is at `77a5067e091ccf5421b4361b167f4a3664b60089` after PR #84 merged; PR #83 merged at `57ddea040403ed51c90a47c31fd55876425c3d9b`.
 - React includes authenticated workspace bootstrap, persistent cloud/local AI Chat, durable Agents, Skills/Marketplace, Projects, provider/Models hub, Tools & Access, model Evaluations and Workspace Settings.
 - Existing backend APIs remain authoritative for workspace ownership, provider secret encryption, skill lifecycle, project proposal approvals, tool grants and durable task controls.
 - On 2026-12-25, one live OpenRouter `openrouter/free` generation and one durable agent task (`090bc395-15a3-4fb2-9eda-a50d8d6dca25`) succeeded. This verifies one real free-router task, not every no-paid-fallback failure case.
@@ -22,8 +22,8 @@ Default branch: `main`
 - Local Windows/Docker end-to-end testing remains deferred until the consolidated product test pass. CI success is not a substitute for that live journey.
 - PR #82 merged: reusable agent workflow templates with durable manual run history.
 - PR #83 merged at `57ddea040403ed51c90a47c31fd55876425c3d9b`: recurring workflow schedules. Post-merge Tests run `51756156873` passed.
-- Current milestone: authenticated workflow webhook triggers on `feat/webhook-event-workflows`. Implementation adds one-time bearer secrets stored as SHA-256 digests, timestamp replay-window checks, event-type allowlists, 24 KiB payload bounds, per-subscription event deduplication, delivery audit records, React controls and durable AgentTask enqueue. CI is pending; do not treat this milestone as complete until all matrix, frontend, migration and action checks pass.
-- Visual workflow graph execution, provider-specific signature adapters, distributed ingress rate limiting and dead-letter/replay controls remain future milestones.
+- PR #84 merged at `77a5067e091ccf5421b4361b167f4a3664b60089`: authenticated workflow webhooks with hashed one-time secrets, HMAC signatures, replay-window checks, event allowlists, 24 KiB payload bounds, deduplication, delivery audit and durable AgentTask enqueue. Post-merge Tests run `51759279788` passed across Python 3.10/3.11/3.12 and React; SQLite/PostgreSQL migrations passed. Docker checks passed in Python 3.12 and were skipped in Python 3.10/3.11.
+- Current milestone: versioned visual workflow graph definitions and typed-node editor on `feat/visual-workflow-graph-builder`. The graph editor stores validated definitions only; durable graph execution, per-node checkpoints, branch semantics, retry/replay and dead-letter handling remain future work.
 - No open pull requests were present at the start of PR #82.
 
 ## Historical milestone notes

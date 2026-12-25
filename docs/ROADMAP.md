@@ -81,9 +81,9 @@ This roadmap describes intended direction, not a claim that every item is implem
 ## Phase 4 — Workflow automation
 
 - [x] Reusable workspace agent-workflow templates with owner/admin controls, manual invocation, idempotent durable run history and task-event inspection (PR #82 merged; CI passed).
-- [ ] Visual workflow graph and typed nodes.
+- [ ] Visual workflow graph and typed nodes (in progress on `feat/visual-workflow-graph-builder`; graph definitions only until durable execution is separately implemented).
 - [x] Bounded recurring schedules with durable idempotent task enqueue (PR #83 merged; post-merge CI passed).
-- [x] Authenticated webhook subscriptions, replay-window checks, per-subscription event deduplication and durable task triggers (API/UI v1; CI pending).
+- [x] Authenticated webhook subscriptions, HMAC signatures, replay-window checks, per-subscription event deduplication and durable task triggers (PR #84 merged; post-merge CI passed).
 - [ ] Visual graph execution and typed event nodes.
 - [ ] Durable queues, worker pools, retries, dead-letter handling.
 - [x] Approval gates and scoped credentials (task-level approval checkpoints plus project/skill-scoped tool grants).
