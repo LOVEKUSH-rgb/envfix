@@ -356,3 +356,11 @@ Update this file when a durable decision changes.
 - Stage prompts and system policy both state that no tools, functions, shell, filesystem, browser, network, MCP or external-app access is available.
 - This is defense in depth: the PEV callback exposes no tool dispatcher, and its stage-specific system policy must not advertise capabilities that are unavailable in that execution path.
 - The Agents workspace renders plan steps, success criteria, planning risks, verifier status/findings and expandable stage reports as escaped text. It must state that model verification is advisory, not a factual guarantee.
+
+
+## Isolated React preview hosting
+
+- Host the React application as a separate Vercel project rooted at `frontend/`; do not switch, overwrite, or proxy the current `envfix-web/index.html` production entry point as part of preview deployment.
+- The public API origin may be supplied as the Vite build-time variable `VITE_ENVFIX_API_BASE`. It is configuration, not a credential. Provider keys, session tokens, signing secrets and database credentials must never be placed in frontend build variables.
+- A frontend-only preview is not a functional production release. Authenticated workspace journeys require a deployed HTTPS API with explicit CORS allowlisting for the preview origin.
+- Do not share a preview URL until the deployment exists and its returned URL and basic page load have been verified.

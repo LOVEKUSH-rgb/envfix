@@ -12,6 +12,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 
 ## Frontend modernization
 
+- [ ] Publish an isolated React preview without changing the legacy production entry point; configure the frontend API origin only through a public HTTPS build-time value, and verify the hosted preview before sharing its URL.
+
 - [x] Establish an isolated React + TypeScript + Vite workspace with a typed ten-route catalog, responsive shell preview, unit tests, and Node 22 CI build.
 - [x] Commit `frontend/package-lock.json`; verify clean `npm ci`, typecheck, all frontend tests and production build on Node 22; switch frontend CI to deterministic `npm ci`.
 - [x] Implement React authentication and workspace bootstrap for registration, login, verification callback, password recovery, session restore, invitation acceptance, sign-out and authenticated overview; retain legacy API-origin and session-storage rules. (PR #74 merged; CI passed).
@@ -76,7 +78,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Bounded agent tool loop and multi-agent orchestration foundations.
 - [x] Workspace memory and retrieval foundations.
 - [x] Durable task checkpoints and initial resume behavior.
-- [ ] Opt-in Planner–Executor–Verifier orchestration with structured bounded plans, one verifier-directed revision, explicit needs-review/unverified states, durable stage checkpoints and shared task spend/free-only controls (PR #94; CI passed, final security/UI hardening and owner review pending).
+- [x] Opt-in Planner–Executor–Verifier orchestration with structured bounded plans, one verifier-directed revision, explicit needs-review/unverified states, durable stage checkpoints and shared task spend/free-only controls (PR #94 merged; pre-merge and post-merge CI passed).
 - [x] Checkpointed agent model responses and bounded tool results across worker retries; completed skill results are reused after their checkpoint commits. A crash between a pure, host-isolated Wasm computation and its checkpoint may safely recompute it.
 - [x] Run each durable agent task in a spawned, killable child process; monitor cancellation/lease ownership, enforce wall-clock timeout, apply POSIX per-child CPU/memory limits and Docker worker-container quotas. Per-task container isolation remains future work.
 - [x] Agent project context, bounded file reads, searchable project text, staged file proposals, requester/admin before-after diff review, and task-linked proposal/review outcome events.

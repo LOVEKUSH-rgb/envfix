@@ -164,3 +164,17 @@ This is a non-destructive cutover rehearsal, not a production switch. The legacy
 
 - Browser tests switch between owner and member workspaces and verify that owner-only grant/audit controls and requests are recalculated for the selected workspace role.
 - The full ten-route workspace is exercised at 320, 390, 620, 768 and 900 px. Tests assert both document and main-content widths remain within the viewport. The Workflows metrics panel stacks its heading and wraps controls on narrow screens.
+
+
+## Isolated hosted preview
+
+The React app can be deployed independently from the legacy production frontend.
+
+1. Create a separate Vercel project for this repository and set its **Root Directory** to `frontend`.
+2. Use the detected Vite settings: install `npm ci`, build `npm run build`, output `dist`.
+3. If a backend has been deployed, set `VITE_ENVFIX_API_BASE` in the Vercel project to its HTTPS origin (origin only; no path, query, credentials or trailing API route). Vite injects this value into the API-base meta tag at build time.
+4. Allow the exact Vercel preview/production origin in the backend CORS configuration before attempting sign-in.
+
+Without an API origin and reachable backend, the deployment is a **visual frontend preview only**: the sign-in UI loads, but registration, login and workspace API operations cannot succeed. Never put provider keys, database credentials, signing secrets or user tokens in Vite/Vercel public build variables.
+
+The Vercel configuration in this directory adds baseline browser security headers. It does not alter the legacy `envfix-web/` production site or trigger a production cutover.

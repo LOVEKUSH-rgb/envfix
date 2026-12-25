@@ -12,7 +12,11 @@ import { hashForRoute, routeFromHash, workspaceRoutes, type WorkspaceRouteId } f
 type AuthMode = "login" | "register" | "forgot" | "reset";
 type AuthStatus = "loading" | "signed-out" | "signed-in";
 function createClient(): AuthClient {
-  const configured = document.querySelector<HTMLMetaElement>('meta[name="envfix-api-base"]')?.content;
+  const metaValue = document.querySelector<HTMLMetaElement>('meta[name="envfix-api-base"]')?.content;
+  // Vite replaces this HTML placeholder when VITE_ENVFIX_API_BASE is set.
+  // An unset preview build must still render the sign-in screen instead of
+  // treating the literal placeholder as a malformed API origin.
+  const configured = metaValue?.startsWith("%VITE_") ? "" : metaValue;
   return new AuthClient(resolveApiBase(configured, window.location.hostname, window.location.origin), window.sessionStorage);
 }
 function query(name: string): string | null { return new URLSearchParams(window.location.search).get(name); }
