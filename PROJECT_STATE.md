@@ -1,9 +1,10 @@
 ## Current verified frontend migration status
 
-- PR #80 merged at `4b65b8f1f1ec1fb0deb18a11cd60f6b99cc60d7c`; provider/model React hub is merged. Pre-merge Python 3.10/3.11/3.12 + frontend tests passed, EnvFix action passed, and post-merge Tests run `51749806074` passed.
-- PR #79 merged at `643c47fdc3bd012dbdb5edc0330d2858b144cc2d`; React Projects workspace merged with passing post-merge CI.
-- React migrations now cover Chat, Agents, Skills, Projects and Models. Tools & Access, Evaluations and Workspace Settings are the next React feature migration milestone.
-- The legacy static frontend remains the production entry point until remaining feature parity, browser-level critical-flow/security coverage, reproducible dependency lockfile and rollback validation are complete.
+- PR #81 merged at `5c18f51c8e85ee98a005e138cd4c9ba9e8071121`; Tools & Access, Evaluations and Workspace Settings React routes are merged. Pre-merge Tests and EnvFix action passed; post-merge Tests run `51751220621` passed across Python 3.10/3.11/3.12 and frontend.
+- PR #80 merged at `4b65b8f1f1ec1fb0deb18a11cd60f6b99cc60d7c`; provider/model React hub merged with pre/post-merge CI passed.
+- PR #79 merged at `643c47fdc3bd012dbdb5edc0330d2858b144cc2d`; React Projects workspace merged with post-merge CI passed.
+- React routes now cover Chat, Agents, Skills, Projects, Models, Tools, Evaluations and Workspace Settings. The next React route is Workflows.
+- The legacy static frontend remains the production entry point until browser-level critical-flow/security coverage, reproducible dependency lockfile and rollback validation are complete.
 
 ## EnvFix project state
 
@@ -13,13 +14,14 @@ Default branch: `main`
 
 ## Current verified state
 
-- Main is at `4b65b8f1f1ec1fb0deb18a11cd60f6b99cc60d7c` after PR #80 merged.
-- React includes authenticated workspace bootstrap, persistent cloud/local AI Chat, durable Agents, Skills/Marketplace, Projects and the provider/Models hub.
+- Main is at `5c18f51c8e85ee98a005e138cd4c9ba9e8071121` after PR #81 merged.
+- React includes authenticated workspace bootstrap, persistent cloud/local AI Chat, durable Agents, Skills/Marketplace, Projects, provider/Models hub, Tools & Access, model Evaluations and Workspace Settings.
 - Existing backend APIs remain authoritative for workspace ownership, provider secret encryption, skill lifecycle, project proposal approvals, tool grants and durable task controls.
 - On 2026-12-25, one live OpenRouter `openrouter/free` generation and one durable agent task (`090bc395-15a3-4fb2-9eda-a50d8d6dca25`) succeeded. This verifies one real free-router task, not every no-paid-fallback failure case.
 - **The first usable release is not yet declared ready.** Still required on the owner's Windows machine: run a skill-backed project task, inspect its timeline and approved project change, and verify no-paid-fallback behavior under unavailable/invalid free-model conditions.
 - Local Windows/Docker end-to-end testing remains deferred until the consolidated product test pass. CI success is not a substitute for that live journey.
-- Active next milestone: React Tools & Access, model Evaluations and Workspace Settings migration. No open pull requests were present when this milestone started.
+- Active milestone: reusable agent workflow templates with durable manual run history (PR #82 in progress). v1 does not claim schedules, webhooks, event subscriptions or arbitrary graph execution.
+- No open pull requests were present at the start of PR #82.
 
 ## Historical milestone notes
 

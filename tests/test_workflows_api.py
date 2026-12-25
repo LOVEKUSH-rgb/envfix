@@ -1,0 +1,134 @@
+"""API coverage for reusable workspace agent workflows."""
+import sys
+from pathlib import Path
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+from cryptography.fernet import Fernet
+BACKEND_DIR = Path(__file__).resolve().parents[1] / "envfix-backend"
+if str(BACKEND_DIR) not in sys.path: sys.path.insert(0, str(BACKEND_DIR))
+import auth_routes
+from database import Base, get_db
+from main import app
+
+@pytest.fixture()
+def workflow_client(monkeypatch):
+    auth_routes._login_failure_buckets.clear()
+    monkeypatch.setenv("ENVFIX_CREDENTIAL_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    Base.metadata.create_all(bind=engine)
+    def override_get_db():
+        db = factory()
+        try: yield db
+        finally: db.close()
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as client: yield client, factory
+    app.dependency_overrides.clear()
+    auth_routes._login_failure_buckets.clear()
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+def register(client, email):
+    response = client.post("/auth/register", json={"full_name":"Workflow Tester","email":email,"password":"a-strong-test-password-123","workspace_name":"Workflow Workspace"})
+    assert response.status_code == 201, response.text
+    account = response.json()
+    return account, {"Authorization":f"Bearer {account['access_token']}"}
+
+def provider(client, workspace_id, headers):
+    response = client.post(f"/api/workspaces/{workspace_id}/providers", headers=headers, json={
+        "provider":"openai","label":"Workflow provider","default_model":"gpt-4o-mini",
+        "api_key":"sk-test-workflow-provider-key","input_cost_per_million_usd":1.0,"output_cost_per_million_usd":2.0})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+def payload(connection_id, name="Daily research"):
+    return {"name":name,"description":"Repeatable research task",
+        "goal":"Prepare a concise, evidence-based research brief about developer AI tools.",
+        "provider_connection_id":connection_id,"model_override":"gpt-4o-mini","free_only":False,
+        "budget_limit_usd":0.05,"max_steps":8,"orchestration_enabled":False,"memory_enabled":False}
+
+def test_workflow_create_list_and_manual_run_is_idempotent(workflow_client):
+    client, factory = workflow_client
+    account, headers = register(client,"workflow-owner@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = provider(client,workspace_id,headers)
+    created = client.post(f"/api/workspaces/{workspace_id}/workflows",headers=headers,json=payload(connection["id"]))
+    assert created.status_code == 201, created.text
+    workflow = created.json()
+    assert workflow["enabled"] is True
+    assert workflow["provider_connection_id"] == connection["id"]
+    listed = client.get(f"/api/workspaces/{workspace_id}/workflows",headers=headers)
+    assert listed.status_code == 200 and [x["id"] for x in listed.json()] == [workflow["id"]]
+    run_url = f"/api/workspaces/{workspace_id}/workflows/{workflow['id']}/runs"
+    run_headers = {**headers,"Idempotency-Key":"manual-click-0001"}
+    first = client.post(run_url,headers=run_headers)
+    second = client.post(run_url,headers=run_headers)
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    assert first.json()["id"] == second.json()["id"]
+    assert first.json()["task_id"] == second.json()["task_id"]
+    assert first.json()["status"] == "queued"
+    assert first.json()["task"]["status"] == "queued"
+    assert first.json()["task"]["events"][0]["event_type"] == "task.created"
+    with factory() as db:
+        import models
+        assert db.query(models.AgentTask).filter(models.AgentTask.workspace_id == workspace_id).count() == 1
+        task = db.query(models.AgentTask).filter(models.AgentTask.id == first.json()["task_id"]).one()
+        assert task.context_json["workflow_id"] == workflow["id"]
+        assert task.context_json["workflow_run_id"] == first.json()["id"]
+    history = client.get(run_url,headers=headers)
+    assert history.status_code == 200 and len(history.json()) == 1
+
+def test_workflow_access_is_workspace_scoped(workflow_client):
+    client, _ = workflow_client
+    owner, owner_headers = register(client,"workflow-scope-owner@example.com")
+    _, outsider_headers = register(client,"workflow-scope-outsider@example.com")
+    workspace_id = owner["workspace"]["id"]
+    connection = provider(client,workspace_id,owner_headers)
+    created = client.post(f"/api/workspaces/{workspace_id}/workflows",headers=owner_headers,json=payload(connection["id"]))
+    assert created.status_code == 201
+    assert client.get(f"/api/workspaces/{workspace_id}/workflows",headers=outsider_headers).status_code == 404
+    assert client.post(f"/api/workspaces/{workspace_id}/workflows/{created.json()['id']}/runs",headers=outsider_headers).status_code == 404
+
+def test_workflow_requires_authentication_and_valid_provider(workflow_client):
+    client, _ = workflow_client
+    account, headers = register(client,"workflow-validation@example.com")
+    workspace_id = account["workspace"]["id"]
+    invalid = client.post(f"/api/workspaces/{workspace_id}/workflows",headers=headers,json=payload("missing-provider"))
+    assert invalid.status_code == 404
+    assert client.post(f"/api/workspaces/{workspace_id}/workflows",json=payload("missing-provider")).status_code == 401
+
+def test_free_only_workflow_rejects_non_openrouter_provider(workflow_client):
+    client, _ = workflow_client
+    account, headers = register(client,"workflow-free-only@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = provider(client,workspace_id,headers)
+    data = payload(connection["id"])
+    data["free_only"] = True
+    response = client.post(f"/api/workspaces/{workspace_id}/workflows",headers=headers,json=data)
+    assert response.status_code == 400
+    assert "OpenRouter" in response.json()["detail"]
+
+def test_duplicate_workflow_name_is_rejected(workflow_client):
+    client, _ = workflow_client
+    account, headers = register(client,"workflow-duplicate@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = provider(client,workspace_id,headers)
+    url = f"/api/workspaces/{workspace_id}/workflows"
+    assert client.post(url,headers=headers,json=payload(connection["id"])).status_code == 201
+    assert client.post(url,headers=headers,json=payload(connection["id"])).status_code == 409
+
+def test_disabled_workflow_cannot_be_run(workflow_client):
+    client, _ = workflow_client
+    account, headers = register(client,"workflow-disabled@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = provider(client,workspace_id,headers)
+    created = client.post(f"/api/workspaces/{workspace_id}/workflows",headers=headers,json=payload(connection["id"]))
+    workflow_id = created.json()["id"]
+    disabled = client.patch(f"/api/workspaces/{workspace_id}/workflows/{workflow_id}",headers=headers,json={"enabled":False})
+    assert disabled.status_code == 200 and disabled.json()["enabled"] is False
+    run = client.post(f"/api/workspaces/{workspace_id}/workflows/{workflow_id}/runs",headers=headers)
+    assert run.status_code == 409
