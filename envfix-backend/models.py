@@ -581,3 +581,49 @@ class WorkspaceConversationMessage(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
 
     conversation = relationship("WorkspaceConversation", back_populates="messages")
+
+
+class AgentWorkflow(Base):
+    """Reusable, workspace-scoped configuration for a durable agent task."""
+    __tablename__ = "agent_workflows"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "name", name="uq_agent_workflow_workspace_name"),
+    )
+
+    id = Column(String(36), primary_key=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    updated_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    name = Column(String(120), nullable=False)
+    description = Column(String(500), nullable=False, default="")
+    goal = Column(Text, nullable=False)
+    provider_connection_id = Column(String(36), ForeignKey("provider_connections.id", ondelete="RESTRICT"), nullable=False, index=True)
+    skill_package_id = Column(String(36), ForeignKey("skill_packages.id", ondelete="SET NULL"), nullable=True, index=True)
+    model_override = Column(String(120), nullable=True)
+    free_only = Column(Boolean, nullable=False, default=False)
+    budget_limit_usd = Column(Float, nullable=True)
+    max_steps = Column(Integer, nullable=False, default=25)
+    orchestration_enabled = Column(Boolean, nullable=False, default=False)
+    memory_enabled = Column(Boolean, nullable=False, default=False)
+    enabled = Column(Boolean, nullable=False, default=True, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class AgentWorkflowRun(Base):
+    """Immutable record linking a manual workflow invocation to its durable agent task."""
+    __tablename__ = "agent_workflow_runs"
+    __table_args__ = (
+        UniqueConstraint("workflow_id", "idempotency_key", name="uq_agent_workflow_run_idempotency"),
+    )
+
+    id = Column(String(36), primary_key=True)
+    workflow_id = Column(String(36), ForeignKey("agent_workflows.id", ondelete="CASCADE"), nullable=False, index=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    task_id = Column(String(36), ForeignKey("agent_tasks.id", ondelete="SET NULL"), nullable=True, unique=True, index=True)
+    idempotency_key = Column(String(128), nullable=False)
+    status = Column(String(24), nullable=False, default="submitting", index=True)
+    error_summary = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)

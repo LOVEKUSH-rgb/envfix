@@ -15,6 +15,7 @@ export const workspaceRoutes = [
   { id: "tools", label: "Tools & Access", description: "Control what workspaces and agents can access.", purpose: "Review scoped tool grants and keep external actions permissioned." },
   { id: "evaluations", label: "Evaluations", description: "Measure skill and model behavior.", purpose: "Run repeatable evaluations and inspect evidence instead of relying on claims." },
   { id: "settings", label: "Workspace Settings", description: "Manage people and workspace preferences.", purpose: "Control membership, roles, and workspace-level configuration." },
+  { id: "workflows", label: "Workflows", description: "Save reusable agent workflows and inspect every run.", purpose: "Create repeatable agent task templates with durable execution history." },
 ] as const satisfies readonly WorkspaceRoute[];
 
 export type WorkspaceRouteId = (typeof workspaceRoutes)[number]["id"];

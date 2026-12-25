@@ -1,0 +1,277 @@
+"""Workspace-scoped reusable agent workflows with durable run history."""
+import hashlib
+import uuid
+from datetime import datetime, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+import models
+from auth_routes import current_user
+from database import get_db
+from execution_routes import TaskCreate, create_task
+
+router = APIRouter(prefix="/api/workspaces/{workspace_id}/workflows", tags=["agent workflows"])
+
+
+class WorkflowCreate(BaseModel):
+    name: str = Field(min_length=3, max_length=120)
+    description: str = Field(default="", max_length=500)
+    goal: str = Field(min_length=10, max_length=20000)
+    provider_connection_id: str = Field(min_length=1, max_length=36)
+    skill_package_id: Optional[str] = Field(default=None, max_length=36)
+    model_override: Optional[str] = Field(default=None, max_length=120)
+    free_only: bool = False
+    budget_limit_usd: Optional[float] = Field(default=None, gt=0, le=1000)
+    max_steps: int = Field(default=25, ge=1, le=100)
+    orchestration_enabled: bool = False
+    memory_enabled: bool = False
+
+    @field_validator("name", "goal")
+    @classmethod
+    def non_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("This field cannot be blank")
+        return value
+
+    @field_validator("description")
+    @classmethod
+    def clean_description(cls, value: str) -> str:
+        return value.strip()
+
+
+class WorkflowUpdate(BaseModel):
+    enabled: bool
+
+
+def _membership(db: Session, workspace_id: int, user: models.User):
+    membership = db.query(models.OrganizationMembership).filter(
+        models.OrganizationMembership.org_id == workspace_id,
+        models.OrganizationMembership.user_id == user.id,
+    ).first()
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return membership
+
+
+def _admin(membership):
+    if membership.role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Workspace owner or admin role required")
+
+
+def _workflow_response(item: models.AgentWorkflow):
+    return {
+        "id": item.id, "workspace_id": item.workspace_id,
+        "created_by_user_id": item.created_by_user_id,
+        "name": item.name, "description": item.description, "goal": item.goal,
+        "provider_connection_id": item.provider_connection_id,
+        "skill_package_id": item.skill_package_id, "model_override": item.model_override,
+        "free_only": item.free_only, "budget_limit_usd": item.budget_limit_usd,
+        "max_steps": item.max_steps, "orchestration_enabled": item.orchestration_enabled,
+        "memory_enabled": item.memory_enabled, "enabled": item.enabled,
+        "created_at": item.created_at, "updated_at": item.updated_at,
+    }
+
+
+def _run_response(db: Session, run: models.AgentWorkflowRun):
+    task = db.query(models.AgentTask).filter(models.AgentTask.id == run.task_id).first() if run.task_id else None
+    status = task.status if task else run.status
+    if task and run.status != status:
+        run.status = status
+        if status in {"succeeded", "failed", "cancelled"}:
+            run.completed_at = task.completed_at or datetime.now(timezone.utc)
+        db.add(run)
+    return {
+        "id": run.id, "workflow_id": run.workflow_id, "workspace_id": run.workspace_id,
+        "created_by_user_id": run.created_by_user_id, "task_id": run.task_id,
+        "idempotency_key": run.idempotency_key, "status": status,
+        "error_summary": task.error_summary if task else run.error_summary,
+        "created_at": run.created_at, "completed_at": task.completed_at if task else run.completed_at,
+        "task": ({
+            "id": task.id, "status": task.status, "result": task.result_json,
+            "error_summary": task.error_summary, "created_at": task.created_at,
+            "completed_at": task.completed_at,
+            "events": [{
+                "id": event.id, "event_type": event.event_type, "message": event.message,
+                "payload": event.payload or {}, "created_at": event.created_at,
+            } for event in sorted(task.events, key=lambda event: event.id)[-100:]],
+        } if task else None),
+    }
+
+
+@router.get("")
+def list_workflows(workspace_id: int, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    _membership(db, workspace_id, user)
+    items = db.query(models.AgentWorkflow).filter(
+        models.AgentWorkflow.workspace_id == workspace_id
+    ).order_by(models.AgentWorkflow.updated_at.desc(), models.AgentWorkflow.id.asc()).limit(100).all()
+    return [_workflow_response(item) for item in items]
+
+
+@router.post("", status_code=201)
+def create_workflow(workspace_id: int, payload: WorkflowCreate, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    membership = _membership(db, workspace_id, user)
+    _admin(membership)
+    connection = db.query(models.ProviderConnection).filter(
+        models.ProviderConnection.id == payload.provider_connection_id,
+        models.ProviderConnection.workspace_id == workspace_id,
+        models.ProviderConnection.is_enabled.is_(True),
+    ).first()
+    if connection is None:
+        raise HTTPException(status_code=404, detail="Enabled workspace provider connection not found")
+    if payload.budget_limit_usd is not None and not payload.free_only and (
+        connection.input_cost_per_million_usd is None or connection.output_cost_per_million_usd is None
+    ):
+        raise HTTPException(status_code=400, detail="Configure provider token prices before setting a workflow budget")
+    if payload.skill_package_id:
+        skill = db.query(models.SkillPackage).filter(
+            models.SkillPackage.id == payload.skill_package_id,
+            models.SkillPackage.workspace_id == workspace_id,
+            models.SkillPackage.enabled.is_(True),
+        ).first()
+        if skill is None:
+            raise HTTPException(status_code=404, detail="Enabled workspace skill not found")
+    item = models.AgentWorkflow(
+        id=str(uuid.uuid4()), workspace_id=workspace_id, created_by_user_id=user.id,
+        updated_by_user_id=user.id, name=payload.name, description=payload.description,
+        goal=payload.goal, provider_connection_id=connection.id,
+        skill_package_id=payload.skill_package_id,
+        model_override=payload.model_override.strip() if payload.model_override else None,
+        free_only=payload.free_only, budget_limit_usd=payload.budget_limit_usd,
+        max_steps=payload.max_steps, orchestration_enabled=payload.orchestration_enabled,
+        memory_enabled=payload.memory_enabled, enabled=True,
+    )
+    db.add(item)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="A workflow with this name already exists in the workspace") from exc
+    db.refresh(item)
+    return _workflow_response(item)
+
+
+@router.patch("/{workflow_id}")
+def update_workflow(workspace_id: int, workflow_id: str, payload: WorkflowUpdate, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    membership = _membership(db, workspace_id, user)
+    _admin(membership)
+    item = db.query(models.AgentWorkflow).filter(
+        models.AgentWorkflow.id == workflow_id, models.AgentWorkflow.workspace_id == workspace_id
+    ).with_for_update().first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    item.enabled = payload.enabled
+    item.updated_by_user_id = user.id
+    item.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(item)
+    return _workflow_response(item)
+
+
+@router.post("/{workflow_id}/runs", status_code=201)
+def run_workflow(
+    workspace_id: int, workflow_id: str,
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db), user: models.User = Depends(current_user),
+):
+    membership = _membership(db, workspace_id, user)
+    _admin(membership)
+    item = db.query(models.AgentWorkflow).filter(
+        models.AgentWorkflow.id == workflow_id, models.AgentWorkflow.workspace_id == workspace_id
+    ).with_for_update().first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    if not item.enabled:
+        raise HTTPException(status_code=409, detail="This workflow is disabled")
+    key = (idempotency_key or str(uuid.uuid4())).strip()
+    if not key or len(key) > 128:
+        raise HTTPException(status_code=400, detail="Idempotency-Key must contain 1-128 characters")
+    existing = db.query(models.AgentWorkflowRun).filter(
+        models.AgentWorkflowRun.workflow_id == workflow_id,
+        models.AgentWorkflowRun.idempotency_key == key,
+    ).first()
+    if existing:
+        return _run_response(db, existing)
+
+    run_id = str(uuid.uuid4())
+    run = models.AgentWorkflowRun(
+        id=run_id, workflow_id=item.id, workspace_id=workspace_id,
+        created_by_user_id=user.id, idempotency_key=key, status="submitting",
+    )
+    db.add(run)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.query(models.AgentWorkflowRun).filter(
+            models.AgentWorkflowRun.workflow_id == workflow_id,
+            models.AgentWorkflowRun.idempotency_key == key,
+        ).first()
+        if existing:
+            return _run_response(db, existing)
+        raise HTTPException(status_code=409, detail="Workflow run conflicts with an existing request")
+
+    digest = hashlib.sha256((workflow_id + ":" + key).encode("utf-8")).hexdigest()[:48]
+    task_payload = TaskCreate(
+        title=item.name,
+        goal=item.goal,
+        context={"workflow_id": item.id, "workflow_run_id": run_id},
+        orchestration_enabled=item.orchestration_enabled,
+        memory_enabled=item.memory_enabled,
+        auto_route=False,
+        free_only=item.free_only,
+        model=item.model_override,
+        provider_connection_id=item.provider_connection_id,
+        skill_package_id=item.skill_package_id,
+        budget_limit_usd=item.budget_limit_usd,
+        max_steps=item.max_steps,
+    )
+    try:
+        task = create_task(workspace_id, task_payload, "workflow-" + digest, db, user)
+        run.task_id = task["id"]
+        run.status = task["status"]
+        if task["status"] in {"succeeded", "failed", "cancelled"}:
+            run.completed_at = task.get("completed_at") or datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(run)
+        return _run_response(db, run)
+    except HTTPException as exc:
+        db.rollback()
+        failed = db.query(models.AgentWorkflowRun).filter_by(id=run_id).first()
+        if failed:
+            failed.status = "failed"
+            failed.error_summary = str(exc.detail)[:500]
+            failed.completed_at = datetime.now(timezone.utc)
+            db.commit()
+        raise
+    except Exception:
+        db.rollback()
+        failed = db.query(models.AgentWorkflowRun).filter_by(id=run_id).first()
+        if failed:
+            failed.status = "failed"
+            failed.error_summary = "Workflow could not be submitted to the durable task queue."
+            failed.completed_at = datetime.now(timezone.utc)
+            db.commit()
+        raise
+
+
+@router.get("/{workflow_id}/runs")
+def list_workflow_runs(workspace_id: int, workflow_id: str, limit: int = 50, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    _membership(db, workspace_id, user)
+    item = db.query(models.AgentWorkflow.id).filter(
+        models.AgentWorkflow.id == workflow_id, models.AgentWorkflow.workspace_id == workspace_id
+    ).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    safe_limit = max(1, min(limit, 100))
+    runs = db.query(models.AgentWorkflowRun).filter(
+        models.AgentWorkflowRun.workflow_id == workflow_id,
+        models.AgentWorkflowRun.workspace_id == workspace_id,
+    ).order_by(models.AgentWorkflowRun.created_at.desc(), models.AgentWorkflowRun.id.desc()).limit(safe_limit).all()
+    result = [_run_response(db, run) for run in runs]
+    db.commit()
+    return result

@@ -77,3 +77,12 @@ The React Models page reuses the existing workspace APIs for encrypted provider 
 - Model Evaluations compare up to three enabled provider connections with a small user-supplied deterministic test suite. Runs require an owner/admin, configured input/output prices and an explicit spend cap. This path can make paid provider calls and has no free-only guarantee; results are not semantic quality rankings and require manual review.
 - Workspace Settings lists members, creates member/admin invitations, removes non-owner members and creates additional workspaces. The backend enforces membership, roles, plan limits and owner protections.
 - These React routes remain isolated from the production static entry point pending browser-level security coverage and rollback validation.
+
+
+## Reusable agent workflows
+
+- Owners/admins can save a reusable agent-task configuration with a selected enabled provider, optional enabled skill, model override, free-only policy, optional spend cap, step limit, bounded orchestration and explicit workspace-memory toggle.
+- Manual workflow runs enqueue ordinary durable AgentTask records. Existing task worker leases, child-process timeout, checkpoints, approvals, cancellation and free-only model revalidation remain authoritative.
+- Each run has an idempotency key and links to the underlying task's status, result, error and append-only events.
+- Members can inspect workspace-shared workflows and run history; only owners/admins can create, disable or invoke them.
+- Version 1 is manual-only. Schedules, webhooks, event subscriptions and arbitrary graph execution are not yet implemented.

@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { hashForRoute, routeFromHash, workspaceRoutes } from "./routes";
 
 describe("workspace route catalog", () => {
-  it("contains nine unique workspace destinations", () => {
-    expect(workspaceRoutes).toHaveLength(9);
-    expect(new Set(workspaceRoutes.map((route) => route.id)).size).toBe(9);
+  it("contains ten unique workspace destinations", () => {
+    expect(workspaceRoutes).toHaveLength(10);
+    expect(new Set(workspaceRoutes.map((route) => route.id)).size).toBe(10);
     expect(new Set(workspaceRoutes.map((route) => route.label)).size).toBe(9);
   });
 
