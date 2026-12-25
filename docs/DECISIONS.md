@@ -303,3 +303,13 @@ Update this file when a durable decision changes.
 - Manual WebAssembly execution is an explicit user action against a selected enabled version. The backend enforces WASM-only import-free runtime, dual approvals, input limits, resource bounds, and audit receipts. The UI never auto-executes package scripts or instructions.
 - Private marketplace visibility is creator/admin scoped; workspace/public publication requires admin role and explicit rights attestation. Previewed content is bounded inert text; installs preserve digest/provenance and require fresh target-workspace review.
 - The React Skills page does not imply production cutover. The static frontend remains in place until feature parity, browser-level critical-flow tests, and rollback checks are complete.
+
+
+## Recurring agent workflow schedules (2026-12-25)
+
+- A workflow may have at most one recurring schedule. Intervals are bounded to 15 minutes through 30 days; schedule creation and changes reset the next occurrence from the current time.
+- Only workspace owners/admins manage schedules. Disabling a workflow automatically pauses its schedule; re-enabling a workflow does not reactivate it implicitly.
+- The worker claims an occurrence with a conditional next_run_at update and a unique schedule-occurrence idempotency key. A pending workflow run is committed before its normal AgentTask is enqueued.
+- Pending scheduled submissions are recoverable after worker restarts by reusing a deterministic AgentTask idempotency key. Scheduled runs use the same create_task validation and existing durable execution path; there is no separate provider execution implementation.
+- Missed intervals are coalesced rather than replayed as a burst. Submission failures are recorded for operator review and are not retried indefinitely.
+- Webhook/event triggers and visual graph execution require separate milestones and security review.

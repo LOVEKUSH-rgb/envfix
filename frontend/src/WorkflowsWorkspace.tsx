@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useMemo,useState,type FormEvent} from "react";
 import type {AuthClient} from "./app/auth-client";
-import {WorkflowClient,type AgentWorkflow,type WorkflowInput,type WorkflowRun} from "./app/workflow-client";
+import {WorkflowClient,type AgentWorkflow,type WorkflowInput,type WorkflowRun,type WorkflowSchedule} from "./app/workflow-client";
 import {ModelsClient,type ProviderConnection} from "./app/models-client";
 import {SkillClient,type SkillPackage} from "./app/skill-client";
 const message=(e:unknown)=>e instanceof Error?e.message:"Workflow request failed.";
@@ -8,21 +8,23 @@ const date=(s:string|null|undefined)=>s?new Date(s).toLocaleString():"—";
 const pretty=(v:unknown)=>JSON.stringify(v,null,2);
 export default function WorkflowsWorkspace({auth,workspaceId,role}:{auth:AuthClient;workspaceId:string;role:string}){
  const api=useMemo(()=>new WorkflowClient(auth),[auth]),models=useMemo(()=>new ModelsClient(auth),[auth]),skills=useMemo(()=>new SkillClient(auth),[auth]),admin=role==="owner"||role==="admin";
- const[workflows,setWorkflows]=useState<AgentWorkflow[]>([]),[providers,setProviders]=useState<ProviderConnection[]>([]),[availableSkills,setAvailableSkills]=useState<SkillPackage[]>([]),[selected,setSelected]=useState(""),[runs,setRuns]=useState<WorkflowRun[]>([]);
+ const[workflows,setWorkflows]=useState<AgentWorkflow[]>([]),[providers,setProviders]=useState<ProviderConnection[]>([]),[availableSkills,setAvailableSkills]=useState<SkillPackage[]>([]),[selected,setSelected]=useState(""),[runs,setRuns]=useState<WorkflowRun[]>([]),[schedule,setSchedule]=useState<WorkflowSchedule|null>(null),[scheduleMinutes,setScheduleMinutes]=useState("60");
  const[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const[name,setName]=useState("Daily research"),[description,setDescription]=useState(""),[goal,setGoal]=useState("Prepare a concise, evidence-based research brief about developer AI tools."),[providerId,setProviderId]=useState(""),[skillId,setSkillId]=useState(""),[model,setModel]=useState(""),[freeOnly,setFreeOnly]=useState(false),[budget,setBudget]=useState("0.05"),[steps,setSteps]=useState("8"),[orchestration,setOrchestration]=useState(false),[memory,setMemory]=useState(false);
  const refresh=useCallback(async()=>{if(!workspaceId)return;const[w,p,s]=await Promise.all([api.list(workspaceId),models.providers(workspaceId),skills.list(workspaceId)]);setWorkflows(w);setProviders(p.filter(x=>x.is_enabled));setAvailableSkills(s.filter(x=>x.enabled));setProviderId(current=>current||p.find(x=>x.is_enabled)?.id||"");setSelected(current=>w.some(x=>x.id===current)?current:w[0]?.id||"");},[workspaceId,api,models,skills]);
  const refreshRuns=useCallback(async()=>{if(!selected||!workspaceId){setRuns([]);return;}setRuns(await api.runs(workspaceId,selected));},[workspaceId,selected,api]);
+ const refreshSchedule=useCallback(async()=>{if(!selected||!workspaceId){setSchedule(null);return;}const value=await api.schedule(workspaceId,selected);setSchedule(value);if(value)setScheduleMinutes(String(value.interval_minutes));},[workspaceId,selected,api]);
  useEffect(()=>{let live=true;void refresh().catch(e=>{if(live)setError(message(e));});return()=>{live=false;};},[refresh]);
  useEffect(()=>{let live=true;void refreshRuns().catch(e=>{if(live)setError(message(e));});const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void refreshRuns().catch(e=>{if(live)setError(message(e));});},5000);return()=>{live=false;window.clearInterval(timer);};},[refreshRuns]);
- async function act(fn:()=>Promise<unknown>,ok:string){setBusy(true);setError("");setNotice("");try{await fn();await refresh();await refreshRuns();setNotice(ok);}catch(e){setError(message(e));}finally{setBusy(false);}}
+ useEffect(()=>{let live=true;void refreshSchedule().catch(e=>{if(live)setError(message(e));});return()=>{live=false;};},[refreshSchedule]);
+ async function act(fn:()=>Promise<unknown>,ok:string){setBusy(true);setError("");setNotice("");try{await fn();await refresh();await refreshRuns();await refreshSchedule();setNotice(ok);}catch(e){setError(message(e));}finally{setBusy(false);}}
  async function create(event:FormEvent){event.preventDefault();if(!providerId){setError("Connect an enabled provider in Models before creating a workflow.");return;}const maxSteps=Number(steps),maxBudget=budget.trim()?Number(budget):null;if(!Number.isInteger(maxSteps)||maxSteps<1||maxSteps>100){setError("Step limit must be between 1 and 100.");return;}if(maxBudget!==null&&(!Number.isFinite(maxBudget)||maxBudget<=0||maxBudget>1000)){setError("Budget must be greater than $0 and at most $1,000.");return;}const input:WorkflowInput={name:name.trim(),description:description.trim(),goal:goal.trim(),provider_connection_id:providerId,skill_package_id:skillId||null,model_override:model.trim()||null,free_only:freeOnly,budget_limit_usd:maxBudget,max_steps:maxSteps,orchestration_enabled:orchestration,memory_enabled:memory};await act(async()=>{const created=await api.create(workspaceId,input);setSelected(created.id);setName("New workflow");setDescription("");},"Reusable workflow saved.");}
  async function run(w:AgentWorkflow){await act(async()=>{await api.run(workspaceId,w.id,crypto.randomUUID());setSelected(w.id);},"Workflow queued as a durable agent task.");}
  async function toggle(w:AgentWorkflow){await act(()=>api.update(workspaceId,w.id,{enabled:!w.enabled}),w.enabled?"Workflow disabled.":"Workflow enabled.");}
  if(!workspaceId)return <div className="wf-panel">Select a workspace to continue.</div>;
  return <div className="wf-workspace">
   <header className="wf-heading"><div><h2>Reusable agent workflows</h2><p>Save a reviewed task configuration once, launch repeat runs, and inspect the durable agent execution behind each run.</p></div><button className="wf-secondary" disabled={busy} onClick={()=>void act(refresh,"Workflows refreshed.")}>Refresh</button></header>
-  <div className="wf-notice">Version 1 supports manual runs. Each run enters the existing durable Agent queue, so worker leases, cancellation, checkpoints, approvals and free-only enforcement remain in effect. Schedules, webhooks and arbitrary graph nodes are not enabled yet.</div>
+  <div className="wf-notice">Manual and recurring runs enter the existing durable Agent queue, so worker leases, cancellation, checkpoints, approvals and free-only enforcement remain in effect. Schedules are bounded to 15 minutes through 30 days. Webhooks and arbitrary graph nodes are not enabled yet.</div>
   {error&&<p className="wf-error" role="alert">{error}</p>}{notice&&<p className="wf-success" role="status">{notice}</p>}
   <div className="wf-layout">
    <section className="wf-panel"><div className="wf-panel-title"><h3>Saved workflows</h3><span>{workflows.length}</span></div>
@@ -43,6 +45,17 @@ export default function WorkflowsWorkspace({auth,workspaceId,role}:{auth:AuthCli
     </form>}
    </section>
   </div>
+  <section className="wf-panel"><div className="wf-panel-title"><div><h3>Recurring schedule</h3><p>Run this workflow automatically using the durable agent queue. Minimum interval: 15 minutes; maximum: 30 days.</p></div></div>
+   {!selected&&<p className="wf-muted">Select a workflow to configure its schedule.</p>}
+   {selected&&<div className="wf-schedule-controls">
+    <label>Repeat every (minutes)<input type="number" min="15" max="43200" step="1" value={scheduleMinutes} onChange={e=>setScheduleMinutes(e.target.value)} disabled={!admin||busy}/></label>
+    <div className="wf-card-actions">{admin&&<button disabled={busy||!selected} onClick={()=>void act(async()=>{const n=Number(scheduleMinutes);if(!Number.isInteger(n)||n<15||n>43200)throw new Error("Schedule interval must be between 15 minutes and 30 days.");await api.saveSchedule(workspaceId,selected,{interval_minutes:n,enabled:true});},"Recurring schedule saved.")}>{schedule?.enabled?"Update schedule":"Enable schedule"}</button>}
+    {admin&&schedule?.enabled&&<button className="wf-secondary" disabled={busy} onClick={()=>void act(()=>api.saveSchedule(workspaceId,selected,{interval_minutes:schedule.interval_minutes,enabled:false}),"Schedule paused.")}>Pause</button>}
+    {admin&&schedule&&<button className="wf-secondary" disabled={busy} onClick={()=>void act(()=>api.deleteSchedule(workspaceId,selected),"Schedule removed.")}>Remove</button>}</div>
+    {schedule?<p className="wf-muted">Status: <strong>{schedule.enabled?"Active":"Paused"}</strong> · Next run: {date(schedule.next_run_at)} · Last run: {date(schedule.last_run_at)}</p>:<p className="wf-muted">No recurring schedule configured.</p>}
+    {!admin&&<p className="wf-muted">Only workspace owners and admins can configure schedules.</p>}
+   </div>}
+  </section>
   <section className="wf-panel"><div className="wf-panel-title"><div><h3>Run history</h3><p>Choose a saved workflow to inspect its runs and underlying agent events.</p></div><button className="wf-secondary" disabled={busy||!selected} onClick={()=>void refreshRuns()}>Refresh runs</button></div>
    {!selected&&<p className="wf-muted">Select a workflow to see its run history.</p>}
    {runs.map(r=><details className="wf-run" key={r.id}><summary><span><strong>{r.status.replaceAll("_"," ")}</strong><small>Created {date(r.created_at)} · Run {r.id.slice(0,8)}</small></span><span>{r.task_id?"Agent task "+r.task_id.slice(0,8):"Submission pending"}</span></summary>

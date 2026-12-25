@@ -24,6 +24,7 @@ from database import SessionLocal
 from agent_executor import execute_model_task
 from execution_runtime import recover_expired_leases, run_task_once
 from worker_heartbeat import execute_with_heartbeat
+from workflow_scheduler import schedule_workflows_once
 
 logger = logging.getLogger("envfix.execution_worker")
 _shutdown = threading.Event()
@@ -167,6 +168,9 @@ def run_forever() -> None:
     while not _shutdown.is_set():
         db = SessionLocal()
         try:
+            scheduled = schedule_workflows_once(db)
+            if scheduled:
+                logger.info("Queued %s scheduled workflow run(s)", scheduled)
             recovery = recover_expired_leases(db)
             if any(recovery.values()):
                 logger.info("Recovered expired tasks: %s", recovery)

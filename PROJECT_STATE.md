@@ -14,13 +14,15 @@ Default branch: `main`
 
 ## Current verified state
 
-- Main is at `5c18f51c8e85ee98a005e138cd4c9ba9e8071121` after PR #81 merged.
+- Main is at `4e07eaa9ed62af9fc9de0ca1f2360ef3ee493cc4` after PR #82 merged.
 - React includes authenticated workspace bootstrap, persistent cloud/local AI Chat, durable Agents, Skills/Marketplace, Projects, provider/Models hub, Tools & Access, model Evaluations and Workspace Settings.
 - Existing backend APIs remain authoritative for workspace ownership, provider secret encryption, skill lifecycle, project proposal approvals, tool grants and durable task controls.
 - On 2026-12-25, one live OpenRouter `openrouter/free` generation and one durable agent task (`090bc395-15a3-4fb2-9eda-a50d8d6dca25`) succeeded. This verifies one real free-router task, not every no-paid-fallback failure case.
 - **The first usable release is not yet declared ready.** Still required on the owner's Windows machine: run a skill-backed project task, inspect its timeline and approved project change, and verify no-paid-fallback behavior under unavailable/invalid free-model conditions.
 - Local Windows/Docker end-to-end testing remains deferred until the consolidated product test pass. CI success is not a substitute for that live journey.
-- Active milestone: reusable agent workflow templates with durable manual run history (PR #82 in progress). v1 does not claim schedules, webhooks, event subscriptions or arbitrary graph execution.
+- PR #82 merged: reusable agent workflow templates with durable manual run history.
+- Active milestone: bounded recurring agent workflow schedules on feat/scheduled-agent-workflows. The implementation adds persisted schedules, owner/admin controls, atomic due-occurrence claiming, idempotent durable task submission and React schedule controls. GitHub CI passed on 2026-12-25: 447 tests on each of Python 3.10, 3.11 and 3.12; frontend type-check, tests and production build; SQLite/PostgreSQL migrations; Docker configuration/image build; and EnvFix action. PR #83 remains open and unmerged until the owner merges.
+- Webhooks/event subscriptions and visual graph execution remain separate future milestones.
 - No open pull requests were present at the start of PR #82.
 
 ## Historical milestone notes
