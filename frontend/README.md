@@ -69,3 +69,11 @@ The existing `envfix-web/index.html` remains the production entry point. The Rea
 ## Models hub
 
 The React Models page reuses the existing workspace APIs for encrypted provider connections, non-generative connection tests, unified live/cloud/local catalog, one-time local-agent pairing and revocation, local inference capability controls, observed usage aggregates and empirical routing evidence. It never displays or stores a saved provider API key after the create request. Unknown provider pricing, quotas and capabilities remain explicitly unknown; observed usage is not provider-reported remaining quota.
+
+
+## Tools, evaluations and workspace settings
+
+- React Tools & Access reuses the workspace tool registry, per-user grants, approval queue and audit endpoints. Grants are owner/admin managed, can be time/rate bounded, and remain subject to backend checks. An approval record does not make a tool executable; catalog entries explicitly distinguish implemented executors from unavailable ones.
+- Model Evaluations compare up to three enabled provider connections with a small user-supplied deterministic test suite. Runs require an owner/admin, configured input/output prices and an explicit spend cap. This path can make paid provider calls and has no free-only guarantee; results are not semantic quality rankings and require manual review.
+- Workspace Settings lists members, creates member/admin invitations, removes non-owner members and creates additional workspaces. The backend enforces membership, roles, plan limits and owner protections.
+- These React routes remain isolated from the production static entry point pending browser-level security coverage and rollback validation.

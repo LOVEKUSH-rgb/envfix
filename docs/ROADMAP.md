@@ -17,8 +17,11 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Implement React authentication and workspace bootstrap for registration, login, verification callback, password recovery, session restore, invitation acceptance, sign-out and authenticated overview; retain legacy API-origin and session-storage rules. (PR #74 merged; CI passed).
 - [x] Add regression coverage for pending invitation acceptance and safe query-parameter cleanup; guard async workspace state updates after unmount.
 - [ ] Add component/browser-level auth and workspace critical-flow tests before production cutover.
+- [x] Migrate Tools & Access into React with tool catalog, scoped grants, approval review and audit history; keep server-side authorization authoritative.
+- [x] Migrate model Evaluations into React with bounded suites, explicit spend caps, deterministic checks and run history; make paid-call behavior explicit.
+- [x] Migrate Workspace Settings into React with member listing, invitation links, member removal and workspace creation using existing server authorization.
 - [ ] Migrate remaining feature pages incrementally with API parity and component-level tests.
-- [x] Migrate the Models hub into React: encrypted provider connections, no-token connection tests, unified catalog, local device pairing/inference controls, observed usage and routing evidence (PR #80 pending CI).
+- [x] Migrate the Models hub into React: encrypted provider connections, no-token connection tests, unified catalog, local device pairing/inference controls, observed usage and routing evidence (PR #80 merged; pre/post-merge CI passed).
 - [x] Migrate the Projects workspace into React with project creation, bounded file browsing/search, version-pinned staged edits, review diffs, independent approval/rejection, revision history and approval-gated rollback proposals (PR #79 pending CI).
 - [x] Add persistent React AI Chat with private conversation CRUD, unified model selection, direct cloud generation, strict OpenRouter free-only routing, and queued local Ollama inference (PR #76 merged; post-merge CI passed).
 - [x] Migrate durable agent task creation and control center into React: provider/skill/project selection, bounded routing and memory options, status history, cancellation/retry, approvals, execution events, and checkpoint inspection (PR #77 merged; post-merge CI passed).

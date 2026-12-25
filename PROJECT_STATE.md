@@ -1,18 +1,11 @@
 ## Current verified frontend migration status
 
-- PR #79 merged at `643c47fdc3bd012dbdb5edc0330d2858b144cc2d`; pre-merge tests and EnvFix action passed, post-merge Tests run `51748861714` passed.
-- PR #80 is the React Models hub migration; CI pending. It reuses existing provider, model catalog, local-agent and usage APIs.
+- PR #80 merged at `4b65b8f1f1ec1fb0deb18a11cd60f6b99cc60d7c`; provider/model React hub is merged. Pre-merge Python 3.10/3.11/3.12 + frontend tests passed, EnvFix action passed, and post-merge Tests run `51749806074` passed.
+- PR #79 merged at `643c47fdc3bd012dbdb5edc0330d2858b144cc2d`; React Projects workspace merged with passing post-merge CI.
+- React migrations now cover Chat, Agents, Skills, Projects and Models. Tools & Access, Evaluations and Workspace Settings are the next React feature migration milestone.
+- The legacy static frontend remains the production entry point until remaining feature parity, browser-level critical-flow/security coverage, reproducible dependency lockfile and rollback validation are complete.
 
-
-- Main is at `b7c753b897b7dbf21b38afa02bde99048a63bbd2` after PR #77 merged on 2026-12-25.
-- PR #76 migrated persistent AI Chat into React. PR #77 migrated durable Agents task creation, lifecycle controls, approvals, timeline, and checkpoint inspection.
-- Post-merge Tests run `51746263142` passed all four jobs: Python 3.10, 3.11, 3.12, and React frontend typecheck/tests/build.
-- React authentication/workspace bootstrap, persistent Chat, and durable Agents are available in the isolated React workspace. The legacy static frontend remains the production entry point.
-- React migrations now cover Chat, Agents, Skills, Projects and Models. The static frontend remains production until remaining feature parity, browser-level security coverage and rollback validation are complete.
-- Remaining frontend migration, browser-level critical-flow/security coverage, reproducible dependency lockfile, and rollback plan are required before production cutover.
-- No open pull requests were present at the start of the Skills milestone.
-
-# EnvFix project state
+## EnvFix project state
 
 Last verified update: 2026-12-25 (UTC)
 Repository: https://github.com/LOVEKUSH-rgb/envfix
@@ -20,13 +13,13 @@ Default branch: `main`
 
 ## Current verified state
 
-- PR #79 merged at `643c47fdc3bd012dbdb5edc0330d2858b144cc2d`; post-merge Tests run `51748861714` passed. PRs #76–#78 also merged with passing CI.
-- React now contains authenticated workspace bootstrap, persistent cloud/local AI Chat, and durable Agents.
-- The existing backend task lifecycle remains authoritative: durable queue, workspace-scoped ownership, provider/skill/project selection, strict free-only routing, memory/orchestration bounds, approvals, cancellation, retry, events, and checkpoints.
+- Main is at `4b65b8f1f1ec1fb0deb18a11cd60f6b99cc60d7c` after PR #80 merged.
+- React includes authenticated workspace bootstrap, persistent cloud/local AI Chat, durable Agents, Skills/Marketplace, Projects and the provider/Models hub.
+- Existing backend APIs remain authoritative for workspace ownership, provider secret encryption, skill lifecycle, project proposal approvals, tool grants and durable task controls.
 - On 2026-12-25, one live OpenRouter `openrouter/free` generation and one durable agent task (`090bc395-15a3-4fb2-9eda-a50d8d6dca25`) succeeded. This verifies one real free-router task, not every no-paid-fallback failure case.
 - **The first usable release is not yet declared ready.** Still required on the owner's Windows machine: run a skill-backed project task, inspect its timeline and approved project change, and verify no-paid-fallback behavior under unavailable/invalid free-model conditions.
 - Local Windows/Docker end-to-end testing remains deferred until the consolidated product test pass. CI success is not a substitute for that live journey.
-- Active next milestone: React skill library and marketplace migration. No open PRs existed when this milestone started.
+- Active next milestone: React Tools & Access, model Evaluations and Workspace Settings migration. No open pull requests were present when this milestone started.
 
 ## Historical milestone notes
 
