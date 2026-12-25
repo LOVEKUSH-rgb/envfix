@@ -3,6 +3,7 @@ import { acceptPendingInvitation, withoutQueryParameter } from "./app/auth-flow"
 import { AuthClient, resolveApiBase, type AuthUser, type WorkspaceOverview } from "./app/auth-client";
 import ChatWorkspace from "./ChatWorkspace";
 import AgentsWorkspace from "./AgentsWorkspace";
+import SkillsWorkspace from "./SkillsWorkspace";
 import { hashForRoute, routeFromHash, workspaceRoutes, type WorkspaceRouteId } from "./app/routes";
 type AuthMode = "login" | "register" | "forgot" | "reset";
 type AuthStatus = "loading" | "signed-out" | "signed-in";
@@ -195,7 +196,7 @@ export default function App() {
           </div>
           <div className="workspace-list">{workspaces.map((workspace) => <article className="feature-card" key={workspace.id}><h3>{workspace.name}</h3><p>Role: {workspace.role} · {workspace.teams?.length ?? 0} team(s)</p></article>)}</div>
           {!workspaces.length && <p className="muted">No workspaces are currently associated with this account.</p>}
-        </div> : activeRoute === "chat" ? <ChatWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : activeRoute === "agents" ? <AgentsWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : <div className="feature-placeholder"><div className="placeholder-icon">✳</div><h2>{currentRoute.label} is ready for its feature migration</h2><p>{currentRoute.purpose}</p><p className="muted">The existing production feature remains available in the current EnvFix application.</p><a className="back-link" href={hashForRoute("overview")}>← Back to overview</a></div>}
+        </div> : activeRoute === "chat" ? <ChatWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : activeRoute === "agents" ? <AgentsWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : activeRoute === "skills" ? <SkillsWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : <div className="feature-placeholder"><div className="placeholder-icon">✳</div><h2>{currentRoute.label} is ready for its feature migration</h2><p>{currentRoute.purpose}</p><p className="muted">The existing production feature remains available in the current EnvFix application.</p><a className="back-link" href={hashForRoute("overview")}>← Back to overview</a></div>}
       </section>
     </main>
   </div>;

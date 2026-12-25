@@ -49,3 +49,11 @@ The existing `envfix-web/index.html` remains the production entry point. The Rea
 - Task history refreshes while the page is visible. Task details include worker lease/heartbeat metadata, result/error, append-only execution events, human approval requests, and completed checkpoints.
 - Cancellation, explicit retry, and approval/rejection decisions use existing backend endpoints. Server-side membership, role, task ownership, free-only eligibility, and tool-grant checks remain authoritative.
 - A queued task is not represented as completed: a worker must claim and execute it. The React Agents route remains isolated from the production static entry point until migration and browser-level quality gates are complete.
+
+
+## Skills library and marketplace
+
+- React Skills uses existing APIs for archive/GitHub import, starter installs, review, immutable versions, capability approval, enable/disable, evaluation, audit, explicit WebAssembly execution, marketplace preview/install, and visibility-controlled publication.
+- Package files and marketplace previews are inert text. New installs remain disabled pending review; activation requires untrusted-content acknowledgement.
+- Backend role checks, one-active-version constraints, independent workspace tool grants, publication rights attestation, and marketplace provenance remain authoritative.
+- The legacy static frontend remains production until remaining migrations, browser-level critical-flow/security tests, and rollback checks are complete.

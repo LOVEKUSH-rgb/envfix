@@ -1,11 +1,12 @@
 ## Current verified frontend migration status
 
-- Main is at `c8ae631c60c7d66552aa4ea4d919354c779412a2` after PR #76 merged on 2026-12-25.
-- PR #76 migrated persistent AI Chat to React, including private conversation CRUD, unified cloud/local model selection, direct generation, strict OpenRouter free-only mode, and queued Ollama inference.
-- Post-merge Tests run `51744692421` passed all four jobs: Python 3.10, 3.11, 3.12, and React frontend typecheck/tests/build.
-- Active milestone: `feat/react-durable-agents-workspace` — migrate durable task creation, history, timeline, checkpoints, approvals, cancellation and retry into React. Local Windows/Docker testing remains deferred.
-- The React app remains separate from the production static frontend. Remaining feature routes, browser-level critical-flow coverage, reproducible dependency lockfile, and rollback path are required before cutover.
-- No open pull requests were present when this milestone started.
+- Main is at `b7c753b897b7dbf21b38afa02bde99048a63bbd2` after PR #77 merged on 2026-12-25.
+- PR #76 migrated persistent AI Chat into React. PR #77 migrated durable Agents task creation, lifecycle controls, approvals, timeline, and checkpoint inspection.
+- Post-merge Tests run `51746263142` passed all four jobs: Python 3.10, 3.11, 3.12, and React frontend typecheck/tests/build.
+- React authentication/workspace bootstrap, persistent Chat, and durable Agents are available in the isolated React workspace. The legacy static frontend remains the production entry point.
+- Current milestone: React skill library and marketplace migration. Preserve existing backend package-review, immutable-version, capability-approval, execution, and marketplace authorization boundaries.
+- Remaining frontend migration, browser-level critical-flow/security coverage, reproducible dependency lockfile, and rollback plan are required before production cutover.
+- No open pull requests were present at the start of the Skills milestone.
 
 # EnvFix project state
 
@@ -15,13 +16,13 @@ Default branch: `main`
 
 ## Current verified state
 
-- PR #76 merged at `c8ae631c60c7d66552aa4ea4d919354c779412a2`; post-merge Tests run `51744692421` passed all four jobs.
-- React now contains authenticated workspace bootstrap and persistent cloud/local AI Chat. The legacy static frontend remains the production entry point.
-- Current feature migration: React durable Agents workspace (PR #77 pending CI at the time of this update).
-- Existing backend task lifecycle remains authoritative: durable queue, workspace-scoped ownership, provider/skill/project selection, strict free-only routing, memory/orchestration bounds, approvals, cancellation, retry, events and checkpoints.
-- On 2026-12-25, the owner completed one live OpenRouter `openrouter/free` generation and one durable agent task (`090bc395-15a3-4fb2-9eda-a50d8d6dca25`) successfully. This verifies one real free-router task, not unlimited quota or every free-only failure boundary.
+- PR #77 merged at `b7c753b897b7dbf21b38afa02bde99048a63bbd2`; post-merge Tests run `51746263142` passed all four jobs.
+- React now contains authenticated workspace bootstrap, persistent cloud/local AI Chat, and durable Agents.
+- The existing backend task lifecycle remains authoritative: durable queue, workspace-scoped ownership, provider/skill/project selection, strict free-only routing, memory/orchestration bounds, approvals, cancellation, retry, events, and checkpoints.
+- On 2026-12-25, one live OpenRouter `openrouter/free` generation and one durable agent task (`090bc395-15a3-4fb2-9eda-a50d8d6dca25`) succeeded. This verifies one real free-router task, not every no-paid-fallback failure case.
 - **The first usable release is not yet declared ready.** Still required on the owner's Windows machine: run a skill-backed project task, inspect its timeline and approved project change, and verify no-paid-fallback behavior under unavailable/invalid free-model conditions.
 - Local Windows/Docker end-to-end testing remains deferred until the consolidated product test pass. CI success is not a substitute for that live journey.
+- Active next milestone: React skill library and marketplace migration. No open PRs existed when this milestone started.
 
 ## Historical milestone notes
 
