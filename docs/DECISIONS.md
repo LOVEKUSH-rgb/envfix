@@ -271,3 +271,13 @@ Update this file when a durable decision changes.
 - A pending workspace invitation is accepted after session restoration as well as immediately after a successful login or registration; the backend remains authoritative for token expiry, invited-email matching, membership limits, and authorization.
 - Invitation query parameters are removed only after acceptance succeeds. Other query parameters and the hash route are preserved. Failed invitations remain in the URL for retry or account switching, and an invitation failure does not discard an otherwise valid session.
 - Async workspace loads check the active effect/component lifecycle before writing React state. Unmounted or superseded restoration work must not update the UI.
+
+
+## React persistent AI Chat (2026-12-25)
+
+- The React Chat page uses existing workspace-scoped conversation, unified model catalog, cloud model gateway, and queued local inference APIs; provider secrets are never sent to the browser.
+- Conversation ownership, workspace membership, provider-connection access, owner/admin cloud-generation authorization, local-device capability checks, and free-only eligibility remain enforced by the backend.
+- Free-only mode selects the OpenRouter provider-managed free router and never offers a paid fallback. Model labels preserve verified-zero-price, configured-price, unknown-price, and local-hardware-not-metered distinctions.
+- Local inference remains an asynchronous request to a paired outbound-connected device; the UI polls bounded request status and does not claim hosted cost or local electricity cost.
+- Chat messages and model responses are rendered as plain text. The React migration does not execute model output or import untrusted content as code.
+- The static production entry point remains unchanged until all feature migrations, browser-level critical-flow tests, and rollback checks are complete.

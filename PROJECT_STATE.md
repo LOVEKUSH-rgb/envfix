@@ -1,9 +1,10 @@
 ## Current verified frontend migration status
 
-- Main is at `a55245f4a063fd22bd94ad52112fb2ab69df86cb`; PR #74's post-merge Tests run `51741194476` passed.
-- PR #74 migrated React authentication and workspace bootstrap: registration, login, email verification, password recovery, session restore, invitation acceptance, sign-out, and live workspace overview.
-- The follow-up branch `fix/react-auth-invitation-restore` closes the already-authenticated invitation-link path, preserves unrelated URL query/hash state, and guards async workspace updates after unmount.
-- The React app remains separate from the production static frontend. Feature pages still require incremental migration, browser-level critical-flow coverage, and a rollback path before cutover.
+- Main is at `94214eb64a98db6f2918b97960627bc32006bdf3`; PR #75 merged on 2026-12-25 and post-merge Tests run `51743158000` passed all four jobs.
+- React authentication and workspace bootstrap are merged, including registration, login, email verification, password recovery, session restore, invitation acceptance, sign-out and live workspace overview.
+- Authenticated invitation restoration, safe query cleanup and async lifecycle guards are merged and regression-tested.
+- Active milestone: `feat/react-persistent-ai-chat` — migrate persistent cloud/local chat to React while retaining existing workspace APIs and security boundaries. CI pending.
+- The React app remains separate from the production static frontend. Remaining feature routes, browser-level critical-flow coverage, reproducible dependency lockfile, and rollback path are required before cutover.
 - Local Windows/Docker testing remains deferred until the consolidated product test pass.
 
 ## Current implementation milestone: React + TypeScript frontend foundation (in progress)

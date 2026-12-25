@@ -29,3 +29,15 @@ The React entry point now implements the account and session boundary against th
 ## Migration boundary
 
 The existing `envfix-web/index.html` remains the production entry point. The React frontend is not yet a replacement for all feature pages; do not switch production until feature parity, browser-level critical-flow tests, and rollback checks are complete. No iframe or unsafe HTML injection is used to bridge the old UI.
+
+
+## Persistent AI Chat
+
+- The unified model catalog supplies connected cloud models and paired local Ollama models. Only online, inference-enabled local devices are offered.
+- Conversations are private to the signed-in creator inside the selected workspace. Message history is persisted through the workspace chat API.
+- Cloud requests use the existing model gateway and its server-side provider credential, role, free-only, and cost-preflight checks. Provider keys are never read by the React client.
+- Free-only mode selects the OpenRouter provider-managed free router only. The backend enforces the no-paid-fallback policy; availability and rate limits are not guaranteed.
+- Local Ollama requests are queued through the paired outbound agent and polled through the authenticated workspace API. Hosted cost is not presented as a measured local hardware cost.
+- Conversation content is rendered as text. The UI does not interpret model output as HTML or execute returned code.
+- Cloud generation remains restricted by backend owner/admin authorization; local inference requires an online device with inference enabled by a workspace admin.
+
