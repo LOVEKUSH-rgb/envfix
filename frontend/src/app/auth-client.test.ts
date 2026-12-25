@@ -48,6 +48,15 @@ describe("AuthClient", () => {
     await expect(client.logout()).rejects.toThrow("offline");
     expect(saved.getItem("envfix_token")).toBeNull();
   });
+  it("sends invitation tokens in the authenticated request body", async () => {
+    const saved = storage(); saved.setItem("envfix_token", "private");
+    const fetcher = vi.fn<FetchLike>().mockResolvedValue(response({ status: "accepted" }));
+    const client = new AuthClient("https://api.example.com", saved, fetcher);
+    await client.acceptInvitation("invite-token");
+    expect(fetcher.mock.calls[0][0]).toBe("https://api.example.com/auth/invitations/accept");
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ token: "invite-token" });
+    expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("Authorization")).toBe("Bearer private");
+  });
   it("encodes verification tokens and omits bearer auth on public actions", async () => {
     const saved = storage(); saved.setItem("envfix_token", "private");
     const fetcher = vi.fn<FetchLike>().mockResolvedValue(response({ message: "verified" }));

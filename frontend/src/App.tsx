@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { acceptPendingInvitation, withoutQueryParameter } from "./app/auth-flow";
 import { AuthClient, resolveApiBase, type AuthUser, type WorkspaceOverview } from "./app/auth-client";
 import { hashForRoute, routeFromHash, workspaceRoutes, type WorkspaceRouteId } from "./app/routes";
 type AuthMode = "login" | "register" | "forgot" | "reset";
@@ -11,6 +12,7 @@ function query(name: string): string | null { return new URLSearchParams(window.
 
 export default function App() {
   const client = useMemo(createClient, []);
+  const mountedRef = useRef(true);
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [user, setUser] = useState<AuthUser | null>(null);
   const [overview, setOverview] = useState<WorkspaceOverview | null>(null);
@@ -26,67 +28,112 @@ export default function App() {
   const workspaces = overview?.workspaces ?? [];
   const currentRoute = workspaceRoutes.find((route) => route.id === activeRoute) ?? workspaceRoutes[0];
 
-  async function loadWorkspace(sessionUser?: AuthUser) {
+  async function loadWorkspace(sessionUser?: AuthUser, isCurrent: () => boolean = () => mountedRef.current) {
     const [me, data] = await Promise.all([sessionUser ? Promise.resolve({ user: sessionUser }) : client.me(), client.overview()]);
+    if (!isCurrent()) return;
     setUser(me.user); setOverview(data);
-    setActiveWorkspace((current) => current || String(data.workspaces?.[0]?.id ?? ""));
+    setActiveWorkspace((current) => isCurrent() ? current || String(data.workspaces?.[0]?.id ?? "") : current);
     setStatus("signed-in");
   }
 
   useEffect(() => {
+    mountedRef.current = true;
     let alive = true;
+    const isCurrent = () => alive && mountedRef.current;
     const restore = async () => {
       const verifyToken = query("verify"), resetToken = query("reset");
       if (verifyToken) {
-        try { const result = await client.verifyEmail(verifyToken); if (alive) setNotice(result.message); }
-        catch (error) { if (alive) setNotice(error instanceof Error ? error.message : "Email verification failed."); }
-        window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
-        if (alive) setMode("login");
-      } else if (resetToken && alive) setMode("reset");
+        try {
+          const result = await client.verifyEmail(verifyToken);
+          if (isCurrent()) setNotice(result.message);
+        } catch (error) {
+          if (isCurrent()) setNotice(error instanceof Error ? error.message : "Email verification failed.");
+        }
+        if (isCurrent()) {
+          window.history.replaceState({}, document.title, withoutQueryParameter(window.location.href, "verify"));
+          setMode("login");
+        }
+      } else if (resetToken && isCurrent()) setMode("reset");
       if (client.token) {
-        try { await loadWorkspace(); }
-        catch { client.clearSession(); if (alive) setStatus("signed-out"); }
-      } else if (alive) setStatus("signed-out");
+        try {
+          await loadWorkspace(undefined, isCurrent);
+        } catch {
+          if (!isCurrent()) return;
+          client.clearSession();
+          setUser(null); setOverview(null); setActiveWorkspace(""); setStatus("signed-out");
+          return;
+        }
+        if (!isCurrent()) return;
+        try {
+          await acceptInviteIfPresent(isCurrent);
+        } catch (error) {
+          if (!isCurrent()) return;
+          setNotice(error instanceof Error ? error.message : "Invitation could not be accepted.");
+          if (!client.token) { setUser(null); setOverview(null); setActiveWorkspace(""); setStatus("signed-out"); }
+        }
+      } else if (isCurrent()) setStatus("signed-out");
     };
     void restore();
-    const syncRoute = () => setActiveRoute(routeFromHash(window.location.hash));
+    const syncRoute = () => { if (isCurrent()) setActiveRoute(routeFromHash(window.location.hash)); };
     window.addEventListener("hashchange", syncRoute);
-    return () => { alive = false; window.removeEventListener("hashchange", syncRoute); };
+    return () => { alive = false; mountedRef.current = false; window.removeEventListener("hashchange", syncRoute); };
   }, [client]);
+
+  async function acceptInviteIfPresent(isCurrent: () => boolean = () => mountedRef.current) {
+    const accepted = await acceptPendingInvitation({
+      search: window.location.search,
+      accept: (token) => client.acceptInvitation(token),
+      onAccepted: () => {
+        if (!isCurrent()) return;
+        window.history.replaceState({}, document.title, withoutQueryParameter(window.location.href, "invite"));
+        setNotice("Invitation accepted. You joined the workspace.");
+      },
+    });
+    if (accepted && isCurrent()) {
+      try { await loadWorkspace(undefined, isCurrent); }
+      catch {
+        if (!isCurrent()) return accepted;
+        if (!client.token) { setUser(null); setOverview(null); setActiveWorkspace(""); setStatus("signed-out"); }
+        else setNotice("Invitation accepted, but workspace data could not be refreshed. Refresh the page to reload your workspace.");
+      }
+    }
+    return accepted;
+  }
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setNotice("");
     try {
-      if (mode === "forgot") setNotice((await client.forgotPassword(email)).message);
-      else if (mode === "reset") {
+      if (mode === "forgot") {
+        const result = await client.forgotPassword(email);
+        if (mountedRef.current) setNotice(result.message);
+      } else if (mode === "reset") {
         const token = query("reset");
         if (!token) throw new Error("This password reset link is missing its token.");
         const result = await client.resetPassword(token, password);
-        window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+        if (!mountedRef.current) return;
+        window.history.replaceState({}, document.title, withoutQueryParameter(window.location.href, "reset"));
         setMode("login"); setPassword(""); setNotice(result.message);
       } else {
         const result = mode === "register"
           ? await client.register({ full_name: fullName.trim(), email, password, workspace_name: workspaceName.trim() })
           : await client.login(email, password);
+        if (!mountedRef.current) return;
         if ("verification_required" in result) { setNotice(result.message); return; }
         await loadWorkspace(result.user);
-        const invite = query("invite");
-        if (invite) {
-          await client.acceptInvitation(invite);
-          window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
-          await loadWorkspace(result.user); setNotice("Invitation accepted. You joined the workspace.");
-        }
+        await acceptInviteIfPresent();
       }
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Authentication failed. Please try again.");
-      if (!client.token) setStatus("signed-out");
-    } finally { setBusy(false); }
+      if (mountedRef.current) {
+        setNotice(error instanceof Error ? error.message : "Authentication failed. Please try again.");
+        if (!client.token) setStatus("signed-out");
+      }
+    } finally { if (mountedRef.current) setBusy(false); }
   }
   async function signOut() {
     setBusy(true);
     try { await client.logout(); }
-    catch (error) { setNotice(error instanceof Error ? error.message : "Server sign-out could not be confirmed."); }
-    finally { setUser(null); setOverview(null); setActiveWorkspace(""); setStatus("signed-out"); setBusy(false); }
+    catch (error) { if (mountedRef.current) setNotice(error instanceof Error ? error.message : "Server sign-out could not be confirmed."); }
+    finally { if (mountedRef.current) { setUser(null); setOverview(null); setActiveWorkspace(""); setStatus("signed-out"); setBusy(false); } }
   }
 
   if (status === "loading") return <main className="auth-screen"><section className="auth-card" aria-live="polite"><span className="brand-mark">E</span><h1>Opening your workspace</h1><p>Checking your secure session and loading workspace data…</p></section></main>;
