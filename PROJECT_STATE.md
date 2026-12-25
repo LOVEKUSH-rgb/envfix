@@ -1,10 +1,14 @@
 ## Current verified frontend migration status
 
+- PR #79 merged at `643c47fdc3bd012dbdb5edc0330d2858b144cc2d`; pre-merge tests and EnvFix action passed, post-merge Tests run `51748861714` passed.
+- PR #80 is the React Models hub migration; CI pending. It reuses existing provider, model catalog, local-agent and usage APIs.
+
+
 - Main is at `b7c753b897b7dbf21b38afa02bde99048a63bbd2` after PR #77 merged on 2026-12-25.
 - PR #76 migrated persistent AI Chat into React. PR #77 migrated durable Agents task creation, lifecycle controls, approvals, timeline, and checkpoint inspection.
 - Post-merge Tests run `51746263142` passed all four jobs: Python 3.10, 3.11, 3.12, and React frontend typecheck/tests/build.
 - React authentication/workspace bootstrap, persistent Chat, and durable Agents are available in the isolated React workspace. The legacy static frontend remains the production entry point.
-- Current milestone: React skill library and marketplace migration. Preserve existing backend package-review, immutable-version, capability-approval, execution, and marketplace authorization boundaries.
+- React migrations now cover Chat, Agents, Skills, Projects and Models. The static frontend remains production until remaining feature parity, browser-level security coverage and rollback validation are complete.
 - Remaining frontend migration, browser-level critical-flow/security coverage, reproducible dependency lockfile, and rollback plan are required before production cutover.
 - No open pull requests were present at the start of the Skills milestone.
 
@@ -16,7 +20,7 @@ Default branch: `main`
 
 ## Current verified state
 
-- PR #77 merged at `b7c753b897b7dbf21b38afa02bde99048a63bbd2`; post-merge Tests run `51746263142` passed all four jobs.
+- PR #79 merged at `643c47fdc3bd012dbdb5edc0330d2858b144cc2d`; post-merge Tests run `51748861714` passed. PRs #76–#78 also merged with passing CI.
 - React now contains authenticated workspace bootstrap, persistent cloud/local AI Chat, and durable Agents.
 - The existing backend task lifecycle remains authoritative: durable queue, workspace-scoped ownership, provider/skill/project selection, strict free-only routing, memory/orchestration bounds, approvals, cancellation, retry, events, and checkpoints.
 - On 2026-12-25, one live OpenRouter `openrouter/free` generation and one durable agent task (`090bc395-15a3-4fb2-9eda-a50d8d6dca25`) succeeded. This verifies one real free-router task, not every no-paid-fallback failure case.
