@@ -1,0 +1,59 @@
+name: Refresh frontend dependency lockfile (one-time)
+
+on:
+  push:
+    branches:
+      - feat/react-frontend-quality-gates
+    paths:
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - "frontend/e2e/**"
+      - "frontend/playwright.config.ts"
+      - ".github/workflows/refresh-frontend-lock.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: envfix-frontend-lockfile-refresh
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/react-frontend-quality-gates
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Refresh lockfile from package manifest
+        working-directory: frontend
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Verify clean deterministic install
+        working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify frontend unit tests and build
+        working-directory: frontend
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Install Chromium for browser tests
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Run browser tests
+        working-directory: frontend
+        run: npm run test:e2e
+      - name: Commit refreshed lockfile
+        run: |
+          git add frontend/package-lock.json
+          if git diff --cached --quiet; then
+            echo "Lockfile already matches package manifest."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build(frontend): lock Playwright browser test dependencies"
+          git push origin HEAD:feat/react-frontend-quality-gates
