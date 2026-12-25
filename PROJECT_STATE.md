@@ -1,9 +1,8 @@
-## Current implementation milestone: Personal-only private skill listings (PR pending)
+## Current implementation milestone: Frontend workspace shell (in progress)
 
-- Adds private marketplace visibility for reviewed skill versions, visible only to the publisher in marketplace discovery and preview; the source workspace skill library remains shared.
-- Private listings are excluded from the public catalog and cannot be installed across workspaces; workspace/public sharing keeps its existing rights attestation and admin authorization.
-- Regression coverage verifies public-catalog exclusion, publisher preview, cross-workspace discovery isolation, and install denial.
-- Implementation is on feature/personal-private-skills; CI and merge are pending. Local Windows/Docker validation remains intentionally deferred.
+- PR #70 merged on 2026-12-25 at `55fd6b329421dceea087dcd3871ef129e5ccaf74`; its post-merge Tests workflow run `51734747120` passed.
+- Frontend work is now the priority: organize the existing application into a clear workspace shell, beginner-friendly navigation, page-level explanations and responsive layouts without discarding existing feature behavior.
+- Local Windows/Docker end-to-end testing remains deferred until the owner begins the consolidated product test pass.
 
 # EnvFix project state
 
