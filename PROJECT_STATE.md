@@ -1,3 +1,13 @@
+## Current implementation milestone: React authentication and workspace bootstrap (in progress)
+
+- Main is at `d69f39db87e5db4b0c7192bfcae549956a1d4ea0`; PR #73's post-merge Tests workflow run `51739847189` passed.
+- Active branch: `feat/react-auth-workspace-bootstrap`.
+- The React app now has a typed API client and authentication UI for registration, login, email verification callback, password reset, session restoration, invitation acceptance, sign-out, and authenticated workspace overview.
+- The API-origin allowlist and tab-scoped `envfix_token` session-storage contract match the legacy frontend. Tokens are sent only as bearer headers. The backend auth routes and authorization boundaries are unchanged.
+- The current production entry point `envfix-web/index.html` is intentionally untouched. Feature pages still require incremental migration and parity testing.
+- Automated tests are being added for API-origin validation, bearer-token handling, verification-required registration, revoked sessions, and logout cleanup. CI and final diff review are pending.
+- Local Windows/Docker testing remains deferred until the consolidated product test pass.
+
 ## Current implementation milestone: React + TypeScript frontend foundation (in progress)
 
 - PR #72 merged on 2026-12-25 at `f9afff308b1ea29ed47ee3d3af622457f64d03c1`; post-merge Tests run `51738419396` passed.

@@ -256,3 +256,11 @@ Update this file when a durable decision changes.
 - Migration is incremental: the existing static frontend remains the production entry point until each replacement feature is behaviorally and security tested.
 - Do not use an iframe or unsafe HTML injection as a shortcut to claim the legacy app has been migrated. Port feature behavior into typed components and preserve existing API/auth/session and permission boundaries.
 - The React foundation preview is isolated and must not imply that live workspace functionality is connected. The final cutover requires feature parity, browser-level critical-flow tests, and a rollback path.
+
+
+## React authentication and workspace bootstrap (2026-12-25)
+
+- The React auth client preserves the existing `envfix-api-base` meta configuration contract: explicit origin first, loopback-only HTTP default for local development, and HTTPS for remote API origins. API URLs may not contain credentials, path, query, or fragment.
+- Access tokens remain in tab-scoped `sessionStorage` using the existing `envfix_token` key; they are sent only in the Authorization bearer header. Do not migrate tokens to localStorage, URL parameters, or browser-readable persistent cookies.
+- Registration, login, email verification, password recovery, invitation acceptance, session restoration, logout, and workspace overview call existing API routes. Backend authentication, role, membership, and tenant authorization remain authoritative.
+- The React app is not the production entry point yet. Preserve the static app until feature parity, browser-level critical-flow coverage, and rollback checks are complete.
