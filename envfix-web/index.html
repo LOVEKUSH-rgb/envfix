@@ -181,7 +181,8 @@ async function refreshModelUsage(){
   for(const item of data.providers||[]){
    const card=skillElement("article",undefined,"card skill-card");
    card.append(skillElement("b",item.provider),skillElement("p",Number(item.requests).toLocaleString()+" requests · "+Number(item.total_tokens).toLocaleString()+" tokens","muted"));
-   card.append(skillElement("p",item.estimated_cost_usd===null?"Cost unavailable for one or more requests":"Estimated $"+Number(item.estimated_cost_usd).toFixed(6),"muted"));providers.append(card);
+   const providerCost=item.unpriced_requests>0?(item.estimated_cost_usd===null?"Cost unavailable":"Partial estimate $"+Number(item.estimated_cost_usd).toFixed(6))+" · "+item.unpriced_requests+" unpriced requests":(item.estimated_cost_usd===null?"Cost unavailable":"Estimated $"+Number(item.estimated_cost_usd).toFixed(6));
+   card.append(skillElement("p",providerCost,"muted"));providers.append(card);
   }
   if(!(data.providers||[]).length)providers.append(skillElement("p","No provider usage in this period.","skill-empty"));
   for(const item of data.items||[]){
