@@ -1,5 +1,45 @@
 # CURRENT HANDOFF — READ THIS FIRST
 
+Last verified: 2026-12-26. This top section is authoritative; older milestone notes below are historical unless explicitly refreshed.
+
+## Owner workflow
+- Work one substantial milestone at a time on a feature branch; never write directly to main.
+- Prefer one cohesive PR and one meaningful commit. Implement, test, fix, verify, then update the handoff and open a draft PR.
+- Never merge without explicit owner approval. After merge, verify the merge SHA and post-merge CI.
+- Defer local Windows/Docker testing until the consolidated product/release test. Do not ask for local tests after each feature.
+- Distinguish implemented, automated-tested, CI-passed, merged, deployed and manually end-to-end-tested.
+
+## Verified repository baseline
+- Repository: https://github.com/LOVEKUSH-rgb/envfix
+- main SHA: 952d594efd9319ebe5196979a224a40e2fd24ecc.
+- PR #93, "Complete React workspace lifecycle and browser coverage", is merged at 952d594efd9319ebe5196979a224a40e2fd24ecc.
+- Post-merge Tests run 51836254412: passed.
+- Post-merge Windows launcher syntax run 51836254423: passed.
+- React frontend's ten routes, lifecycle guards, mocked browser journeys (27/27), responsive checks and non-destructive cutover/rollback rehearsal are merged.
+- Production entry point remains envfix-web/index.html; no production cutover or local Windows/Docker release test has occurred.
+- The first usable end-to-end release is not declared ready.
+
+## Active milestone — Planner–Executor–Verifier
+- Feature branch: feat/planner-executor-verifier, created from the verified main SHA above.
+- Replace analyst/reviewer/synthesizer-only orchestration with a structured Planner, Executor and Verifier pipeline.
+- Required behavior: bounded structured plan (1–8 steps); one executor pass; verifier checks original task and plan criteria; at most one verifier-directed revision; unresolved issues become needs_review; malformed verifier output becomes unverified.
+- Stages receive no new tools or permissions. Existing executor/tool gateway remains the only capability boundary.
+- Preserve selected provider/model, shared task budget, cancellation checks, free-only revalidation, and checkpoint-based retry recovery.
+- Frontend now presents plan steps, success criteria, planning risks, verification status/findings and expandable stage reports as readable UI rather than a raw JSON dump.
+- PEV stage calls use a dedicated tool-free system policy; regression coverage asserts that no workspace tool capabilities are advertised to those stages.
+- Latest verified head before this hardening: d6377dfad29d6779d7025d995cb322bbb009f6cf. CI run 51837546185 passed on Python 3.10/3.11/3.12, frontend and browser; EnvFix action run 51837546186 passed.
+- PR #94 remains draft and unmerged. Run full CI on the hardening commit, inspect failures and fix them before treating the milestone as complete.
+- Do not mark complete or open a non-draft PR until all relevant CI passes.
+
+## Product/release boundary
+- Planner–Executor–Verifier is the active next architecture milestone now that the React frontend is merged.
+- Defer production entry-point switching until the consolidated Windows/Docker journey succeeds and the owner explicitly approves cutover.
+- Release journey: connect a verified-free model, complete a skill-backed project task, inspect its timeline and approved project change, and prove unavailable/invalid free-model conditions never fall back to paid usage.
+
+---
+
+
+
 Last verified: 2026-12-25 (UTC). This section is the authoritative active-work handoff. Preserve the historical milestone record below; append new verified outcomes rather than replacing prior history.
 
 ## Owner's workflow rules (must follow)
