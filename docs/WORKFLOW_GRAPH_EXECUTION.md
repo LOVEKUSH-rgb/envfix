@@ -39,3 +39,11 @@ A workflow run snapshots the graph definition and revision when it is submitted.
 - Retry requeues the same AgentTask and retains its immutable workflow graph snapshot and completed node checkpoints. The graph is not re-read from the current workflow definition, and the UI does not create a second workflow run.
 - Existing task retry semantics reset the attempt counter and append a `task.retried` event. Completed graph-node checkpoints and nested model/tool checkpoints remain available for recovery.
 - This is an explicit operator retry, not an automatic retry policy or dead-letter queue. Cancelled and approval-rejected tasks are not eligible.
+
+## Workflow run approval controls
+
+- Workspace owners/admins can load task-bound approval records directly from a workflow run's history panel and inspect the requested tool, step, summary and exact bounded arguments.
+- Approve/reject actions call the existing task-scoped approval decision endpoint. The server still checks workspace membership, task creator/admin authority, `waiting_approval` state and pending approval status; UI visibility is not an authorization boundary.
+- A successful decision refreshes the approval record and workflow run history. Approval requeues the same durable task; rejection is recorded by the existing task lifecycle and graph executor.
+- The panel does not execute the requested action in the browser. The worker resumes through the existing checkpointed execution path after an approval decision.
+- This initial workflow panel is admin-only. Task creators who are not workspace admins can continue to decide approvals in the Durable AI Tasks workspace.

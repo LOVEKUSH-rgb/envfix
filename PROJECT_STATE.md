@@ -14,7 +14,7 @@ Default branch: `main`
 
 ## Current verified state
 
-- Main is at `ca1bfec377afafef603023c4d6087a34e3fce85d` after PR #86 merged. PRs #83–#86 are merged; post-merge CI for #86 passed in Tests run `51765412299`.
+- Main is at `8bb91577af0480c7eb9a345a3e3d3a6adce55f30` after PR #87 merged. PR #87 adds checkpoint-preserving failed workflow task retry; post-merge Tests run `51766582485` passed across Python 3.10/3.11/3.12 and frontend.
 - React includes authenticated workspace bootstrap, persistent cloud/local AI Chat, durable Agents, Skills/Marketplace, Projects, provider/Models hub, Tools & Access, model Evaluations and Workspace Settings.
 - Existing backend APIs remain authoritative for workspace ownership, provider secret encryption, skill lifecycle, project proposal approvals, tool grants and durable task controls.
 - On 2026-12-25, one live OpenRouter `openrouter/free` generation and one durable agent task (`090bc395-15a3-4fb2-9eda-a50d8d6dca25`) succeeded. This verifies one real free-router task, not every no-paid-fallback failure case.
@@ -24,8 +24,9 @@ Default branch: `main`
 - PR #83 merged at `57ddea040403ed51c90a47c31fd55876425c3d9b`: recurring workflow schedules. Post-merge Tests run `51756156873` passed.
 - PR #84 merged at `77a5067e091ccf5421b4361b167f4a3664b60089`: authenticated workflow webhooks with hashed one-time secrets, HMAC signatures, replay-window checks, event allowlists, 24 KiB payload bounds, deduplication, delivery audit and durable AgentTask enqueue. Post-merge Tests run `51759279788` passed across Python 3.10/3.11/3.12 and React; SQLite/PostgreSQL migrations passed. Docker checks passed in Python 3.12 and were skipped in Python 3.10/3.11.
 - PR #85 merged at `12f0c504c866c7eebc360c70c493f92a2f3cc660`: versioned visual graph definitions, bounded typed-node validation, React editor, revision-aware saves. Post-merge Tests run `51761850572` passed across Python 3.10/3.11/3.12 and frontend.
-- PR #86 merged at `ca1bfec377afafef603023c4d6087a34e3fce85d`: durable visual workflow graph execution with graph snapshots, bounded DAG execution, per-node checkpoints, labelled conditions, task-bound approval gates, shared spend caps and retry recovery. Post-merge Tests run `51765412299` passed across Python 3.10/3.11/3.12, React type-check/tests/build, SQLite/PostgreSQL migrations and Docker checks (Docker steps run in Python 3.12; skipped in 3.10/3.11).
-- No open pull requests were present after PR #86 merged. Current task: add a direct failed-run retry action to workflow history using the existing workspace-scoped task retry API; this preserves the same durable task and graph checkpoints. Automatic retries, dead-letter queues, new-run replay and metrics remain future work.
+- PR #86 merged at `ca1bfec377afafef603023c4d6087a34e3fce85d`: durable visual workflow graph execution with graph snapshots, bounded DAG execution, per-node checkpoints, labelled conditions, task-bound approval gates and shared spend caps. Post-merge Tests run `51765412299` passed.
+- PR #87 merged at `8bb91577af0480c7eb9a345a3e3d3a6adce55f30`: explicit failed-run retry in Workflows history using the existing workspace-scoped task retry API, preserving graph and node checkpoints. Post-merge Tests run `51766582485` passed across Python 3.10/3.11/3.12 and frontend.
+- No open pull requests were present after PR #87 merged. Current task: add direct workflow-run approval inspection and approve/reject controls for workspace owners/admins, reusing existing task-scoped approval endpoints. Automatic retries, dead-letter queues, new-run replay, parallel fan-out and workflow metrics remain future work.
 
 ## Historical milestone notes
 
