@@ -57,3 +57,11 @@ The existing `envfix-web/index.html` remains the production entry point. The Rea
 - Package files and marketplace previews are inert text. New installs remain disabled pending review; activation requires untrusted-content acknowledgement.
 - Backend role checks, one-active-version constraints, independent workspace tool grants, publication rights attestation, and marketplace provenance remain authoritative.
 - The legacy static frontend remains production until remaining migrations, browser-level critical-flow/security tests, and rollback checks are complete.
+
+## Projects workspace
+
+- Projects are workspace-scoped and use the existing database-backed project API.
+- Browse and read bounded text files, search indexed project text, inspect file revisions, and stage a complete-file proposal pinned to the version read.
+- Change proposals remain pending until an independent workspace owner/admin approves or rejects them. The backend prevents requesters from approving their own proposal and rechecks expected versions before applying.
+- Rollback creates another staged proposal from an immutable prior revision; it never rewrites history or bypasses review.
+- Project file content and diffs render as plain text and are never executed by the frontend.
