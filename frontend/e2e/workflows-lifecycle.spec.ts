@@ -111,7 +111,7 @@ test("workflow owner can create, graph, run, schedule and secure a webhook-trigg
 
   await expect(page.getByRole("heading", { name: "Visual workflow graph" })).toBeVisible();
   await expect.poll(() => graphLoadPending).toBe(true);
-  await expect(page.getByRole("button", { name: "Save graph definition" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Loading graph…" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "＋ Approval gate" })).toBeDisabled();
   await expect(page.getByText("Loading workflow graph… Editing is temporarily disabled.", { exact: true })).toBeVisible();
   releaseGraphLoad();
