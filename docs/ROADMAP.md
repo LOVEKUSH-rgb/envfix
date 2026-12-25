@@ -2,6 +2,12 @@
 
 This roadmap describes intended direction, not a claim that every item is implemented.
 
+## Frontend usability milestone
+
+- [x] Add a responsive authenticated workspace shell with clear navigation across overview, chat, models, skills, agents, projects, tools, evaluations, and workspace settings.
+- [x] Add onboarding guidance and page-level usage instructions while preserving existing feature forms and backend integrations.
+- [ ] Complete visual redesign and interaction polish for each feature page; add browser-level navigation and critical-flow coverage.
+
 ## Phase 0 — First usable local release
 
 - [x] One-command Windows setup for the complete web/API/worker/PostgreSQL/Redis stack, generated local secrets, API health wait, safe stop/restart, and documented first-run path (PR #56 merged).
