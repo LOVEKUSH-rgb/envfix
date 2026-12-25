@@ -44,7 +44,7 @@ def test_feature_pages_have_direct_start_actions_for_existing_controls():
         'settings:{label:"Invite a member",target:"inviteForm"}',
     ):
         assert marker in HTML
-    assert 'button.dataset.actionTarget=action.target' in HTML
+    assert 'actionButton.dataset.actionTarget=action.target' in HTML
     assert 'focusPageTarget(button.dataset.actionTarget)' in HTML
 
 
