@@ -91,10 +91,10 @@ test("authenticated users can navigate all ten workspace destinations", async ({
   await page.getByRole("link", { name: "AI Chat", exact: true }).click();
   await page.getByRole("link", { name: "Models", exact: true }).click();
   await page.goBack();
-  await expect(page).toHaveURL(/#\\/workspace\\/chat$/);
+  await expect(page).toHaveURL(new RegExp("#/workspace/chat$"));
   await expect(page.getByRole("heading", { name: "AI Chat", level: 1 })).toBeVisible();
   await page.goForward();
-  await expect(page).toHaveURL(/#\\/workspace\\/models$/);
+  await expect(page).toHaveURL(new RegExp("#/workspace/models$"));
   await expect(page.getByRole("heading", { name: "Models", level: 1 })).toBeVisible();
 });
 
