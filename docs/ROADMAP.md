@@ -8,7 +8,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Add onboarding guidance and page-level usage instructions while preserving existing feature forms and backend integrations.
 - [x] Add page-specific primary actions that focus the existing setup/create forms, and make workspace routes deep-linkable with browser back/forward support.
 - [x] Apply a consistent responsive panel layout to feature pages while retaining their existing controls and API integrations.
-- [ ] Complete remaining per-feature visual refinement and add browser-level navigation and critical-flow coverage.
+- [x] Complete automated responsive route review and browser-level navigation/critical-flow coverage across all ten routes; final human visual acceptance remains part of the consolidated release test.
 
 ## Frontend modernization
 
@@ -16,24 +16,24 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Commit `frontend/package-lock.json`; verify clean `npm ci`, typecheck, all frontend tests and production build on Node 22; switch frontend CI to deterministic `npm ci`.
 - [x] Implement React authentication and workspace bootstrap for registration, login, verification callback, password recovery, session restore, invitation acceptance, sign-out and authenticated overview; retain legacy API-origin and session-storage rules. (PR #74 merged; CI passed).
 - [x] Add regression coverage for pending invitation acceptance and safe query-parameter cleanup; guard async workspace state updates after unmount.
-- [ ] Add component/browser-level auth and workspace critical-flow tests before production cutover.
+- [x] Add browser-level authentication/session, owner/member workspace transition, and authorization critical-flow tests before production cutover.
 - [x] Migrate Tools & Access into React with tool catalog, scoped grants, approval review and audit history; keep server-side authorization authoritative.
 - [x] Migrate model Evaluations into React with bounded suites, explicit spend caps, deterministic checks and run history; make paid-call behavior explicit.
 - [x] Migrate Workspace Settings into React with member listing, invitation links, member removal and workspace creation using existing server authorization.
 - [x] Migrate remaining feature pages into React, including Tools, Evaluations, Settings and Workflows; keep API parity and server authorization.
-- [ ] Add component/browser-level coverage for the complete ten-route React workspace.
+- [x] Add browser-level navigation and responsive overflow coverage for the complete ten-route React workspace.
 - [x] Add initial Playwright Chromium smoke coverage for authenticated navigation across all ten destinations, hash back/forward, and visible login errors (mock API; no provider calls).
 - [x] Audit the ten React route implementations and typed API clients against the legacy `envfix-web/index.html`; document nine legacy destinations, the additive Workflows route, connected behavior and remaining parity gates in `frontend/README.md`.
 - [x] Expand Playwright coverage for transient overview failures, member permission-denied states, owner/admin-only controls, and accessible backend-error states across eight feature routes; keep provider calls mocked.
-- [ ] Add route-specific browser journeys for Skills, Agents, Tools, Evaluations, Settings and Workflows, including workspace isolation and mobile layouts; expand Models coverage to provider health/device pairing.
-- [ ] Complete async request lifecycle guards for non-chat feature pages and validate production cutover plus rollback without changing the current production entry point.
+- [x] Add mocked browser journeys for Skills, Agents, Tools, Evaluations, Settings, Workflows and Models, including owner/member permission boundaries; CI passed.
+- [x] Complete async request lifecycle guards across Chat and all feature workspaces; validate the built React app and non-destructive cutover/rollback rehearsal without changing the current production entry point.
 - [x] Migrate the Models hub into React: encrypted provider connections, no-token connection tests, unified catalog, local device pairing/inference controls, observed usage and routing evidence (PR #80 merged; pre/post-merge CI passed).
 - [x] Migrate the Projects workspace into React with project creation, bounded file browsing/search, version-pinned staged edits, review diffs, independent approval/rejection, revision history and approval-gated rollback proposals (PR #79 merged; post-merge CI passed).
 - [x] Add persistent React AI Chat with private conversation CRUD, unified model selection, direct cloud generation, strict OpenRouter free-only routing, and queued local Ollama inference (PR #76 merged; post-merge CI passed).
 - [x] Migrate durable agent task creation and control center into React: provider/skill/project selection, bounded routing and memory options, status history, cancellation/retry, approvals, execution events, and checkpoint inspection (PR #77 merged; post-merge CI passed).
 - [x] Migrate the skill library and marketplace into React with inert package review, archive/GitHub import, curated catalog, immutable versions, capability approval, activation/rollback, evaluations, audit history, explicit WASM execution, and visibility-controlled publication/install (PR #78 merged; post-merge CI passed).
-- [ ] Add component/browser-level critical-flow coverage across authentication, chat, agents, skills, and workspace authorization.
-- [ ] Switch the local production entry point only after feature parity, security checks, and rollback validation pass.
+- [x] Add browser-level critical-flow coverage across authentication, Chat, Agents, Skills and workspace authorization, including delayed-response and owner/member transition regressions.
+- [ ] Switch the local production entry point only after the consolidated Windows/Docker release test and explicit owner approval. (The non-destructive React/legacy serving and rollback rehearsal passed; production remains on envfix-web.)
 
 ## Phase 0 — First usable local release
 
@@ -123,5 +123,31 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Save reusable workspace-scoped agent workflow configurations and durable manual run history.
 - [x] Add bounded recurring schedules (15 minutes to 30 days), owner/admin schedule controls, pause/resume, and next/last-run visibility.
 - [x] Claim due schedule occurrences with a conditional database update and idempotent run keys; recover pending submissions and enqueue through the existing durable AgentTask path.
-- [x] Add authenticated webhook/event triggers with replay protection and delivery audit (API/UI v1; CI pending).
+- [x] Add authenticated webhook/event triggers with replay protection and delivery audit (API/UI v1; CI passed).
 - [ ] Add visual multi-step workflow graphs, bounded node types, retries, and run replay.
+
+
+- [x] Chat lifecycle regression: delayed catalog/history responses from a prior workspace cannot overwrite the newly selected workspace; workspace-specific messages and model state are cleared on transition (PR #93; CI passed).
+- [x] Governance lifecycle regression: delayed invitation results and clipboard completions cannot update a different workspace section after navigation (PR #93; CI passed).
+- [x] Owner/member workspace transition regression: admin-only grant/audit controls and requests are removed for a member workspace and restored for an owner workspace (PR #93; CI passed).
+- [x] Responsive browser review: all ten routes checked at 320, 390, 620, 768 and 900 px; no horizontal document/content overflow (PR #93; CI passed).
+- [x] Production-build rehearsal: Playwright runs against Vite preview; React assets and the legacy `envfix-web` rollback root are served and checked without modifying the production entry point (PR #93; CI passed).
+
+
+### React frontend lifecycle coverage
+
+- [x] Skills archive import, inert inspection, explicit capability review, separate enablement, and separately invoked execution requiring an independent server-side tool grant (PR #93; latest CI passed).
+- [x] Agents durable task journey: create, inspect timeline/checkpoints, approve a pending action, cancel a task, and retry a failed task; reject stale detail/list responses after selection or workspace changes (PR #93; CI passed).
+
+
+- [x] Tools & Access browser coverage: owner grant creation/disable with scope, expiry and invocation cap; approval approve/deny; member role must not request admin grant/audit endpoints (PR #93; CI passed).
+
+
+- [x] Evaluations browser coverage: admin-only bounded run, enabled-provider selection, deterministic output checks, partial failure/cost-unknown display, member restriction, and no real provider calls in CI (PR #93; CI passed).
+
+
+- [x] Workspace Settings browser coverage: owner invitation and copy link, non-owner removal, workspace creation and one-time key masking/hide, and member-role restrictions (PR #93; CI passed).
+
+
+- [x] Models lifecycle browser coverage: no-generation provider credential health checks, one-time local-device pairing, and member read-only authorization; stale initial refreshes cannot update unmounted or superseded workspace views (PR #93; CI passed).
+- [x] Workflows lifecycle browser coverage: owner creation, versioned graph save, durable run enqueue, recurring schedule, one-time webhook secret, and member restrictions (PR #93; CI passed).

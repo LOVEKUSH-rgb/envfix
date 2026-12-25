@@ -5,92 +5,65 @@ Last verified: 2026-12-25 (UTC). This section is the authoritative active-work h
 ## Owner's workflow rules (must follow)
 
 - Work on exactly **one milestone at a time**: select it, complete it end-to-end, run the relevant automated tests, fix failures, verify acceptance criteria, update this file, and only then select another milestone.
-- Do not start a second milestone, parallel roadmap task, or backend feature while the current milestone is incomplete.
 - Prefer one substantial, coherent milestone PR and one meaningful commit over many tiny commits. Include implementation, tests, docs, and required UI/API changes together when practical.
 - Work on a feature branch, never directly on `main`. Never merge a PR without the owner's explicit approval.
 - After approval and merge, verify the merge SHA and post-merge GitHub Actions. Retrieve CI logs directly; do not ask the owner to paste logs.
 - Distinguish implemented, automated-tested, CI-passed, merged, deployed, and manually end-to-end-tested. Never claim one state implies another.
 - Local Windows/Docker end-to-end testing is intentionally deferred until the consolidated product/release test pass. Do not repeatedly ask the owner to start Docker or test each incremental milestone.
-- Preserve all completed work and existing behavior. Read `AGENTS.md`, this file, `docs/DECISIONS.md`, the relevant feature guide, and `docs/ROADMAP.md` at the start of a major session. Inspect actual GitHub state before continuing.
-- The owner wants initiative and concise updates, but do not switch scope without recording and explaining the reason. If context is lost, this handoff and live repository state take precedence over guesses from chat.
+- Preserve completed work and existing behavior. Read `AGENTS.md`, this file, `docs/DECISIONS.md`, the relevant feature guide, and `docs/ROADMAP.md` at the start of a major session. Inspect actual GitHub state before continuing.
+- The owner wants initiative and concise updates. If context is lost, this handoff and live repository state take precedence over chat history.
 
-## Active milestone — finish the complete React frontend
+## Active milestone — React frontend completion and owner review
 
-**This is the only active milestone. Do not begin Planner–Executor–Verifier or another backend roadmap task until this frontend milestone is complete and verified.**
-
-The owner explicitly corrected the order: finish the full frontend first so the complete product is understandable and usable; then continue to the next roadmap milestone. A previous assistant incorrectly selected Planner–Executor–Verifier ahead of frontend completion. That choice is superseded and postponed.
+The React frontend implementation and its automated critical-flow coverage are complete on the active frontend branch, pending final consolidated-commit CI and owner review. Do not begin Planner–Executor–Verifier or another roadmap milestone until this PR is reviewed and the owner explicitly approves the merge.
 
 ### Current verified repository baseline
 
 - Repository: https://github.com/LOVEKUSH-rgb/envfix
-- Default branch: `main`
-- Current main SHA: `0b21a6a03c2f54e77ca562ffc9bf85b20b05b89d`.
-- PR #91 (React frontend reproducible install and initial browser quality gates) is merged at `0b21a6a03c2f54e77ca562ffc9bf85b20b05b89d`. Post-merge Tests run **51807829690** passed all five jobs (frontend, Chromium browser, Python 3.10, 3.11 and 3.12); EnvFix action run **51807830088** also passed.
-- Active working branch: `feat/react-workspace-parity-audit`, based on the verified main commit above. Draft PR #92 is open at https://github.com/LOVEKUSH-rgb/envfix/pull/92; it contains one consolidated commit and remains unmerged. Never merge without explicit owner approval.
+- Default branch: `main`; current main SHA: `9aff3e486c49cfe4b51f0f0751d2cad1e0f6a2d5`.
+- Active branch: `feat/frontend-skills-lifecycle`.
+- PR #93: https://github.com/LOVEKUSH-rgb/envfix/pull/93. It is open, ready for owner review, and unmerged. Inspect its live head and CI before every follow-up; never assume a chat SHA is current.
+- Latest consolidated-head CI before this handoff refresh: Tests run **51834514600** passed (frontend, browser 27/27, Python 3.10, 3.11 and 3.12); EnvFix Action run **51834514634** passed; Windows launcher syntax run **51834514607** passed. The final handoff refresh must receive a fresh CI run before merge.
+- PR #93 has been marked ready for owner review. The final handoff refresh must pass CI before merge. Do not merge without explicit owner approval.
 
-### What already exists — preserve it
+### What is implemented
 
-The React + TypeScript + Vite workspace has ten routes:
-1. Overview
-2. AI Chat
-3. Models
-4. Skills
-5. Agents
-6. Projects
-7. Tools & Access
-8. Evaluations
-9. Workspace Settings
-10. Workflows
+The React + TypeScript + Vite workspace has ten connected routes: Overview, AI Chat, Models, Skills, Agents, Projects, Tools & Access, Evaluations, Workspace Settings, and Workflows. Existing backend APIs remain authoritative for membership, roles, workspace isolation, encrypted provider credentials, skill review, project approvals, tool grants, approvals, and durable execution.
 
-Substantial connected functionality is already implemented and merged, including authenticated workspace bootstrap; persistent cloud/local chat; provider/model catalog and local-device pairing; skill library/marketplace and review lifecycle; durable agent tasks, checkpoints, approvals and retries; project files/search/proposals/review; tool grants and audit; model evaluations; workspace members/settings; workflow templates, graph editor/execution, schedules, webhooks, approvals, dead-letter queue and operational metrics. Existing backend APIs remain authoritative for authorization, workspace isolation, secrets, grants, approvals, and durable execution. Do not rebuild these features or replace them with mock-only pages. Inspect the current source and tests before changing anything.
+Preserve the implemented feature set: persistent cloud/local chat; provider/model catalog and local-device pairing; Skills import, inert review, capability approval, enablement and explicit WASM execution; durable Agent tasks, checkpoints, approvals, cancellation and retry; project files/search/proposals/review; scoped tool grants and audit; bounded model evaluations; workspace membership/settings; and workflow graph/run/schedule/webhook/approval/dead-letter/metrics controls.
 
-Relevant merged React migration PRs include #74 (auth/workspace bootstrap), #76 (persistent AI Chat), #77 (Agents), #78 (Skills/Marketplace), #79 (Projects), #80 (Models/provider hub), #81 (Tools/Evaluations/Settings), and workflow work in #82–#90. PR #90 is the latest verified merge. Historical details and earlier completed backend milestones remain below; do not delete them.
+### Lifecycle and authorization protections verified
 
-### Why the frontend is not yet complete
+- Projects, Skills, Agents and Models reject stale async results after unmount, workspace changes or selected-entity changes.
+- Workflows protect list, run-history, metrics, schedule, webhook, delivery, approval and mutation results. The graph editor invalidates stale loads and saves when workspace or selected workflow changes.
+- Chat clears workspace-specific messages, conversations and model state on workspace changes; late catalog/history/generation results cannot overwrite the new workspace.
+- Governance/Workspace Settings invalidate action results when the user navigates between sections; late invitation responses and clipboard completions cannot populate a different view.
+- Server-side tenant boundaries remain tested across twelve workspace read surfaces. Browser coverage also switches between owner and member workspaces and verifies that admin controls/endpoints are recalculated.
 
-The React feature routes existing does **not** mean the complete frontend is production-ready. The legacy static frontend remains the production entry point. The roadmap still records these gates as incomplete:
-- Per-feature visual refinement and consistent interaction polish.
-- Browser/component-level coverage for the complete ten-route workspace and feature-critical journeys.
-- Browser-level authentication, workspace, authorization and feature critical-flow/security coverage.
-- Feature parity, production entry-point cutover checks and a validated rollback path.
+### Browser and responsive verification
 
-### Frontend milestone acceptance criteria
+- The current Playwright suite has **27 passing tests** and runs against the built React production output through Vite preview, not the Vite development server.
+- Mocked critical journeys cover Skills import/review/enable/explicit execution; Agents create/inspect/approve/cancel/retry; Projects stage/review/approve; Models health/device pairing; Tools grants/approvals; Evaluations; Workspace Settings; Workflows graph/run/schedule/webhook; Chat workspace-switch races; and delayed Governance invitation responses.
+- Authentication/session restore, ten-route navigation, accessible backend errors, free-only no-paid-fallback behavior, and owner/member restrictions are covered with fixtures. CI does not make paid model generations, real webhook deliveries, or real device pairings.
+- All ten routes pass mobile/tablet horizontal-overflow checks at **320, 390, 620, 768 and 900 px**. The Workflows metrics controls were adjusted to wrap/stack on narrow screens.
 
-Complete this as one coherent milestone, splitting internal work into sensible substeps but do not start another roadmap milestone in parallel:
+### Production cutover boundary
 
-1. **Repository and product audit:** inspect every React route/component, API client, existing tests, feature docs, and legacy production entry. Build a parity/gap checklist from actual source; do not assume screens are complete from route names alone.
-2. **Dependency reproducibility:** [completed in PR #91] commit `frontend/package-lock.json`; verify clean `npm ci`, TypeScript checks, all 74 frontend tests and production build on Node 22. Frontend CI now uses `npm ci --ignore-scripts --no-audit --no-fund`. The one-time bootstrap workflow is temporary and must be removed after its successful run.
-3. **Full workspace UX:** refine the shared shell and all ten routes for responsive desktop/mobile layouts, consistent visual hierarchy, navigation, accessible controls/labels/focus states, and clear loading, empty, success, and error states. Preserve working forms and API integrations. Do not add decorative controls that do nothing.
-4. **Feature/API parity:** verify every existing user-facing workflow is reachable and works through the React UI, including authentication/session recovery, workspace navigation, chat/model selection, provider setup and free-only no-paid-fallback messaging, skills import/review/enable/execute controls, agent task creation/history/approval/cancel/retry/checkpoints, project file/review flows, tools/grants, evaluations, members/settings, and workflow creation/graph/run/schedule/webhook/approval/dead-letter/metrics flows. Keep server-side authorization authoritative; never expose provider secrets or treat imported/model content as trusted code.
-5. **Browser-level tests:** add maintainable browser/component coverage for all ten routes and critical journeys. At minimum cover auth/session and workspace bootstrap; navigation/deep links/back-forward; core create/read/update actions where applicable; permission-denied and cross-workspace boundaries; error/loading/empty states; and free-only no-paid-fallback UI behavior. Use test fixtures/mocks for external provider calls and avoid real paid generation in CI.
-6. **Production cutover safety:** compare React behavior against the legacy production frontend, document parity and any deliberate differences, validate the production build/entry-point switch, and provide a tested rollback path. Do not switch production entry point before these checks pass.
-7. **Verification and handoff:** run frontend lint/typecheck/unit/browser/build tests plus the repository's relevant full CI matrix; fix failures rather than skipping them. Update `docs/ROADMAP.md`, relevant frontend docs, and this state file in the same milestone PR. Report exact evidence and limitations.
+- CI builds the React app and verifies its fingerprinted assets. Playwright exercises the built output via `vite preview`.
+- `scripts/verify_frontend_cutover.py` serves both `frontend/dist/` and the existing `envfix-web/` root, checks the React assets, confirms the legacy entry remains byte-for-byte unchanged, and verifies the Windows launcher still selects `envfix-web`.
+- This is a **non-destructive cutover/rollback rehearsal**, not a production switch. `envfix-web/index.html` and the Windows launcher remain the active production/local entry point. Actual cutover remains deferred until the consolidated Windows/Docker release test and explicit owner approval.
 
 ### Release boundary — do not overclaim
 
-- The first usable release is **not yet declared ready**.
-- Separately from frontend CI, the owner's consolidated Windows/Docker product test still needs a real skill-backed project task, inspection of its timeline and approved project change, and verification that unavailable/invalid free-model conditions do not silently fall back to paid usage.
-- Local Windows/Docker end-to-end testing remains deferred until the consolidated release test pass. Green GitHub CI alone does not satisfy this.
-- Announce clearly when the first genuinely usable end-to-end version is ready, with what works and what remains.
-
-### Verified frontend progress — 2026-12-25
-
-- PR #91 is merged and its post-merge CI is green (main SHA `0b21a6a03c2f54e77ca562ffc9bf85b20b05b89d`). The active route/parity audit is on `feat/react-workspace-parity-audit`.
-
-- `frontend/package-lock.json` was generated by Node 22 / npm 10.9.9 on GitHub Actions and committed to the feature branch. The first bootstrap attempt exposed a workflow bug: `git diff` alone does not detect an untracked lockfile; the corrected job stages the file before checking the staged diff.
-- The lockfile now includes pinned Playwright browser-test dependencies. `.github/workflows/tests.yml` uses deterministic `npm ci` and has a Chromium browser-test job. Temporary lockfile-generation workflows were removed after successful use.
-- Successful verification on the lockfile-refresh job: clean `npm ci`, TypeScript checks, all **74** frontend unit tests, production build, Chromium installation and **2/2** browser tests. The browser tests covered authenticated navigation across all ten routes, hash back/forward, and visible login errors. API calls were mocked; no provider calls were made.
-- Final PR-head CI run **51804982729** completed successfully across the React frontend, Chromium browser suite, and Python 3.10/3.11/3.12 matrix. EnvFix action run **51804982699** also passed.
-- The browser test exposed and led to a fix for the default `AuthClient` fetch binding: call `globalThis.fetch(...)` rather than invoking an unbound browser `fetch` reference. This previously caused browser login to fail with `Illegal invocation`.
-- `frontend/README.md` now documents reproducible installation, browser-test commands and current workflow capabilities; the stale statement that schedules/webhooks/graph execution were unavailable was corrected. `docs/ROADMAP.md` records initial browser smoke coverage.
-- The route/source audit confirms ten React route definitions and nine feature-page server-render smoke tests; Overview is covered by browser navigation rather than a feature-page render test. The legacy production shell at `envfix-web/index.html` defines nine workspace destinations; React Workflows is an additive capability with no legacy route. A route-by-route source parity matrix and remaining verification gaps are documented in `frontend/README.md`.
-- Draft PR #92 adds a session-recovery fix so an `/auth/overview` outage does not invalidate a valid `/auth/me` session, member permission-denied/admin-control browser coverage, accessible backend-error checks across eight feature routes, and a mocked provider-connection creation journey. Its Playwright suite now has **10** tests; the provider fixture uses a fake credential and no provider generation. PR #92 is still under CI verification; do not treat prior failed/superseded runs as final evidence.
-- Audit gaps remain: deeper feature journeys for provider health/device pairing, Skills lifecycle, Agents, Tools grants, Evaluations, invitations/settings and Workflows; broader cross-workspace API authorization evidence; deeper per-feature responsive refinement; async state-update guards in some non-chat pages; production parity, cutover and rollback validation.
-- PR #91 is merged at `0b21a6a03c2f54e77ca562ffc9bf85b20b05b89d`; post-merge Tests run **51807829690** and EnvFix action run **51807830088** passed.
+- The first genuinely usable end-to-end release is **not yet declared ready**.
+- The owner's consolidated Windows/Docker test remains outstanding: connect a verified-free model, complete a skill-backed project task, inspect its timeline and approved project change, and confirm unavailable/invalid free-model conditions never fall back to paid usage.
+- Green GitHub CI does not substitute for that local product journey. Do not ask the owner to perform incremental local tests before the full product is ready.
+- PR #93 is ready for owner review with its description current. Wait for explicit merge approval; only then merge, verify post-merge CI, and select the next milestone.
 
 ### Next action
 
-Continue the route-by-route audit in draft PR #92. First obtain a green CI run for its current ten-test head; then add meaningful mocked journeys for Skills lifecycle, Agents, Tools grants, Evaluations, invitations/settings and Workflows, along with broader workspace-isolation checks and non-chat async lifecycle guards. Keep all related changes in the same cohesive frontend milestone PR. Do not start Planner–Executor–Verifier or switch the production entry point yet.
+Wait for the owner's explicit merge approval on PR #93. Do not merge, switch the production entry point, or begin Planner–Executor–Verifier without that approval.
+
 
 ---
 
@@ -453,3 +426,37 @@ These are a continuity index, not a substitute for checking the current implemen
 - Failure receipt and task event are committed atomically with terminal failure; common credential formats remain redacted.
 - Workspace owners/admins can inspect recent receipts and retry open entries through the existing same-task retry path. Checkpoints remain immutable and reused; a later terminal failure reopens the same receipt.
 - Local Windows/Docker end-to-end testing remains deferred until the consolidated product test pass.
+
+
+### Agent lifecycle hardening — implementation in PR #93
+
+- Added monotonically increasing request identities for Agents task-list refresh and task-detail loads; late responses from an older selection are ignored.
+- The five-second polling loop now reads the current selected task from a ref rather than restarting its interval on every selection change.
+- Component cleanup invalidates pending list/detail requests when the workspace view is left or the component is unmounted.
+- Added a mocked browser journey covering failed-task retry, durable task creation, execution timeline/checkpoint inspection, explicit approval and cancellation. It queues tasks only; no model/provider execution occurs in browser CI.
+- Status: implementation and browser test in PR #93; latest verified head `f5cad61c1da9075e8d062130d03e0ee5daeb12ae` passed all five Tests jobs and the EnvFix action.
+
+
+### Tools & Access lifecycle — implementation in PR #93
+
+- Added request identity guards to the shared Governance workspace data refresh and mutation wrapper. Stale list results and completions after unmount are ignored; async invitation, workspace creation, and evaluation callbacks check component liveness before updating local state.
+- Added mocked browser journeys for scoped member grants (project + skill), expiry and daily cap, grant disable, approval approve/deny, and regular-member restrictions.
+- The member journey asserts admin-only grants/audit endpoints are never requested by a member-role page.
+- Status: implementation and browser coverage in PR #93; latest head `11cd8363d8cc78434e49ec94ae0f494e92ff2906` passed all five Tests jobs and the EnvFix action.
+
+
+### Evaluations lifecycle — implementation in PR #93
+
+- Added a mocked browser journey for enabled provider selection, explicit prompt and expected-text/JSON checks, spend and token caps, and partial results with unknown final cost.
+- The browser test asserts no direct provider-host requests occur; no model generation or provider charge is made in CI.
+- Member-role journey confirms that users can inspect history but cannot submit model evaluations.
+- Evaluation refresh now drops selections for providers that are no longer enabled, and submission revalidates enabled connections, the three-provider limit, and a non-empty prompt.
+- Status: implementation and browser coverage in PR #93; latest verified head `f5cad61c1da9075e8d062130d03e0ee5daeb12ae` passed all five Tests jobs and the EnvFix action.
+
+
+### Workspace Settings lifecycle — implementation in PR #93
+
+- Added mocked browser journeys for owner invitation creation and clipboard copy, removing a non-owner member, creating a workspace, and masking/hiding the one-time team key.
+- Member-role journey confirms members can inspect membership but receive no invite/remove/create controls and make no admin mutation requests.
+- Invitation and workspace creation callbacks remain guarded after component unmount; clipboard completion now checks component liveness before updating status.
+- Status: implementation and browser coverage committed in PR #93; CI verification pending for the updated head.

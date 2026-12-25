@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useMemo,useState,type FormEvent} from "react";
+import {useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from "react";
 import type {AuthClient} from "./app/auth-client";
 import {GovernanceClient,type ToolDefinition,type ToolGrant,type WorkspaceMember,type ModelEvaluationRun} from "./app/governance-client";
 import {ModelsClient,type ProviderConnection} from "./app/models-client";
@@ -8,20 +8,64 @@ const date=(s:string|null|undefined)=>s?new Date(s).toLocaleString():"—";
 const usd=(n:number|null|undefined)=>n===null||n===undefined?"Unknown":"$"+n.toFixed(6);
 export default function GovernanceWorkspace({auth,workspaceId,section,role,onWorkspaceCreated}:{auth:AuthClient;workspaceId:string;section:Section;role:string;onWorkspaceCreated:()=>Promise<void>}){
  const api=useMemo(()=>new GovernanceClient(auth),[auth]),models=useMemo(()=>new ModelsClient(auth),[auth]),admin=role==="owner"||role==="admin";
+ const alive=useRef(false),refreshRequest=useRef(0),operationRequest=useRef(0),viewEpoch=useRef(0);
+ const workspaceRef=useRef(workspaceId),sectionRef=useRef(section);workspaceRef.current=workspaceId;sectionRef.current=section;
+ const isViewCurrent=(scope:string,view:Section,epoch:number)=>alive.current&&workspaceRef.current===scope&&sectionRef.current===view&&viewEpoch.current===epoch;
  const[catalog,setCatalog]=useState<ToolDefinition[]>([]),[grants,setGrants]=useState<ToolGrant[]>([]),[approvals,setApprovals]=useState<import("./app/governance-client").ToolApproval[]>([]),[audit,setAudit]=useState<import("./app/governance-client").ToolAudit[]>([]);
  const[members,setMembers]=useState<WorkspaceMember[]>([]),[connections,setConnections]=useState<ProviderConnection[]>([]),[runs,setRuns]=useState<ModelEvaluationRun[]>([]);
  const[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const[grantUser,setGrantUser]=useState(""),[grantTool,setGrantTool]=useState("workspace.tasks.list"),[grantExpiry,setGrantExpiry]=useState(""),[grantLimit,setGrantLimit]=useState(""),[grantProject,setGrantProject]=useState(""),[grantSkill,setGrantSkill]=useState("");
  const[email,setEmail]=useState(""),[inviteRole,setInviteRole]=useState<"admin"|"member">("member"),[inviteLink,setInviteLink]=useState(""),[workspaceName,setWorkspaceName]=useState(""),[newTeamKey,setNewTeamKey]=useState("");
  const[evalConnections,setEvalConnections]=useState<string[]>([]),[casePrompt,setCasePrompt]=useState("Reply with exactly: evaluation successful."),[expected,setExpected]=useState("evaluation successful"),[requireJson,setRequireJson]=useState(false),[maxCost,setMaxCost]=useState("0.02"),[maxTokens,setMaxTokens]=useState("256"),[expandedRun,setExpandedRun]=useState("");
- const refresh=useCallback(async()=>{if(!workspaceId)return;if(section==="tools"){const[c,a,m]=await Promise.all([api.toolCatalog(workspaceId),api.approvals(workspaceId),api.members(workspaceId)]);setCatalog(c);setApprovals(a);setMembers(m.items);if(admin){const[g,au]=await Promise.all([api.grants(workspaceId),api.audit(workspaceId)]);setGrants(g);setAudit(au);}}else if(section==="evaluations"){const[p,r]=await Promise.all([models.providers(workspaceId),api.modelEvaluations(workspaceId)]);setConnections(p);setRuns(r);}else{const m=await api.members(workspaceId);setMembers(m.items);}},[api,models,workspaceId,section,admin]);
- useEffect(()=>{let live=true;void refresh().catch(e=>{if(live)setError(message(e));});return()=>{live=false;};},[refresh]);
- async function act(fn:()=>Promise<unknown>,ok:string){setBusy(true);setError("");setNotice("");try{await fn();await refresh();setNotice(ok);}catch(e){setError(message(e));}finally{setBusy(false);}}
+ const refresh=useCallback(async()=>{
+  if(!workspaceId)return;
+  const requestId=++refreshRequest.current;
+  if(section==="tools"){
+   const[c,a,m]=await Promise.all([api.toolCatalog(workspaceId),api.approvals(workspaceId),api.members(workspaceId)]);
+   if(!alive.current||requestId!==refreshRequest.current)return;
+   setCatalog(c);setApprovals(a);setMembers(m.items);
+   if(admin){
+    const[g,au]=await Promise.all([api.grants(workspaceId),api.audit(workspaceId)]);
+    if(!alive.current||requestId!==refreshRequest.current)return;
+    setGrants(g);setAudit(au);
+   }
+  }else if(section==="evaluations"){
+   const[p,r]=await Promise.all([models.providers(workspaceId),api.modelEvaluations(workspaceId)]);
+   if(!alive.current||requestId!==refreshRequest.current)return;
+   setConnections(p);setRuns(r);setEvalConnections(current=>current.filter(id=>p.some(c=>c.id===id&&c.is_enabled)).slice(0,3));
+  }else{
+   const m=await api.members(workspaceId);
+   if(!alive.current||requestId!==refreshRequest.current)return;
+   setMembers(m.items);
+  }
+ },[api,models,workspaceId,section,admin]);
+ useEffect(()=>{
+  const scope=workspaceId,view=section,epoch=++viewEpoch.current;
+  alive.current=true;
+  void refresh().catch(e=>{if(isViewCurrent(scope,view,epoch))setError(message(e));});
+  return()=>{alive.current=false;viewEpoch.current+=1;refreshRequest.current+=1;operationRequest.current+=1;};
+ },[refresh,workspaceId,section]);
+ async function act<T>(fn:()=>Promise<T>,ok:string,after?:(value:T)=>void|Promise<void>){
+  const scope=workspaceId,view=section,epoch=viewEpoch.current,actionId=++operationRequest.current;
+  const current=()=>isViewCurrent(scope,view,epoch)&&actionId===operationRequest.current;
+  setBusy(true);setError("");setNotice("");
+  try{
+   const result=await fn();
+   if(!current())return;
+   await after?.(result);
+   if(!current())return;
+   await refresh();
+   if(!current())return;
+   setNotice(ok);
+  }catch(e){if(current())setError(message(e));}
+  finally{if(current())setBusy(false);}
+ }
  async function saveGrant(e:FormEvent){e.preventDefault();const id=Number(grantUser);if(!Number.isSafeInteger(id)||id<=0){setError("Choose a workspace member.");return;}await act(()=>api.saveGrant(workspaceId,{user_id:id,tool_name:grantTool,enabled:true,project_id:grantProject.trim()||null,skill_package_id:grantSkill.trim()||null,expires_in_hours:grantExpiry?Number(grantExpiry):null,max_invocations_per_day:grantLimit?Number(grantLimit):null}),"Tool grant saved.");}
  async function disableGrant(g:ToolGrant){await act(()=>api.saveGrant(workspaceId,{user_id:g.user_id,tool_name:g.tool_name,enabled:false,project_id:g.project_id,skill_package_id:g.skill_package_id}),"Grant disabled.");}
- async function invite(e:FormEvent){e.preventDefault();await act(async()=>{const result=await api.invite(workspaceId,{email:email.trim(),role:inviteRole});setInviteLink(result.invitation_url);setEmail("");},"Invitation created.");}
- async function createWorkspace(e:FormEvent){e.preventDefault();await act(async()=>{const created=await api.createWorkspace(workspaceName.trim());setNewTeamKey(created.team.api_key);setWorkspaceName("");await onWorkspaceCreated();},"Workspace created and your workspace list refreshed.");}
- async function runEvaluation(e:FormEvent){e.preventDefault();if(!evalConnections.length){setError("Select at least one enabled provider connection.");return;}const cost=Number(maxCost),tokens=Number(maxTokens);if(!Number.isFinite(cost)||cost<=0||cost>1||!Number.isInteger(tokens)||tokens<16||tokens>1024){setError("Budget must be above $0 and at most $1; output tokens must be 16–1024.");return;}await act(async()=>{const result=await api.createModelEvaluation(workspaceId,{connection_ids:evalConnections,cases:[{id:"case-1",prompt:casePrompt,expected_contains:expected.split("\n").map(x=>x.trim()).filter(Boolean),require_json:requireJson}],max_cost_usd:cost,max_output_tokens:tokens});setExpandedRun(result.id);},"Evaluation completed. Review each output and its deterministic checks.");}
+ async function invite(e:FormEvent){e.preventDefault();await act(()=>api.invite(workspaceId,{email:email.trim(),role:inviteRole}),"Invitation created.",result=>{setInviteLink(result.invitation_url);setEmail("");});}
+ async function copySensitive(value:string,success:string){const scope=workspaceId,view=section,epoch=viewEpoch.current;try{await navigator.clipboard.writeText(value);if(isViewCurrent(scope,view,epoch))setNotice(success);}catch{if(isViewCurrent(scope,view,epoch))setError("Clipboard blocked; select and copy manually.");}}
+ async function createWorkspace(e:FormEvent){e.preventDefault();await act(()=>api.createWorkspace(workspaceName.trim()),"Workspace created and your workspace list refreshed.",async created=>{setNewTeamKey(created.team.api_key);setWorkspaceName("");await onWorkspaceCreated();});}
+ async function runEvaluation(e:FormEvent){e.preventDefault();const selectedConnections=connections.filter(c=>c.is_enabled&&evalConnections.includes(c.id));if(!selectedConnections.length){setError("Select at least one enabled provider connection.");return;}if(selectedConnections.length>3){setError("Select no more than three enabled provider connections.");return;}if(!casePrompt.trim()){setError("Provide a non-empty test prompt.");return;}const cost=Number(maxCost),tokens=Number(maxTokens);if(!Number.isFinite(cost)||cost<=0||cost>1||!Number.isInteger(tokens)||tokens<16||tokens>1024){setError("Budget must be above $0 and at most $1; output tokens must be 16–1024.");return;}await act(()=>api.createModelEvaluation(workspaceId,{connection_ids:selectedConnections.map(c=>c.id),cases:[{id:"case-1",prompt:casePrompt.trim(),expected_contains:expected.split("\n").map(x=>x.trim()).filter(Boolean),require_json:requireJson}],max_cost_usd:cost,max_output_tokens:tokens}),"Evaluation completed. Review each output and its deterministic checks.",result=>setExpandedRun(result.id));}
  if(!workspaceId)return <div className="gov-panel">Select a workspace to continue.</div>;
  return <div className="gov-workspace">
   <header className="gov-heading"><div><h2>{section==="tools"?"Tools & access":section==="evaluations"?"Evaluations":"Workspace settings"}</h2><p>{section==="tools"?"Scoped permissions, approval requests and audit history.":section==="evaluations"?"Run bounded, budget-capped model comparisons with transparent deterministic checks.":"Manage workspace membership, invitations and workspace creation."}</p></div><button className="gov-secondary" disabled={busy} onClick={()=>void act(refresh,"Workspace data refreshed.")}>Refresh</button></header>
@@ -38,8 +82,8 @@ export default function GovernanceWorkspace({auth,workspaceId,section,role,onWor
   </>}
   {section==="settings"&&<>
    <section className="gov-panel"><div className="gov-panel-title"><div><h3>Workspace members</h3><p>Membership and role enforcement remain server-side.</p></div><span>{members.length} members</span></div>{members.map(m=><article className="gov-member" key={m.user_id}><div><strong>{m.full_name}</strong><small>{m.email} · user {m.user_id}</small></div><span className="gov-role">{m.role}</span>{admin&&m.role!=="owner"&&<button className="gov-danger" disabled={busy} onClick={()=>{if(window.confirm("Remove "+m.email+" from this workspace?"))void act(()=>api.removeMember(workspaceId,m.user_id),"Workspace member removed.");}}>Remove</button>}</article>)}</section>
-   {admin&&<section className="gov-panel"><h3>Invite a member</h3><p className="gov-muted">Invitations expire after seven days. If email delivery is unavailable, copy the generated link.</p><form className="gov-form" onSubmit={invite}><label>Email address<input type="email" required maxLength={320} value={email} onChange={e=>setEmail(e.target.value)} placeholder="colleague@example.com"/></label><label>Workspace role<select value={inviteRole} onChange={e=>setInviteRole(e.target.value as "admin"|"member")}><option value="member">Member</option><option value="admin">Admin</option></select></label><button disabled={busy}>Create invitation</button></form>{inviteLink&&<div className="gov-invite-link"><label>Invitation link<input readOnly value={inviteLink}/></label><button onClick={()=>void navigator.clipboard.writeText(inviteLink).then(()=>setNotice("Invitation link copied.")).catch(()=>setError("Clipboard blocked; select and copy manually."))}>Copy link</button></div>}</section>}
-   {admin&&<section className="gov-panel"><h3>Create another workspace</h3><p className="gov-muted">You will become the owner. A default Engineering team is created by the server.</p><form className="gov-form gov-inline" onSubmit={createWorkspace}><label>Workspace name<input required minLength={2} maxLength={120} value={workspaceName} onChange={e=>setWorkspaceName(e.target.value)}/></label><button disabled={busy}>Create workspace</button></form>{newTeamKey&&<div className="gov-invite-link"><label>One-time CLI team key<input readOnly type="password" value={newTeamKey}/></label><button onClick={()=>void navigator.clipboard.writeText(newTeamKey).then(()=>setNotice("One-time CLI team key copied.")).catch(()=>setError("Clipboard blocked; select and copy the key manually."))}>Copy key</button><button className="gov-danger" onClick={()=>setNewTeamKey("")}>Hide key</button></div>}</section>}
+   {admin&&<section className="gov-panel"><h3>Invite a member</h3><p className="gov-muted">Invitations expire after seven days. If email delivery is unavailable, copy the generated link.</p><form className="gov-form" onSubmit={invite}><label>Email address<input type="email" required maxLength={320} value={email} onChange={e=>setEmail(e.target.value)} placeholder="colleague@example.com"/></label><label>Workspace role<select value={inviteRole} onChange={e=>setInviteRole(e.target.value as "admin"|"member")}><option value="member">Member</option><option value="admin">Admin</option></select></label><button disabled={busy}>Create invitation</button></form>{inviteLink&&<div className="gov-invite-link"><label>Invitation link<input readOnly value={inviteLink}/></label><button onClick={()=>void copySensitive(inviteLink,"Invitation link copied.")}>Copy link</button></div>}</section>}
+   {admin&&<section className="gov-panel"><h3>Create another workspace</h3><p className="gov-muted">You will become the owner. A default Engineering team is created by the server.</p><form className="gov-form gov-inline" onSubmit={createWorkspace}><label>Workspace name<input required minLength={2} maxLength={120} value={workspaceName} onChange={e=>setWorkspaceName(e.target.value)}/></label><button disabled={busy}>Create workspace</button></form>{newTeamKey&&<div className="gov-invite-link"><label>One-time CLI team key<input readOnly type="password" value={newTeamKey}/></label><button onClick={()=>void copySensitive(newTeamKey,"One-time CLI team key copied.")}>Copy key</button><button className="gov-danger" onClick={()=>setNewTeamKey("")}>Hide key</button></div>}</section>}
    {!admin&&<p className="gov-muted">Only workspace owners/admins can invite or remove members and create workspaces.</p>}
   </>}
  </div>;

@@ -331,3 +331,11 @@ Update this file when a durable decision changes.
 - Status counts, success rate and average duration use the sampled runs; success rate considers terminal succeeded/failed/cancelled tasks only, and duration uses tasks with both start and completion timestamps.
 - Event counts expose event type and count only, never event payloads, prompts, model output or credentials. Dead-letter counts include open receipts associated with sampled workflow tasks.
 - Workspace membership is checked server-side for every metrics request. Metrics are operational indicators, not billing/quota or exactly-once guarantees.
+
+
+## React frontend lifecycle and non-destructive cutover rehearsal (2026-12-25)
+
+- Every React workspace feature now invalidates asynchronous state updates on unmount, workspace transition, or relevant selection/section changes. Chat also clears workspace-scoped conversations, messages, model options and warnings during a workspace switch.
+- Browser regressions deliberately delay prior-workspace chat responses and prior-section invitation responses to prove that stale completions cannot update the current view. Owner/member workspace switching verifies that admin-only controls and requests follow the selected workspace role.
+- Playwright runs against the built Vite production output. CI serves the React build and the existing `envfix-web/` root independently, verifies fingerprinted React assets and confirms the legacy entry point remains unchanged.
+- This rehearsal is not a production cutover. The Windows launcher continues to serve `envfix-web/`; actual entry-point switching remains deferred until the consolidated Windows/Docker release test and explicit owner approval.

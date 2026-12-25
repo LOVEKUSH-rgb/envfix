@@ -17,11 +17,16 @@ function statusClass(status: string): string {
 export default function AgentsWorkspace({ auth, workspaceId }: { auth: AuthClient; workspaceId: string }) {
   const api = useMemo(() => new AgentClient(auth), [auth]);
   const alive = useRef(true);
+  const workspaceEpoch = useRef(0);
   const [tasks, setTasks] = useState<AgentTask[]>([]);
   const [providers, setProviders] = useState<AgentProvider[]>([]);
   const [skills, setSkills] = useState<AgentSkill[]>([]);
   const [projects, setProjects] = useState<AgentProject[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const selectedIdRef = useRef(selectedId);
+  const refreshRequest = useRef(0);
+  const detailRequest = useRef(0);
+  selectedIdRef.current = selectedId;
   const [detail, setDetail] = useState<AgentTask | null>(null);
   const [checkpoints, setCheckpoints] = useState<AgentCheckpoint[]>([]);
   const [approvals, setApprovals] = useState<AgentApproval[]>([]);
@@ -43,42 +48,56 @@ export default function AgentsWorkspace({ auth, workspaceId }: { auth: AuthClien
 
   const refresh = useCallback(async (keepSelection = true, announce = true) => {
     if (!workspaceId) return;
+    const requestId = ++refreshRequest.current;
     try {
       const [taskRows, providerRows, skillRows, projectRows] = await Promise.all([
         api.listTasks(workspaceId), api.providers(workspaceId), api.skills(workspaceId), api.projects(workspaceId),
       ]);
-      if (!alive.current) return;
+      if (!alive.current || requestId !== refreshRequest.current) return;
       setTasks(taskRows); setProviders(providerRows); setSkills(skillRows.filter((row) => row.enabled)); setProjects(projectRows);
       setProviderId((current) => current || providerRows.find((row) => row.is_enabled)?.id || "");
-      if (!keepSelection || !selectedId || !taskRows.some((row) => row.id === selectedId)) {
+      const currentSelection = selectedIdRef.current;
+      if (!keepSelection || !currentSelection || !taskRows.some((row) => row.id === currentSelection)) {
         const next = taskRows[0]?.id || ""; setSelectedId(next);
       }
       if (announce) setNotice("Agent workspace refreshed.");
-    } catch (error) { if (alive.current) setNotice(error instanceof Error ? error.message : "Could not load agent workspace."); }
-  }, [api, workspaceId, selectedId]);
+    } catch (error) {
+      if (alive.current && requestId === refreshRequest.current) setNotice(error instanceof Error ? error.message : "Could not load agent workspace.");
+    }
+  }, [api, workspaceId]);
 
   const loadDetail = useCallback(async (taskId: string) => {
+    const requestId = ++detailRequest.current;
     if (!taskId || !workspaceId) { setDetail(null); setCheckpoints([]); setApprovals([]); return; }
     try {
       const [task, saved, pending] = await Promise.all([
         api.getTask(workspaceId, taskId), api.checkpoints(workspaceId, taskId), api.approvals(workspaceId, taskId),
       ]);
-      if (!alive.current) return;
+      if (!alive.current || requestId !== detailRequest.current) return;
       setDetail(task); setCheckpoints(saved); setApprovals(pending);
-    } catch (error) { if (alive.current) setNotice(error instanceof Error ? error.message : "Could not load task details."); }
+    } catch (error) {
+      if (alive.current && requestId === detailRequest.current) setNotice(error instanceof Error ? error.message : "Could not load task details.");
+    }
   }, [api, workspaceId]);
 
   useEffect(() => {
     alive.current = true;
+    workspaceEpoch.current += 1;
     void refresh(false);
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         void refresh(true, false);
-        if (selectedId) void loadDetail(selectedId);
+        if (selectedIdRef.current) void loadDetail(selectedIdRef.current);
       }
     }, 5000);
-    return () => { alive.current = false; window.clearInterval(timer); };
-  }, [refresh, loadDetail, selectedId]);
+    return () => {
+      alive.current = false;
+      workspaceEpoch.current += 1;
+      refreshRequest.current += 1;
+      detailRequest.current += 1;
+      window.clearInterval(timer);
+    };
+  }, [refresh, loadDetail]);
   useEffect(() => { void loadDetail(selectedId); }, [loadDetail, selectedId]);
 
   async function createTask(event: FormEvent<HTMLFormElement>) {
@@ -91,6 +110,8 @@ export default function AgentsWorkspace({ auth, workspaceId }: { auth: AuthClien
     const steps = Number(maxSteps), limit = budget.trim() ? Number(budget) : undefined;
     if (!Number.isInteger(steps) || steps < 1 || steps > 100) { setNotice("Maximum steps must be between 1 and 100."); return; }
     if (limit !== undefined && (!Number.isFinite(limit) || limit <= 0 || limit > 1000)) { setNotice("Budget must be greater than $0 and at most $1,000."); return; }
+    const operationEpoch = workspaceEpoch.current;
+    const operationWorkspace = workspaceId;
     setBusy(true); setNotice("Queueing durable task…");
     try {
       const payload = {
@@ -103,24 +124,29 @@ export default function AgentsWorkspace({ auth, workspaceId }: { auth: AuthClien
         ...(limit !== undefined ? { budget_limit_usd: limit } : {}),
       };
       const task = await api.createTask(workspaceId, payload, window.crypto.randomUUID());
-      if (!alive.current) return;
+      if (!alive.current || operationEpoch !== workspaceEpoch.current || operationWorkspace !== workspaceId) return;
       setTitle(""); setGoal(""); setSelectedId(task.id); setNotice("Task queued. A running EnvFix worker must claim it before execution begins.");
-      await refresh(true);
-    } catch (error) { if (alive.current) setNotice(error instanceof Error ? error.message : "Task could not be queued."); }
-    finally { if (alive.current) setBusy(false); }
+      await refresh(true, false);
+    } catch (error) { if (alive.current && operationEpoch === workspaceEpoch.current && operationWorkspace === workspaceId) setNotice(error instanceof Error ? error.message : "Task could not be queued."); }
+    finally { if (alive.current && operationEpoch === workspaceEpoch.current && operationWorkspace === workspaceId) setBusy(false); }
   }
 
   async function runAction(action: "cancel" | "retry" | "approve" | "reject", approvalId?: string) {
     if (!selectedId || busy) return;
+    const operationEpoch = workspaceEpoch.current;
+    const operationWorkspace = workspaceId;
+    const taskId = selectedId;
     setBusy(true);
     try {
-      if (action === "cancel") await api.cancelTask(workspaceId, selectedId);
-      else if (action === "retry") await api.retryTask(workspaceId, selectedId);
-      else if (approvalId) await api.decideApproval(workspaceId, selectedId, approvalId, action);
+      if (action === "cancel") await api.cancelTask(operationWorkspace, taskId);
+      else if (action === "retry") await api.retryTask(operationWorkspace, taskId);
+      else if (approvalId) await api.decideApproval(operationWorkspace, taskId, approvalId, action);
+      if (!alive.current || operationEpoch !== workspaceEpoch.current || operationWorkspace !== workspaceId || selectedIdRef.current !== taskId) return;
       setNotice(action === "approve" || action === "reject" ? "Approval decision recorded. The task has been returned to the queue." : action === "retry" ? "Failed task requeued." : "Cancellation request submitted.");
-      await refresh(true); await loadDetail(selectedId);
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Action could not be completed."); }
-    finally { if (alive.current) setBusy(false); }
+      await refresh(true, false);
+      if (alive.current && operationEpoch === workspaceEpoch.current && operationWorkspace === workspaceId && selectedIdRef.current === taskId) await loadDetail(taskId);
+    } catch (error) { if (alive.current && operationEpoch === workspaceEpoch.current && operationWorkspace === workspaceId && selectedIdRef.current === taskId) setNotice(error instanceof Error ? error.message : "Action could not be completed."); }
+    finally { if (alive.current && operationEpoch === workspaceEpoch.current && operationWorkspace === workspaceId) setBusy(false); }
   }
 
   if (!workspaceId) return <div className="agent-empty"><h2>Select a workspace</h2><p>Choose a workspace to inspect its durable agent tasks.</p></div>;

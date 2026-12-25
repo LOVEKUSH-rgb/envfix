@@ -15,7 +15,7 @@ npm run typecheck
 npm run build
 ```
 
-Use `npm ci` for clean, reproducible installs from the committed `package-lock.json`. When intentionally changing dependencies, update `package.json` and `package-lock.json` together with `npm install`, then verify from a clean checkout with `npm ci`. CI uses Node.js 22 and `npm ci --ignore-scripts --no-audit --no-fund`. The Chromium smoke suite runs with `npm run test:e2e`; it mocks the API and never calls paid model providers.
+Use `npm ci` for clean, reproducible installs from the committed `package-lock.json`. When intentionally changing dependencies, update `package.json` and `package-lock.json` together with `npm install`, then verify from a clean checkout with `npm ci`. CI uses Node.js 22 and `npm ci --ignore-scripts --no-audit --no-fund`. The Chromium smoke suite runs with `npm run test:e2e`; Playwright builds the React app and serves `frontend/dist` through Vite preview before running the mocked journeys. It never calls paid model providers.
 
 The build output is written to `frontend/dist/`.
 
@@ -31,7 +31,7 @@ The React entry point now implements the account and session boundary against th
 
 ## Migration boundary
 
-The existing `envfix-web/index.html` remains the production entry point. The React frontend is not yet a replacement for all feature pages; do not switch production until feature parity, browser-level critical-flow tests, and rollback checks are complete. No iframe or unsafe HTML injection is used to bridge the old UI.
+The existing `envfix-web/index.html` remains the production entry point. The React app now implements all ten workspace routes and has automated feature-critical, authorization, responsive and production-build coverage, but it has not been switched into production. The non-destructive cutover/rollback rehearsal is green; actual local entry-point switching remains deferred until the consolidated Windows/Docker release test and explicit owner approval. No iframe or unsafe HTML injection is used to bridge the old UI.
 
 
 ## Persistent AI Chat
@@ -79,7 +79,7 @@ The React Models page reuses the existing workspace APIs for encrypted provider 
 - React Tools & Access reuses the workspace tool registry, per-user grants, approval queue and audit endpoints. Grants are owner/admin managed, can be time/rate bounded, and remain subject to backend checks. An approval record does not make a tool executable; catalog entries explicitly distinguish implemented executors from unavailable ones.
 - Model Evaluations compare up to three enabled provider connections with a small user-supplied deterministic test suite. Runs require an owner/admin, configured input/output prices and an explicit spend cap. This path can make paid provider calls and has no free-only guarantee; results are not semantic quality rankings and require manual review.
 - Workspace Settings lists members, creates member/admin invitations, removes non-owner members and creates additional workspaces. The backend enforces membership, roles, plan limits and owner protections.
-- These React routes remain isolated from the production static entry point pending browser-level security coverage and rollback validation.
+- These React routes remain isolated from the production static entry point. Browser authorization coverage and the non-destructive rollback rehearsal are green; actual cutover awaits the consolidated local release test and owner approval.
 
 
 ## Reusable agent workflows
@@ -100,16 +100,67 @@ The source audit compared the ten React destinations, their typed API clients, a
 | React destination | Connected behavior present in source | Verification boundary |
 | --- | --- | --- |
 | Overview | Authenticated account/workspace summary and route directory | Browser navigation and session restoration |
-| AI Chat | Persistent conversations, cloud/local model selection, usage display, free-only routing | Browser test covers a mocked free-only request failure and asserts there is no paid retry |
-| Models | Provider CRUD/health checks, unified catalog, local-device pairing/capability, usage and routing evidence | Provider creation, encrypted-key handling at the UI boundary, and route-level backend-error rendering are browser-tested; provider health/device pairing still need browser coverage |
-| Skills | Archive/GitHub import, immutable versions, capability review, enable/disable, WASM action, marketplace and audit | Permission-denied and route-level backend-error UI covered; full import/review/activation journey still needs browser coverage |
-| Agents | Durable task creation, history, polling, approvals, cancel/retry and checkpoints | Route-level backend-error UI covered; full durable-task journey still needs browser coverage |
+| AI Chat | Persistent conversations, cloud/local model selection, usage display, free-only routing | Browser tests cover free-only no-paid-fallback behavior and delayed old-workspace catalog/history responses; workspace data is cleared on switch |
+| Models | Provider CRUD/health checks, unified catalog, local-device pairing/capability, usage and routing evidence | Mocked browser journeys cover no-generation credential health checks, one-time local pairing, and member read-only restrictions; no provider generation or real device pairing occurs in CI |
+| Skills | Archive/GitHub import, immutable versions, capability review, enable/disable, WASM action, marketplace and audit | Mocked browser journey covers inert import, capability review, separate enablement and explicit execution requiring an independent workspace tool grant |
+| Agents | Durable task creation, history, polling, approvals, cancel/retry and checkpoints | Mocked browser journey covers task creation, failed-task retry, event/checkpoint inspection, explicit approval and cancellation; task polling/detail requests ignore stale responses. No provider/model execution occurs in CI |
 | Projects | Project CRUD, bounded file browse/search, staged proposals, diff review, approval/rejection and rollback proposals | Browser test covers stage → inspect diff → approve → verify applied |
-| Tools & Access | Tool catalog, scoped grants, approvals and audit | Member role hides admin grant controls; server remains authoritative |
-| Evaluations | Bounded model comparison, spend cap, deterministic checks and history | Evaluation can make paid provider calls; no paid generation is used in CI |
-| Workspace Settings | Member listing, invitations, member removal and workspace creation | Member role gating is covered; invitation/create journeys still need browser coverage |
-| Workflows | Workflow templates, graph editing, run history, schedules, webhooks, approvals, dead letters and metrics | Route-level backend-error UI covered; additive capability with no corresponding workflow destination in the legacy shell |
+| Tools & Access | Tool catalog, scoped grants, approvals and audit | Mocked browser journeys cover admin grant creation with project/skill scope, expiry and daily cap, disabling grants, approve/deny decisions, and member-role hiding; member views do not request admin grant/audit endpoints |
+| Evaluations | Bounded model comparison, spend cap, deterministic checks and history | Mocked browser journey covers enabled-provider selection, prompt/expected checks, JSON validation, budget/token limits and partial failure with unknown final cost; member cannot submit runs; no real provider calls occur in CI |
+| Workspace Settings | Member listing, invitations, member removal and workspace creation | Mocked browser journey covers owner invitation creation and clipboard copy, non-owner member removal, new workspace creation, one-time key masking/hide, and member-role restrictions; no admin mutations are requested by members |
+| Workflows | Workflow templates, graph editing, run history, schedules, webhooks, approvals, dead letters and metrics | Mocked owner/member browser journeys cover workflow creation, graph save, durable enqueue, schedules, webhook secret handling and member restrictions; responsive metrics controls wrap at 320 px; additive capability with no corresponding workflow destination in the legacy shell |
 
-The legacy production shell currently defines nine workspace destinations; Workflows is an additional React capability. The React app is built separately and is not wired as the production entry point. No production cutover or rollback exercise has been performed. Keep `envfix-web/index.html` active until the remaining browser journeys, responsive review, authorization evidence, deployment cutover and rollback checks pass.
+The legacy production shell currently defines nine workspace destinations; Workflows is an additional React capability. The React app is built separately and is not wired as the production entry point. No production cutover has been performed. The non-destructive cutover/rollback rehearsal now serves both roots, verifies React assets, confirms the legacy entry point is unchanged, and checks that the Windows launcher still selects `envfix-web`. Keep `envfix-web/index.html` active until the consolidated local release test and owner-approved cutover.
 
-The shared stylesheet has responsive breakpoints and visible keyboard focus outlines. Remaining UX work includes deeper small-screen browser review, route-specific loading/empty/error-state checks, and async request lifecycle guards in some non-chat pages. A visible React route or a successful build is not proof of feature parity.
+The shared stylesheet has responsive breakpoints and visible keyboard focus outlines. Automated browser checks cover all ten routes at 320, 390, 620, 768 and 900 px with no horizontal overflow; route-specific backend-error states are covered across eight feature routes. Async lifecycle guards now cover Chat and every feature workspace, including workflow graph saves and Governance section changes. Final human visual acceptance remains part of the consolidated release test.
+
+
+## Agents lifecycle browser coverage
+
+The Agents browser journey uses a fully mocked workspace API. It covers retrying an exhausted task, creating a durable task with an explicitly selected provider, inspecting task events and saved checkpoints, approving one exact pending action, and requesting cancellation. The test queues and controls tasks only; it does not run a worker or make a provider/model request. The React page also invalidates stale task-list and detail responses so a slower request for an earlier selection cannot overwrite the current task view.
+
+
+## Tools & Access browser coverage
+
+The Tools & Access browser journeys use a fully mocked workspace API. An owner can create a member-specific tool grant with independent project and skill scopes, expiry, and daily invocation cap, disable it, and approve or deny exact pending requests. A regular member sees the catalog and approval state but neither admin controls nor admin-only grants/audit requests. No tool executor or external side effect runs in browser CI.
+
+
+## Evaluations browser coverage
+
+The Evaluations browser journey uses a fully mocked workspace API. It verifies that only enabled connections are offered, the user explicitly selects providers and a bounded prompt, JSON/text checks and spend/token caps are submitted, and partial provider failure plus unknown final cost remain visible in run history. The test watches for direct provider-host requests and asserts none occur. A regular member can inspect history but cannot submit a run. Real evaluation runs may incur provider charges; CI never contacts providers or performs generation.
+
+
+## Workspace Settings browser coverage
+
+The Workspace Settings browser journeys use a mocked auth/workspace API. An owner can create a member invitation, copy its invitation link, remove a non-owner member, and create another workspace. The one-time team key is rendered only in a password-masked field and can be explicitly hidden. A regular member can view the membership list but receives no invitation, removal, or workspace-creation controls and makes no admin mutation requests. CI uses fixture-only invitation links and team keys; it sends no email and creates no real workspace.
+
+
+## Workflows browser coverage
+
+The Workflows Playwright journeys use a fully mocked workspace API. The owner flow creates a reusable free-only workflow, adds and saves an approval node in its versioned graph, queues a durable run, configures a bounded recurring schedule, and creates a webhook subscription while verifying its one-time secret is shown only in the creation response. The member flow can inspect a saved workflow but cannot run it, edit its graph, create schedules, or manage webhook triggers. CI makes no provider-host requests, model generations, webhook deliveries, or paid calls.
+
+
+## Models lifecycle browser coverage
+
+The Models Playwright journeys use mocked workspace APIs. An owner can run a provider credential health check against the dedicated model-list test endpoint and inspect its normalized result; the test asserts that no model-generation request occurs. Owners can also create a single-use local-agent pairing code. Member views remain read-only: provider creation/testing/enablement/deletion and device pairing/inference/revocation controls are not rendered, and the browser test asserts no administrative mutation request is issued. These fixtures do not contact model providers or pair a real computer.
+
+The Models workspace receives the active workspace role from the authenticated shell. Read-only catalog, usage and device inventory remain available to members, while provider and local-device administration is exposed only to workspace owners/admins. Async initial refreshes are invalidated on unmount and superseded requests cannot overwrite newer workspace data.
+
+
+## Production-build and rollback rehearsal
+
+The production build is emitted to `frontend/dist/`. Browser CI runs its full Playwright suite against that built output using Vite preview, not the development server. The `scripts/verify_frontend_cutover.py` check independently serves both the React build and the existing `envfix-web/` entry point, verifies their referenced assets, and confirms that the Windows local launcher still selects `envfix-web`.
+
+This is a non-destructive cutover rehearsal, not a production switch. The legacy entry point and local launcher remain unchanged. If a future deployment selects the React build, rollback remains selecting the existing `envfix-web/` directory; no legacy files are overwritten by the rehearsal. A real Windows/Docker release smoke test and explicit owner approval are still required before any production entry-point change.
+
+
+## Chat and Governance lifecycle coverage
+
+- Chat invalidates requests when the workspace changes, clears workspace-scoped conversation/model state immediately, and ignores late catalog, history, message and generation results from the prior workspace. A delayed-response Playwright regression verifies that an earlier workspace cannot overwrite the newly selected one.
+- Governance invalidates action results when navigating between Settings and Tools sections. Invitation and workspace-creation results are applied only after the originating view is still current; clipboard completions are similarly guarded. A delayed-invitation Playwright regression verifies that a response from Settings cannot populate the view after navigating away and back.
+- The shared Governance component is reused across Workspace Settings, Tools & Access and Evaluations. The section-generation guard prevents an old action from updating state after the component changes section without unmounting.
+
+## Workspace role transitions and responsive coverage
+
+- Browser tests switch between owner and member workspaces and verify that owner-only grant/audit controls and requests are recalculated for the selected workspace role.
+- The full ten-route workspace is exercised at 320, 390, 620, 768 and 900 px. Tests assert both document and main-content widths remain within the viewport. The Workflows metrics panel stacks its heading and wraps controls on narrow screens.

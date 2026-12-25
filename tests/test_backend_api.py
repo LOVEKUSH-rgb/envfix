@@ -475,3 +475,43 @@ def test_frontend_email_links_never_override_api_origin(monkeypatch):
     query = parse_qs(urlparse(link).query)
     assert urlparse(link).netloc == "app.example.test"
     assert query == {"verify": ["one-time-token"]}
+
+
+def test_cross_workspace_membership_boundary_covers_all_workspace_read_surfaces(client):
+    owner = register(client, "workspace-boundary-owner@example.com")
+    outsider = register(client, "workspace-boundary-outsider@example.com")
+    owner_workspace = owner["workspace"]["id"]
+    outsider_workspace = outsider["workspace"]["id"]
+    owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    outsider_headers = {"Authorization": f"Bearer {outsider['access_token']}"}
+
+    # Establish that each token is valid and can read its own workspace before
+    # asserting that changing only the workspace ID cannot cross the tenant boundary.
+    read_surfaces = [
+        lambda workspace_id: f"/auth/workspaces/{workspace_id}/members",
+        lambda workspace_id: f"/api/workspaces/{workspace_id}/providers",
+        lambda workspace_id: f"/api/workspaces/{workspace_id}/skills",
+        lambda workspace_id: f"/api/workspaces/{workspace_id}/projects",
+        lambda workspace_id: f"/api/workspaces/{workspace_id}/tasks",
+        lambda workspace_id: f"/api/workspaces/{workspace_id}/tools/catalog",
+        lambda workspace_id: f"/api/workspaces/{workspace_id}/model-evaluations",
+        lambda workspace_id: f"/api/workspaces/{workspace_id}/workflows",
+        lambda workspace_id: f"/api/workspaces/{workspace_id}/chat/conversations",
+        lambda workspace_id: f"/api/workspaces/{workspace_id}/memory",
+        lambda workspace_id: f"/local-agents/workspaces/{workspace_id}",
+        lambda workspace_id: f"/billing/workspace/{workspace_id}",
+    ]
+
+    for path_for in read_surfaces:
+        own_response = client.get(path_for(outsider_workspace), headers=outsider_headers)
+        assert own_response.status_code == 200, (path_for(outsider_workspace), own_response.text)
+
+        cross_workspace = client.get(path_for(owner_workspace), headers=outsider_headers)
+        assert cross_workspace.status_code == 404, (
+            path_for(owner_workspace), cross_workspace.status_code, cross_workspace.text
+        )
+
+    # The workspace owner remains able to read their own membership inventory.
+    assert client.get(
+        f"/auth/workspaces/{owner_workspace}/members", headers=owner_headers
+    ).status_code == 200
