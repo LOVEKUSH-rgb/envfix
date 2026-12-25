@@ -65,3 +65,7 @@ The existing `envfix-web/index.html` remains the production entry point. The Rea
 - Change proposals remain pending until an independent workspace owner/admin approves or rejects them. The backend prevents requesters from approving their own proposal and rechecks expected versions before applying.
 - Rollback creates another staged proposal from an immutable prior revision; it never rewrites history or bypasses review.
 - Project file content and diffs render as plain text and are never executed by the frontend.
+
+## Models hub
+
+The React Models page reuses the existing workspace APIs for encrypted provider connections, non-generative connection tests, unified live/cloud/local catalog, one-time local-agent pairing and revocation, local inference capability controls, observed usage aggregates and empirical routing evidence. It never displays or stores a saved provider API key after the create request. Unknown provider pricing, quotas and capabilities remain explicitly unknown; observed usage is not provider-reported remaining quota.
