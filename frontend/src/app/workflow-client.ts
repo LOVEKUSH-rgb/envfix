@@ -1,6 +1,7 @@
 import type { AuthClient } from "./auth-client";
 export interface WorkflowTaskEvent {id:number;event_type:string;message:string;payload:Record<string,unknown>;created_at:string}
 export interface AgentWorkflow {id:string;workspace_id:number;created_by_user_id:number;name:string;description:string;goal:string;provider_connection_id:string;skill_package_id:string|null;model_override:string|null;free_only:boolean;budget_limit_usd:number|null;max_steps:number;orchestration_enabled:boolean;memory_enabled:boolean;enabled:boolean;created_at:string;updated_at:string}
+export interface WorkflowMetrics {window_days:number;window_start:string;generated_at:string;total_runs:number;sampled_runs:number;truncated:boolean;status_counts:Record<string,number>;terminal_runs:number;successful_runs:number;failed_runs:number;cancelled_runs:number;success_rate:number|null;average_duration_seconds:number|null;total_attempts:number;open_dead_letters:number;event_counts:Record<string,number>}
 export interface WorkflowRun {id:string;workflow_id:string;workspace_id:number;created_by_user_id:number;task_id:string|null;idempotency_key:string;status:string;error_summary:string|null;created_at:string;completed_at:string|null;task?:{id:string;status:string;result:Record<string,unknown>|null;error_summary:string|null;created_at:string;completed_at:string|null;events:WorkflowTaskEvent[]}|null}
 export interface WorkflowSchedule {id:string;workflow_id:string;workspace_id:number;interval_minutes:number;enabled:boolean;next_run_at:string;last_run_at:string|null;created_at:string;updated_at:string}
 export interface WorkflowDeadLetter {id:string;task_id:string;task_title:string;failure_reason:string;failure_source:string;attempt_count:number;status:string;created_at:string;updated_at:string}
@@ -27,6 +28,7 @@ export class WorkflowClient {
  deleteWebhook(w:string,id:string,hook:string):Promise<void>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/webhooks/"+encodeURIComponent(hook),{method:"DELETE"});}
  webhookDeliveries(w:string,id:string,hook:string):Promise<WorkflowWebhookDelivery[]>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/webhooks/"+encodeURIComponent(hook)+"/deliveries");}
  deadLetters(w:string):Promise<WorkflowDeadLetter[]>{return this.auth.request("/api/workspaces/"+encodeURIComponent(w)+"/tasks/dead-letters");}
+ metrics(w:string,id:string,days=30):Promise<WorkflowMetrics>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/metrics?days="+encodeURIComponent(String(days)));}
  runs(w:string,id:string):Promise<WorkflowRun[]>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/runs");}
  run(w:string,id:string,key:string):Promise<WorkflowRun>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/runs",{method:"POST",headers:{"Idempotency-Key":key}});}
  retryTask(w:string,taskId:string):Promise<{id:string;status:string;attempt_count:number}>{return this.auth.request("/api/workspaces/"+encodeURIComponent(w)+"/tasks/"+encodeURIComponent(taskId)+"/retry",{method:"POST"});}

@@ -321,3 +321,13 @@ Update this file when a durable decision changes.
 - A terminal operational failure is recorded as one workspace-scoped dead-letter receipt per durable AgentTask when worker attempts are exhausted or its lease expires on the final attempt.
 - The receipt is created atomically with the task's terminal failure and audit event; retryable intermediate failures, explicit cancellations and approval rejections are excluded.
 - Workspace owners/admins can inspect receipts. Manual retry reuses the same task and immutable checkpoints, marks the receipt retried, and reopens that same receipt if a later attempt cycle fails terminally. Dead-letter handling does not imply new-run replay or exactly-once execution.
+
+
+
+## Workflow operational metrics (2026-12-25)
+
+- Workflow metrics are derived from existing workspace-scoped AgentWorkflowRun, AgentTask, AgentTaskEvent and dead-letter records; no parallel metrics store or execution system is introduced.
+- The API limits the requested time window to 1–90 days and detailed aggregation to the latest 500 runs. Responses disclose the sampled count and truncation flag.
+- Status counts, success rate and average duration use the sampled runs; success rate considers terminal succeeded/failed/cancelled tasks only, and duration uses tasks with both start and completion timestamps.
+- Event counts expose event type and count only, never event payloads, prompts, model output or credentials. Dead-letter counts include open receipts associated with sampled workflow tasks.
+- Workspace membership is checked server-side for every metrics request. Metrics are operational indicators, not billing/quota or exactly-once guarantees.

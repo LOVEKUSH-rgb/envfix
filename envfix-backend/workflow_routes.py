@@ -4,8 +4,9 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -375,6 +376,53 @@ def delete_workflow_schedule(workspace_id: int, workflow_id: str, db: Session = 
         db.delete(item)
         db.commit()
     return None
+
+
+@router.get("/{workflow_id}/metrics")
+def workflow_metrics(workspace_id: int, workflow_id: str, days: int = Query(default=30, ge=1, le=90), db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    """Return bounded, payload-free operational metrics for one workspace workflow."""
+    _membership(db, workspace_id, user)
+    workflow = db.query(models.AgentWorkflow.id).filter(models.AgentWorkflow.id == workflow_id, models.AgentWorkflow.workspace_id == workspace_id).first()
+    if workflow is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    now = datetime.now(timezone.utc)
+    window_start = now - timedelta(days=days)
+    base_query = db.query(models.AgentWorkflowRun).filter(models.AgentWorkflowRun.workflow_id == workflow_id, models.AgentWorkflowRun.workspace_id == workspace_id, models.AgentWorkflowRun.created_at >= window_start)
+    total_runs = base_query.count()
+    runs = base_query.order_by(models.AgentWorkflowRun.created_at.desc(), models.AgentWorkflowRun.id.desc()).limit(500).all()
+    task_ids = [run.task_id for run in runs if run.task_id]
+    tasks = db.query(models.AgentTask).filter(models.AgentTask.id.in_(task_ids)).all() if task_ids else []
+    tasks_by_id = {task.id: task for task in tasks}
+    status_counts, total_attempts, durations = {}, 0, []
+    for run in runs:
+        task = tasks_by_id.get(run.task_id)
+        status = task.status if task else run.status
+        status_counts[status] = status_counts.get(status, 0) + 1
+        if task:
+            total_attempts += max(0, int(task.attempt_count or 0))
+            if task.started_at and task.completed_at:
+                started, completed = task.started_at, task.completed_at
+                if started.tzinfo is None: started = started.replace(tzinfo=timezone.utc)
+                if completed.tzinfo is None: completed = completed.replace(tzinfo=timezone.utc)
+                elapsed = (completed - started).total_seconds()
+                if elapsed >= 0: durations.append(elapsed)
+    terminal_runs = sum(status_counts.get(s, 0) for s in ("succeeded", "failed", "cancelled"))
+    successful_runs = status_counts.get("succeeded", 0)
+    event_counts, open_dead_letters = {}, 0
+    if task_ids:
+        event_rows = db.query(models.AgentTaskEvent.event_type, func.count(models.AgentTaskEvent.id)).filter(models.AgentTaskEvent.task_id.in_(task_ids)).group_by(models.AgentTaskEvent.event_type).all()
+        event_counts = {event_type: count for event_type, count in event_rows}
+        open_dead_letters = db.query(models.AgentTaskDeadLetter).filter(models.AgentTaskDeadLetter.workspace_id == workspace_id, models.AgentTaskDeadLetter.task_id.in_(task_ids), models.AgentTaskDeadLetter.status == "open").count()
+    return {
+        "window_days": days, "window_start": window_start, "generated_at": now,
+        "total_runs": total_runs, "sampled_runs": len(runs), "truncated": total_runs > len(runs),
+        "status_counts": status_counts, "terminal_runs": terminal_runs, "successful_runs": successful_runs,
+        "failed_runs": status_counts.get("failed", 0), "cancelled_runs": status_counts.get("cancelled", 0),
+        "success_rate": round(successful_runs / terminal_runs, 4) if terminal_runs else None,
+        "average_duration_seconds": round(sum(durations) / len(durations), 2) if durations else None,
+        "total_attempts": total_attempts, "open_dead_letters": open_dead_letters, "event_counts": event_counts,
+    }
+
 
 @router.get("/{workflow_id}/runs")
 def list_workflow_runs(workspace_id: int, workflow_id: str, limit: int = 50, db: Session = Depends(get_db), user: models.User = Depends(current_user)):

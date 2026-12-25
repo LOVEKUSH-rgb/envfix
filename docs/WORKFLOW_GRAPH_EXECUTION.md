@@ -30,7 +30,7 @@ A workflow run snapshots the graph definition and revision when it is submitted.
 - The engine is a bounded DAG runner, not a general-purpose BPMN or arbitrary-code runtime.
 - Conditions currently compare only the latest active predecessor's content or status against a JSON scalar.
 - There is no parallel fan-out execution; active branches are processed sequentially by the worker.
-- Per-node retry is inherited from the parent durable task's retry policy. Dead-letter queues, replay UI, metrics and parallel worker scheduling remain future milestones.
+- Per-node retry is inherited from the parent durable task's retry policy. Dead-letter receipts and bounded workflow metrics are available to workspace operators; new-run replay and parallel worker scheduling remain future milestones.
 
 ## Failure recovery
 
