@@ -164,6 +164,22 @@ class AgentTask(Base):
     events = relationship("AgentTaskEvent", back_populates="task", cascade="all, delete-orphan", order_by="AgentTaskEvent.id")
 
 
+class AgentTaskDeadLetter(Base):
+    """One durable operator-visible record for a task that exhausted execution attempts."""
+    __tablename__ = "agent_task_dead_letters"
+    __table_args__ = (UniqueConstraint("task_id", name="uq_agent_task_dead_letter_task"),)
+
+    id = Column(String(36), primary_key=True)
+    task_id = Column(String(36), ForeignKey("agent_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    failure_reason = Column(Text, nullable=False)
+    failure_source = Column(String(40), nullable=False)
+    attempt_count = Column(Integer, nullable=False)
+    status = Column(String(20), nullable=False, default="open", index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
 class AgentTaskApproval(Base):
     """Immutable, task-scoped human decision for one model-requested action."""
     __tablename__ = "agent_task_approvals"

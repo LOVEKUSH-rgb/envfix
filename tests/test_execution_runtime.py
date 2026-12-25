@@ -127,7 +127,7 @@ def test_expired_worker_lease_recovers_task(runtime_task):
     assert any(event.event_type == "task.lease_expired" for event in task.events)
 
 
-def test_expired_lease_after_final_attempt_fails_task(runtime_task):
+def test_expired_lease_after_final_attempt_fails_task_and_dead_letters(runtime_task):
     db, task_id = runtime_task
     task = db.query(models.AgentTask).filter_by(id=task_id).one()
     task.attempt_count = task.max_attempts
@@ -135,11 +135,32 @@ def test_expired_lease_after_final_attempt_fails_task(runtime_task):
     task.worker_id = "lost-worker"
     task.lease_expires_at = utcnow() - timedelta(seconds=1)
     db.commit()
-
     counts = recover_expired_leases(db)
     db.refresh(task)
     assert counts == {"recovered": 0, "failed": 1, "cancelled": 0}
     assert task.status == "failed"
+    entry = db.query(models.AgentTaskDeadLetter).filter_by(task_id=task_id).one()
+    assert entry.failure_source == "lease_expired"
+    assert entry.attempt_count == task.max_attempts
+    assert entry.status == "open"
+
+
+def test_only_terminal_attempt_failures_enter_dead_letter_queue(runtime_task):
+    db, task_id = runtime_task
+    claim_next_task(db, "worker-a")
+    assert fail_task(db, task_id, "worker-a", "temporary failure", retry_delay_seconds=1)
+    assert db.query(models.AgentTaskDeadLetter).filter_by(task_id=task_id).count() == 0
+    task = db.query(models.AgentTask).filter_by(id=task_id).one()
+    task.next_attempt_at = utcnow() - timedelta(seconds=1)
+    db.commit()
+    claim_next_task(db, "worker-b")
+    assert fail_task(db, task_id, "worker-b", "final failure")
+    entry = db.query(models.AgentTaskDeadLetter).filter_by(task_id=task_id).one()
+    assert entry.failure_reason == "final failure"
+    assert entry.failure_source == "attempts_exhausted"
+    assert entry.attempt_count == 2
+    assert entry.status == "open"
+    assert [event.event_type for event in task.events].count("task.dead_lettered") == 1
 
 
 

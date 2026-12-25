@@ -44,6 +44,13 @@ describe("WorkflowClient",()=>{
   expect(request.mock.calls[1][1]).toEqual({method:'PUT',body:JSON.stringify({revision:1,graph:{version:1,nodes:[],edges:[]}})});
  });
 
+it("loads the workspace dead-letter queue through the scoped task endpoint",async()=>{
+ const request=vi.fn().mockResolvedValue([]);
+ const api=new WorkflowClient({request} as unknown as AuthClient);
+ await api.deadLetters("12");
+ expect(request).toHaveBeenCalledWith("/api/workspaces/12/tasks/dead-letters");
+});
+
 it("retries a failed durable workflow task through the workspace task endpoint",async()=>{
  const request=vi.fn().mockResolvedValue({id:"task-1",status:"queued",attempt_count:0});
  const api=new WorkflowClient({request} as unknown as AuthClient);

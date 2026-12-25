@@ -44,6 +44,33 @@ def _member(db, workspace_id, user):
     return membership
 
 
+@router.get("/dead-letters")
+def list_dead_letters(
+    workspace_id: int,
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    """List recent dead-letter receipts for workspace owners/admins."""
+    membership = _member(db, workspace_id, user)
+    if membership.role not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Workspace owner or admin role required")
+    rows = db.query(models.AgentTaskDeadLetter).filter(
+        models.AgentTaskDeadLetter.workspace_id == workspace_id
+    ).order_by(models.AgentTaskDeadLetter.created_at.desc(), models.AgentTaskDeadLetter.id.desc()).limit(limit).all()
+    task_ids = [row.task_id for row in rows]
+    tasks = {task.id: task for task in db.query(models.AgentTask).filter(
+        models.AgentTask.workspace_id == workspace_id, models.AgentTask.id.in_(task_ids)
+    ).all()} if task_ids else {}
+    return [{
+        "id": row.id, "task_id": row.task_id,
+        "task_title": tasks[row.task_id].title if row.task_id in tasks else "Deleted task",
+        "failure_reason": row.failure_reason, "failure_source": row.failure_source,
+        "attempt_count": row.attempt_count, "status": row.status,
+        "created_at": row.created_at, "updated_at": row.updated_at,
+    } for row in rows]
+
+
 @router.post("/{task_id}/retry")
 def retry_failed_task(
     workspace_id: int,
@@ -64,6 +91,14 @@ def retry_failed_task(
     if task.status != "failed":
         raise HTTPException(status_code=409, detail="Only failed tasks can be retried")
     previous_attempts = task.attempt_count
+    dead_letter = db.query(models.AgentTaskDeadLetter).filter(
+        models.AgentTaskDeadLetter.task_id == task.id,
+        models.AgentTaskDeadLetter.workspace_id == workspace_id,
+        models.AgentTaskDeadLetter.status == "open",
+    ).with_for_update().first()
+    if dead_letter is not None:
+        dead_letter.status = "retried"
+        dead_letter.updated_at = datetime.now(timezone.utc)
     task.status = "queued"
     task.attempt_count = 0
     task.next_attempt_at = None
