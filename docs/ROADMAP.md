@@ -33,7 +33,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Skill evaluations and compatibility checks (deterministic text-only checks; no code execution).
 - [x] Agent access to bounded, read-only packaged skill reference documents (scripts remain inert).
 - [ ] Private/team/public sharing and marketplace policies.
-- [ ] Install, disable, rollback, and audit UX.
+- [x] Install, disable, rollback, and audit UX: exactly one active immutable version per workspace skill, explicit rollback by reactivating a reviewed version, lifecycle audit receipts, and regression coverage.
 
 ## Phase 3 — Agents and durable workspaces
 

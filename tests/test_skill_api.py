@@ -277,12 +277,55 @@ def test_skill_versions_are_immutable_and_lifecycle_is_audited(client):
     assert unchanged.json()["version"] == "1.0.0"
     assert unchanged.json()["enabled"] is False
 
+    # Activate v1 first, then v2. Activating v2 must replace v1 as the
+    # sole active version rather than leaving two selectable versions.
+    first_active = client.post(
+        f"/api/workspaces/{workspace_id}/skills/{original['id']}/enable",
+        headers=headers,
+        json={"acknowledge_untrusted": True},
+    )
+    assert first_active.status_code == 200
+    assert first_active.json()["enabled"] is True
+
     enabled = client.post(
         f"/api/workspaces/{workspace_id}/skills/{new_version['id']}/enable",
         headers=headers,
         json={"acknowledge_untrusted": True},
     )
     assert enabled.status_code == 200
+    assert enabled.json()["enabled"] is True
+    v1_after_upgrade = client.get(
+        f"/api/workspaces/{workspace_id}/skills/{original['id']}",
+        headers=headers,
+    )
+    assert v1_after_upgrade.status_code == 200
+    assert v1_after_upgrade.json()["enabled"] is False
+
+    active_after_upgrade = client.get(
+        f"/api/workspaces/{workspace_id}/skills?enabled=true",
+        headers=headers,
+    )
+    assert [item["id"] for item in active_after_upgrade.json()] == [new_version["id"]]
+
+    # Reactivating the previous immutable package is the rollback operation.
+    rollback = client.post(
+        f"/api/workspaces/{workspace_id}/skills/{original['id']}/enable",
+        headers=headers,
+        json={"acknowledge_untrusted": True},
+    )
+    assert rollback.status_code == 200, rollback.text
+    assert rollback.json()["enabled"] is True
+    v2_after_rollback = client.get(
+        f"/api/workspaces/{workspace_id}/skills/{new_version['id']}",
+        headers=headers,
+    )
+    assert v2_after_rollback.status_code == 200
+    assert v2_after_rollback.json()["enabled"] is False
+    active_after_rollback = client.get(
+        f"/api/workspaces/{workspace_id}/skills?enabled=true",
+        headers=headers,
+    )
+    assert [item["id"] for item in active_after_rollback.json()] == [original["id"]]
 
     history = client.get(
         f"/api/workspaces/{workspace_id}/skills/{original['id']}/history",
@@ -293,7 +336,7 @@ def test_skill_versions_are_immutable_and_lifecycle_is_audited(client):
     assert payload["slug"] == "research-helper"
     assert {item["version"] for item in payload["versions"]} == {"1.0.0", "2.0.0"}
     event_types = {event["event_type"] for event in payload["events"]}
-    assert {"version_created", "enabled"} <= event_types
+    assert {"version_created", "enabled", "deactivated_for_version_activation"} <= event_types
 
 
 def test_skill_version_requires_workspace_admin_and_same_slug(client):

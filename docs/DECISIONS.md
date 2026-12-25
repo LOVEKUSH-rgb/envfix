@@ -219,3 +219,12 @@ Update this file when a durable decision changes.
 - Proposal, rejection, and application events are appended to the task event stream in the same database transaction as the corresponding change-request state transition.
 - Task timeline metadata contains identifiers, status, and file paths only; proposed file contents remain available solely through the existing requester/admin project-change detail endpoint.
 - Timeline diff previews are rendered as text and do not apply changes or bypass the workspace-admin approval policy.
+
+
+## Single active skill version and rollback (2026-12-25)
+
+- For each `(workspace_id, skill slug)`, at most one immutable package version may be enabled at a time.
+- Activating a version automatically deactivates any other enabled version of the same skill in that workspace. Reactivating an older immutable version is the rollback operation; package contents and per-version capability approvals are never copied or overwritten.
+- Workspace owner/admin authorization and explicit acknowledgement of untrusted package content remain required for activation.
+- A database partial unique index is the cross-process invariant. The migration deterministically keeps the most recently created enabled version when repairing legacy duplicate-active rows.
+- Activation/deactivation events are recorded in the skill audit history. Agent tasks continue to pin the exact skill package ID/version they selected; activation changes affect future selection, not the immutable package content.
