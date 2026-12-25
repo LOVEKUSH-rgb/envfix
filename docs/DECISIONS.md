@@ -314,3 +314,10 @@ Update this file when a durable decision changes.
 - Pending scheduled submissions are recoverable after worker restarts by reusing a deterministic AgentTask idempotency key. Scheduled runs use the same create_task validation and existing durable execution path; there is no separate provider execution implementation.
 - Missed intervals are coalesced rather than replayed as a burst. Submission failures are recorded for operator review and are not retried indefinitely.
 - Webhook/event triggers and visual graph execution require separate milestones and security review.
+
+
+## Durable task dead letters
+
+- A terminal operational failure is recorded as one workspace-scoped dead-letter receipt per durable AgentTask when worker attempts are exhausted or its lease expires on the final attempt.
+- The receipt is created atomically with the task's terminal failure and audit event; retryable intermediate failures, explicit cancellations and approval rejections are excluded.
+- Workspace owners/admins can inspect receipts. Manual retry reuses the same task and immutable checkpoints, marks the receipt retried, and reopens that same receipt if a later attempt cycle fails terminally. Dead-letter handling does not imply new-run replay or exactly-once execution.

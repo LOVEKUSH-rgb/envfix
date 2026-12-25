@@ -14,7 +14,7 @@ Default branch: `main`
 
 ## Current verified state
 
-- Main is at `8bb91577af0480c7eb9a345a3e3d3a6adce55f30` after PR #87 merged. PR #87 adds checkpoint-preserving failed workflow task retry; post-merge Tests run `51766582485` passed across Python 3.10/3.11/3.12 and frontend.
+- Main is at `e2e83d57d64ba2e8615aa79489d5e9976b2d43fb` after PR #88 merged. PR #88 adds workflow-run approval inspection/approve/reject controls; post-merge Tests and EnvFix action passed.
 - React includes authenticated workspace bootstrap, persistent cloud/local AI Chat, durable Agents, Skills/Marketplace, Projects, provider/Models hub, Tools & Access, model Evaluations and Workspace Settings.
 - Existing backend APIs remain authoritative for workspace ownership, provider secret encryption, skill lifecycle, project proposal approvals, tool grants and durable task controls.
 - On 2026-12-25, one live OpenRouter `openrouter/free` generation and one durable agent task (`090bc395-15a3-4fb2-9eda-a50d8d6dca25`) succeeded. This verifies one real free-router task, not every no-paid-fallback failure case.
@@ -26,7 +26,8 @@ Default branch: `main`
 - PR #85 merged at `12f0c504c866c7eebc360c70c493f92a2f3cc660`: versioned visual graph definitions, bounded typed-node validation, React editor, revision-aware saves. Post-merge Tests run `51761850572` passed across Python 3.10/3.11/3.12 and frontend.
 - PR #86 merged at `ca1bfec377afafef603023c4d6087a34e3fce85d`: durable visual workflow graph execution with graph snapshots, bounded DAG execution, per-node checkpoints, labelled conditions, task-bound approval gates and shared spend caps. Post-merge Tests run `51765412299` passed.
 - PR #87 merged at `8bb91577af0480c7eb9a345a3e3d3a6adce55f30`: explicit failed-run retry in Workflows history using the existing workspace-scoped task retry API, preserving graph and node checkpoints. Post-merge Tests run `51766582485` passed across Python 3.10/3.11/3.12 and frontend.
-- No open pull requests were present after PR #87 merged. Current task: add direct workflow-run approval inspection and approve/reject controls for workspace owners/admins, reusing existing task-scoped approval endpoints. Automatic retries, dead-letter queues, new-run replay, parallel fan-out and workflow metrics remain future work.
+- PR #88 merged at `e2e83d57d64ba2e8615aa79489d5e9976b2d43fb`: workflow-run approval inspection and approve/reject controls for workspace owners/admins, reusing existing task-scoped approval endpoints. Post-merge Tests and EnvFix action passed.
+- Current milestone: durable dead-letter receipts for exhausted task attempts and final worker-lease expiry, plus admin queue inspection and same-task retry. New-run replay, parallel fan-out and workflow metrics remain future work.
 
 ## Historical milestone notes
 
@@ -346,3 +347,12 @@ These are a continuity index, not a substitute for checking the current implemen
 - The webhook payload is untrusted workflow context and does not grant capabilities.
 - API/UI tests cover enqueue/deduplication, invalid credentials, stale timestamps, disallowed events, rotation, workspace isolation and metadata redaction.
 - Delivery secrets use bearer authentication plus an HMAC-SHA256 signature over the timestamp and raw body; the server stores only the secret digest. Provider-specific HMAC adapters, distributed ingress rate limiting, automatic delivery retries/dead-letter handling remain future work.
+
+
+## Implementation milestone: Durable workflow dead-letter queue (in review)
+
+- Adds one durable dead-letter receipt per AgentTask when operational attempts are exhausted or a worker lease expires on the final attempt.
+- Intermediate retryable failures, cancellation and explicit approval rejection do not enter the queue.
+- Failure receipt and task event are committed atomically with terminal failure; common credential formats remain redacted.
+- Workspace owners/admins can inspect recent receipts and retry open entries through the existing same-task retry path. Checkpoints remain immutable and reused; a later terminal failure reopens the same receipt.
+- Local Windows/Docker end-to-end testing remains deferred until the consolidated product test pass.

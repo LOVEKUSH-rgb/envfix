@@ -105,6 +105,46 @@ def test_failed_task_can_be_manually_retried_and_audited(lifecycle_client):
     db.close()
 
 
+def test_dead_letter_queue_is_admin_only_and_retry_marks_receipt(lifecycle_client):
+    client, factory = lifecycle_client
+    account, headers = _register(client, "dead-letter-owner@example.com")
+    workspace_id = account["workspace"]["id"]
+    task = client.post(f"/api/workspaces/{workspace_id}/tasks", headers=headers, json=_payload()).json()
+    db = factory()
+    row = db.query(models.AgentTask).filter_by(id=task["id"]).one()
+    row.status = "failed"
+    row.attempt_count = 2
+    row.error_summary = "Provider unavailable"
+    db.add(models.AgentTaskDeadLetter(
+        id="dead-letter-test-0001", task_id=row.id, workspace_id=workspace_id,
+        failure_reason="Provider unavailable", failure_source="attempts_exhausted",
+        attempt_count=2, status="open",
+    ))
+    db.commit()
+    db.close()
+    listed = client.get(f"/api/workspaces/{workspace_id}/tasks/dead-letters", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()[0]["task_id"] == task["id"]
+    retried = client.post(f"/api/workspaces/{workspace_id}/tasks/{task['id']}/retry", headers=headers)
+    assert retried.status_code == 200
+    db = factory()
+    assert db.query(models.AgentTaskDeadLetter).filter_by(task_id=task["id"]).one().status == "retried"
+    db.close()
+
+
+def test_dead_letter_queue_rejects_non_admin_members(lifecycle_client):
+    client, factory = lifecycle_client
+    owner, _ = _register(client, "dead-letter-admin@example.com")
+    workspace_id = owner["workspace"]["id"]
+    member, member_headers = _register(client, "dead-letter-member@example.com")
+    db = factory()
+    db.add(models.OrganizationMembership(user_id=member["user"]["id"], org_id=workspace_id, role="member"))
+    db.commit()
+    db.close()
+    response = client.get(f"/api/workspaces/{workspace_id}/tasks/dead-letters", headers=member_headers)
+    assert response.status_code == 403
+
+
 def test_only_failed_tasks_can_be_retried(lifecycle_client):
     client, _ = lifecycle_client
     account, headers = _register(client, "retry-state@example.com")

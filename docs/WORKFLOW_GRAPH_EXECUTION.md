@@ -47,3 +47,12 @@ A workflow run snapshots the graph definition and revision when it is submitted.
 - A successful decision refreshes the approval record and workflow run history. Approval requeues the same durable task; rejection is recorded by the existing task lifecycle and graph executor.
 - The panel does not execute the requested action in the browser. The worker resumes through the existing checkpointed execution path after an approval decision.
 - This initial workflow panel is admin-only. Task creators who are not workspace admins can continue to decide approvals in the Durable AI Tasks workspace.
+
+
+## Dead-letter handling
+
+- A task enters the workspace dead-letter queue only after its configured execution attempts are exhausted, including a worker lease expiring on the final attempt. Intermediate retryable failures do not create dead-letter entries.
+- The queue stores one current receipt per durable task, including a redacted failure summary, failure source, attempt count and timestamps. The receipt is committed in the same transaction as the terminal task failure and its audit event.
+- Explicit cancellation and deliberate approval rejection are not operational dead letters.
+- Workspace owners/admins can inspect the bounded queue. Retrying an open entry uses the existing failed-task retry endpoint, marks the receipt as retried and requeues the same task; immutable checkpoints remain in place. If that task later exhausts attempts again, its single receipt is reopened with the latest failure.
+- This is a durable operator queue, not a separate worker queue, automatic replay system or exactly-once guarantee. Replaying as a new workflow execution remains a separate future feature.

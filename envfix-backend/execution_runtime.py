@@ -5,6 +5,7 @@ It intentionally does not choose a model or execute user-provided skill code.
 A trusted application-level executor must be supplied to run_task_once().
 """
 from datetime import datetime, timedelta, timezone
+import uuid
 from typing import Any, Callable, Optional
 
 import json
@@ -181,6 +182,32 @@ def _safe_error_summary(value: str) -> str:
     return value[:4000]
 
 
+def _record_dead_letter(db: Session, task: models.AgentTask, source: str, now: datetime) -> None:
+    """Upsert one task receipt in the same transaction as its terminal failure."""
+    entry = db.query(models.AgentTaskDeadLetter).filter(
+        models.AgentTaskDeadLetter.task_id == task.id
+    ).with_for_update().first()
+    if entry is None:
+        entry = models.AgentTaskDeadLetter(
+            id=str(uuid.uuid4()), task_id=task.id,
+            workspace_id=task.workspace_id,
+            failure_reason=_safe_error_summary(task.error_summary or "Task failed."),
+            failure_source=source, attempt_count=task.attempt_count,
+            status="open", created_at=now,
+        )
+        db.add(entry)
+    else:
+        entry.failure_reason = _safe_error_summary(task.error_summary or "Task failed.")
+        entry.failure_source = source
+        entry.attempt_count = task.attempt_count
+        entry.status = "open"
+        entry.created_at = now
+        entry.updated_at = now
+    _event(db, task, "task.dead_lettered", "Task exhausted its execution attempts and entered the dead-letter queue.", {
+        "failure_source": source, "attempt_count": task.attempt_count, "dead_letter_id": entry.id,
+    })
+
+
 def fail_task(
     db: Session,
     task_id: str,
@@ -215,6 +242,8 @@ def fail_task(
         message = "Task exhausted its retry attempts."
 
     task.error_summary = _safe_error_summary(error_summary)
+    if task.status == "failed":
+        _record_dead_letter(db, task, "attempts_exhausted", now)
     task.worker_id = None
     task.lease_expires_at = None
     task.heartbeat_at = now
@@ -255,6 +284,7 @@ def recover_expired_leases(db: Session) -> dict[str, int]:
             task.completed_at = now
             task.error_summary = "Worker lease expired after the final attempt."
             event_type = "task.failed"
+            _record_dead_letter(db, task, "lease_expired", now)
             failed += 1
         else:
             task.status = "queued"
