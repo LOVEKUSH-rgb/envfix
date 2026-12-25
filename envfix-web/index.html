@@ -60,6 +60,29 @@
 .feature-link span:last-child{color:var(--shell-muted);font-size:11px;line-height:1.4}
 .app-page .actions{align-items:center}
 .app-page input,.app-page select,.app-page textarea{max-width:100%}
+.page-heading{align-items:center;padding-bottom:19px;border-bottom:1px solid #ffffff12}
+.page-heading-copy{min-width:0}
+.page-action{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:10px 15px;border-radius:10px;font-weight:750;white-space:nowrap;box-shadow:0 8px 22px #02081155}
+.page-action:focus-visible,.app-nav button:focus-visible,.feature-link:focus-visible{outline:2px solid var(--shell-accent);outline-offset:3px}
+.page-content{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px;align-items:start}
+.feature-panel{grid-column:1/-1;min-width:0;margin:0!important;padding:23px;border:1px solid #2a4059!important;border-radius:16px!important;background:linear-gradient(145deg,#111f31,#0c1726)!important;box-shadow:0 12px 34px #02081130}
+.feature-panel[data-panel-size="half"]{grid-column:span 6}
+.feature-panel>.eyebrow{margin-bottom:7px;color:#78cfe2;font-size:10px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase}
+.feature-panel>h3{margin:0 0 9px;padding-bottom:12px;border-bottom:1px solid #ffffff12;font-size:18px;letter-spacing:-.35px}
+.feature-panel>p.muted{max-width:900px;line-height:1.65}
+.feature-panel>h4{margin:22px 0 10px;color:#dce9f7;font-size:13px}
+.feature-panel>.actions{margin:14px 0}
+.feature-panel>hr{margin:22px 0;border:0;border-top:1px solid #ffffff16}
+.feature-panel .field{min-width:0}
+.feature-panel .grid{gap:11px}
+.feature-panel .card{min-width:0;border-radius:12px}
+.feature-panel [role="status"]{overflow-wrap:anywhere}
+.app-page[data-page="overview"] .feature-panel{background:linear-gradient(145deg,#12243a,#0d1929)!important}
+.app-page[data-page="overview"] .stats{grid-column:1/-1}
+.app-page[data-page="overview"] .app-overview-intro,.app-page[data-page="overview"] .feature-directory{grid-column:1/-1}
+@media(max-width:900px){.feature-panel[data-panel-size="half"]{grid-column:1/-1}}
+@media(max-width:760px){.page-heading{align-items:flex-start;gap:14px}.page-action{margin-top:13px;white-space:normal}.feature-panel{padding:18px}.page-content{gap:12px}}
+
 @media(max-width:1050px){.app-shell{grid-template-columns:210px minmax(0,1fr)}.feature-directory{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:760px){.app-shell{display:block}.app-sidebar{position:sticky;z-index:5;top:0;height:auto;padding:10px 12px;border-right:0;border-bottom:1px solid var(--shell-border)}.app-brand{padding:0 4px 9px;border:0;font-size:19px}.app-brand-mark{width:29px;height:29px}.app-sidebar-label,.app-sidebar-foot{display:none}.app-nav{display:flex;gap:5px;overflow-x:auto;padding-bottom:2px;scrollbar-width:thin}.app-nav button{flex:none;width:auto;padding:9px 11px;white-space:nowrap}.app-nav button[aria-current="page"]{box-shadow:inset 0 -2px #63d9ec}.app-main{padding:0 14px 34px}.app-topbar{min-height:68px}.app-topbar .apphead h2{font-size:16px}.app-page{padding-top:22px}.app-overview-intro{grid-template-columns:1fr}.feature-directory{grid-template-columns:repeat(2,minmax(0,1fr))}.page-heading{display:block}.page-heading p{font-size:13px}}
 @media(max-width:430px){.feature-directory{grid-template-columns:1fr 1fr;gap:8px}.feature-link{min-height:105px;padding:12px}.app-page .workspace{padding:15px}.app-topbar .apphead{align-items:flex-start}.app-topbar .apphead .btn{padding:8px 10px;font-size:12px}}
@@ -109,14 +132,28 @@ function initializeWorkspaceShell(){
   {id:"evaluations",label:"Evaluations",icon:"▤",title:"Model evaluations",desc:"Compare connected models on the same small test suite and inspect the recorded outputs.",guide:["Select up to three enabled provider connections.","Use representative prompts and deterministic checks for the task you care about.","Compare outputs, token usage and estimated cost; results are evidence for your workload, not a universal ranking."]},
   {id:"settings",label:"Workspace settings",icon:"⚙",title:"Workspace & team settings",desc:"Manage workspace membership, teams, invitations and subscription information.",guide:["Workspace roles determine which administration actions are available.","Invite only people who should have access to this workspace.","Billing and checkout availability depends on deployment configuration."]}
  ];
- const pages={};
+ const pageActions={
+  overview:{label:"Connect your first model",route:"models",target:"providerForm"},
+  chat:{label:"New conversation",click:"chatNewConversation"},
+  models:{label:"Add provider",target:"providerForm"},
+  skills:{label:"Import a skill",target:"skillUploadForm"},
+  agents:{label:"Create an agent task",target:"taskForm"},
+  projects:{label:"Create a project",target:"projectCreateForm"},
+  tools:{label:"Review tool access",target:"toolGrantForm"},
+  evaluations:{label:"Run an evaluation",target:"evaluationForm"},
+  settings:{label:"Invite a member",target:"inviteForm"}
+ };
+ const pages={},pageContent={};
  routes.forEach(route=>{
   const button=document.createElement("button");button.type="button";button.dataset.route=route.id;button.setAttribute("aria-controls","page-"+route.id);
   button.innerHTML='<span class="app-nav-icon" aria-hidden="true">'+route.icon+'</span><span>'+route.label+'</span>';nav.append(button);
   const page=document.createElement("section");page.className="app-page";page.id="page-"+route.id;page.dataset.page=route.id;page.hidden=true;
   const heading=document.createElement("header");heading.className="page-heading";
-  const copy=document.createElement("div");copy.innerHTML='<div class="page-eyebrow">EnvFix workspace</div><h1>'+route.title+'</h1><p>'+route.desc+'</p>';heading.append(copy);page.append(heading);
+  const copy=document.createElement("div");copy.className="page-heading-copy";copy.innerHTML='<div class="page-eyebrow">EnvFix workspace / '+route.label+'</div><h1>'+route.title+'</h1><p>'+route.desc+'</p>';heading.append(copy);
+  const action=pageActions[route.id];if(action){const actionButton=document.createElement("button");actionButton.type="button";actionButton.className="btn primary page-action";actionButton.dataset.pageAction="true";actionButton.textContent=action.label;if(action.route)actionButton.dataset.actionRoute=action.route;if(action.target)actionButton.dataset.actionTarget=action.target;if(action.click)actionButton.dataset.actionClick=action.click;heading.append(actionButton)}
+  page.append(heading);
   const guide=document.createElement("details");guide.className="page-guide";const summary=document.createElement("summary");summary.textContent="How to use this page";const body=document.createElement("div");body.className="page-guide-body";const list=document.createElement("ol");route.guide.forEach(step=>{const li=document.createElement("li");li.textContent=step;list.append(li)});body.append(list);guide.append(summary,body);page.append(guide);
+  const content=document.createElement("div");content.className="page-content";page.append(content);pageContent[route.id]=content;
   pages[route.id]=page;
  });
  const sidebarFoot=document.createElement("div");sidebarFoot.className="app-sidebar-foot";sidebarFoot.innerHTML="<strong>Build with clarity</strong><span>EnvFix keeps models, skills, agents and project changes in one reviewable workspace.</span>";
@@ -129,12 +166,12 @@ function initializeWorkspaceShell(){
  const overviewIntro=document.createElement("div");overviewIntro.className="app-overview-intro";
  const welcome=document.createElement("div");welcome.className="app-welcome-card";welcome.innerHTML='<div class="page-eyebrow">Your AI development workspace</div><h2>Build, automate and understand your AI workflows.</h2><p>EnvFix brings model connections, reusable skills, durable agents and reviewable project work into one place. Start with a model, then explore the tools you need.</p>';
  const steps=document.createElement("div");steps.className="app-steps";steps.innerHTML='<div class="app-step"><b>1</b><span><strong>Connect a model</strong><br>Bring an API provider or pair a local model.</span></div><div class="app-step"><b>2</b><span><strong>Start a conversation</strong><br>Try AI Chat before creating a longer task.</span></div><div class="app-step"><b>3</b><span><strong>Build with agents</strong><br>Add skills and project context when useful.</span></div>';
- overviewIntro.append(welcome,steps);pages.overview.append(overviewIntro);
+ overviewIntro.append(welcome,steps);pageContent.overview.append(overviewIntro);
  const directory=document.createElement("div");directory.className="feature-directory";
  const featureCards=[
   ["chat","◌","AI Chat","Talk to connected cloud and local models."],["models","◇","Model hub","Connect providers and explore model pricing."],["skills","▦","Skills","Import and review reusable expertise."],["agents","✧","Agents","Run durable tasks with checkpoints."],["projects","▣","Projects","Inspect files and review proposed changes."],["tools","⌘","Tools & access","Manage capabilities and approval gates."],["evaluations","▤","Evaluations","Compare models on your own test cases."],["settings","⚙","Workspace settings","Manage members, teams and billing."]];
  featureCards.forEach(item=>{const button=document.createElement("button");button.type="button";button.className="feature-link";button.dataset.route=item[0];button.innerHTML='<span class="feature-icon" aria-hidden="true">'+item[1]+'</span><strong>'+item[2]+'</strong><span>'+item[3]+'</span>';directory.append(button)});
- pages.overview.append(directory);
+ pageContent.overview.append(directory);
  const workbench=$("modelWorkbench");let evaluationPanel=$("modelEvaluation"),agentPanel=null;
  if(workbench){
   if(evaluationPanel)evaluationPanel.remove();
@@ -159,21 +196,31 @@ function initializeWorkspaceShell(){
    else if(content.includes("conversations"))route="chat";
    else route="overview";
   }
-  pages[route].append(node);
+  if(node.classList.contains("workspace")){
+   node.classList.add("feature-panel");node.dataset.panelRoute=route;
+   const panelHeading=node.querySelector(":scope > h3");if(panelHeading)node.dataset.panelTitle=panelHeading.textContent.trim();
+   if(route==="settings"||(route==="models"&&["localInferencePanel","unifiedModelCatalog"].includes(node.id)))node.dataset.panelSize="half";
+  }
+  pageContent[route].append(node);
  });
- if(evaluationPanel)pages.evaluations.append(evaluationPanel);
- if(agentPanel)pages.agents.append(agentPanel);
+ if(evaluationPanel){evaluationPanel.classList.add("workspace","feature-panel");evaluationPanel.dataset.panelRoute="evaluations";pageContent.evaluations.append(evaluationPanel)}
+ if(agentPanel){agentPanel.classList.add("feature-panel");agentPanel.dataset.panelRoute="agents";agentPanel.dataset.panelTitle="Durable AI tasks";pageContent.agents.append(agentPanel)}
  Object.values(pages).forEach(page=>main.append(page));
  shell.append(sidebar,main);app.replaceChildren(shell);
- function navigate(route){
+ function navigate(route,updateHistory=true){
   if(!pages[route])route="overview";
   Object.entries(pages).forEach(([key,page])=>page.hidden=key!==route);
   nav.querySelectorAll("button[data-route]").forEach(button=>{if(button.dataset.route===route)button.setAttribute("aria-current","page");else button.removeAttribute("aria-current")});
   app.dataset.activeRoute=route;
+  if(updateHistory){const nextHash="#workspace/"+route;if(location.hash!==nextHash)history.pushState({envfixRoute:route},"",nextHash)}
  }
+ function syncRouteFromLocation(){if(location.hash.startsWith("#workspace/"))navigate(location.hash.slice("#workspace/".length),false)}
+ function focusPageTarget(targetId){const target=$(targetId);if(!target)return;target.scrollIntoView({behavior:"smooth",block:"center"});const field=target.matches("input,select,textarea,button")?target:target.querySelector("input:not([type=hidden]),select,textarea,button");if(field)field.focus({preventScroll:true})}
  nav.addEventListener("click",event=>{const button=event.target.closest("button[data-route]");if(button)navigate(button.dataset.route)});
  directory.addEventListener("click",event=>{const button=event.target.closest("button[data-route]");if(button)navigate(button.dataset.route)});
- navigate("overview");
+ Object.values(pages).forEach(page=>page.addEventListener("click",event=>{const button=event.target.closest("button[data-page-action]");if(!button)return;if(button.dataset.actionRoute)navigate(button.dataset.actionRoute);if(button.dataset.actionClick){const target=$(button.dataset.actionClick);if(target)target.click()}if(button.dataset.actionTarget)focusPageTarget(button.dataset.actionTarget)}));
+ window.addEventListener("popstate",syncRouteFromLocation);window.addEventListener("hashchange",syncRouteFromLocation);
+ const initialRoute=location.hash.startsWith("#workspace/")?location.hash.slice("#workspace/".length):"overview";navigate(initialRoute,false);
 }
 
 function showApp(data){$("marketing").classList.add("hidden");$("app").style.display="block";initializeWorkspaceShell();const user=data.user||{},ws=data.workspace||((data.workspaces||[])[0])||{};$("welcome").textContent="Welcome, "+(user.full_name||"developer");$("userEmail").textContent=user.email||"";$("workspaceRole").textContent=ws.name?"Workspace: "+ws.name+" · Role: "+(ws.role||"member"):"Loading your workspaces…";modal(false);return refreshOverview()}

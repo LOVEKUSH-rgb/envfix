@@ -1,7 +1,7 @@
-## Current implementation milestone: Frontend workspace shell (in progress)
+## Current implementation milestone: Frontend feature-page experience (in progress)
 
-- PR #70 merged on 2026-12-25 at `55fd6b329421dceea087dcd3871ef129e5ccaf74`; its post-merge Tests workflow run `51734747120` passed.
-- Frontend work is now the priority: organize the existing application into a clear workspace shell, beginner-friendly navigation, page-level explanations and responsive layouts without discarding existing feature behavior.
+- PR #71 merged on 2026-12-25 at `2bd147939eb10c2487e583ddfa9f2709a7054b2b`; its post-merge Tests workflow run `51736954267` passed.
+- The responsive workspace shell and nine primary routes are in place. The current milestone adds feature-page layouts, direct start actions, and refreshable deep links while preserving existing controls and backend integrations.
 - Local Windows/Docker end-to-end testing remains deferred until the owner begins the consolidated product test pass.
 
 # EnvFix project state
