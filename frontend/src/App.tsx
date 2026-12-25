@@ -190,7 +190,7 @@ export default function App() {
         <h1>{activeRoute === "overview" ? "Welcome, " + (user?.full_name || "developer") + "." : currentRoute.label}</h1>
         <p className="lead">{currentRoute.description}</p>
         {notice && <p className="auth-notice" role="status">{notice}</p>}
-        <div className="notice"><span className="notice-mark">i</span><p>You are signed in. Existing feature pages remain in the current production app while their React versions are migrated.</p></div>
+        <div className="notice"><span className="notice-mark">i</span><p>All ten workspace areas are available in this React preview. The legacy production entry stays active until feature parity, browser security coverage, and rollback checks pass.</p></div>
         {activeRoute === "overview" ? <div className="section">
           <div className="section-heading"><div><h2>Your workspace</h2><p>Live account and workspace summary from the EnvFix API.</p></div></div>
           <div className="stats-grid">

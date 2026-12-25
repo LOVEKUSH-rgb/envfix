@@ -7,12 +7,15 @@ This directory is the incremental React + TypeScript + Vite migration target.
 Requires Node.js 22 or newer.
 
 ```bash
-npm install
+npm ci
 npm run dev
 npm test
+npm run test:e2e
 npm run typecheck
 npm run build
 ```
+
+Use `npm ci` for clean, reproducible installs from the committed `package-lock.json`. When intentionally changing dependencies, update `package.json` and `package-lock.json` together with `npm install`, then verify from a clean checkout with `npm ci`. CI uses Node.js 22 and `npm ci --ignore-scripts --no-audit --no-fund`. The Chromium smoke suite runs with `npm run test:e2e`; it mocks the API and never calls paid model providers.
 
 The build output is written to `frontend/dist/`.
 
@@ -85,4 +88,6 @@ The React Models page reuses the existing workspace APIs for encrypted provider 
 - Manual workflow runs enqueue ordinary durable AgentTask records. Existing task worker leases, child-process timeout, checkpoints, approvals, cancellation and free-only model revalidation remain authoritative.
 - Each run has an idempotency key and links to the underlying task's status, result, error and append-only events.
 - Members can inspect workspace-shared workflows and run history; only owners/admins can create, disable or invoke them.
-- Version 1 is manual-only. Schedules, webhooks, event subscriptions and arbitrary graph execution are not yet implemented.
+- Workflow definitions can include a bounded visual DAG. Runs snapshot the graph revision and checkpoint completed nodes so retries resume safely.
+- Owners/admins can configure recurring schedules (15 minutes to 30 days) and authenticated webhook subscriptions. Webhook secrets are shown once; delivery signatures, replay windows, event allowlists and deduplication are enforced server-side.
+- The Workflows route exposes run history, operational metrics, schedule/webhook controls, approval gates and the admin dead-letter queue with checkpoint-preserving retry. Server-side workspace permissions remain authoritative.

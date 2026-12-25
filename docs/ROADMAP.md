@@ -13,7 +13,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 ## Frontend modernization
 
 - [x] Establish an isolated React + TypeScript + Vite workspace with a typed ten-route catalog, responsive shell preview, unit tests, and Node 22 CI build.
-- [ ] Add a committed npm lockfile and reproducible dependency installation after the initial build baseline is confirmed.
+- [x] Commit `frontend/package-lock.json`; verify clean `npm ci`, typecheck, all frontend tests and production build on Node 22; switch frontend CI to deterministic `npm ci`.
 - [x] Implement React authentication and workspace bootstrap for registration, login, verification callback, password recovery, session restore, invitation acceptance, sign-out and authenticated overview; retain legacy API-origin and session-storage rules. (PR #74 merged; CI passed).
 - [x] Add regression coverage for pending invitation acceptance and safe query-parameter cleanup; guard async workspace state updates after unmount.
 - [ ] Add component/browser-level auth and workspace critical-flow tests before production cutover.
@@ -22,6 +22,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Migrate Workspace Settings into React with member listing, invitation links, member removal and workspace creation using existing server authorization.
 - [x] Migrate remaining feature pages into React, including Tools, Evaluations, Settings and Workflows; keep API parity and server authorization.
 - [ ] Add component/browser-level coverage for the complete ten-route React workspace.
+- [x] Add initial Playwright Chromium smoke coverage for authenticated navigation across all ten destinations, hash back/forward, and visible login errors (mock API; no provider calls).
 - [x] Migrate the Models hub into React: encrypted provider connections, no-token connection tests, unified catalog, local device pairing/inference controls, observed usage and routing evidence (PR #80 merged; pre/post-merge CI passed).
 - [x] Migrate the Projects workspace into React with project creation, bounded file browsing/search, version-pinned staged edits, review diffs, independent approval/rejection, revision history and approval-gated rollback proposals (PR #79 merged; post-merge CI passed).
 - [x] Add persistent React AI Chat with private conversation CRUD, unified model selection, direct cloud generation, strict OpenRouter free-only routing, and queued local Ollama inference (PR #76 merged; post-merge CI passed).

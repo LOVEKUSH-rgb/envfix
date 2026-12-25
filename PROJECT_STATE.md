@@ -1,3 +1,98 @@
+# CURRENT HANDOFF — READ THIS FIRST
+
+Last verified: 2026-12-25 (UTC). This section is the authoritative active-work handoff. Preserve the historical milestone record below; append new verified outcomes rather than replacing prior history.
+
+## Owner's workflow rules (must follow)
+
+- Work on exactly **one milestone at a time**: select it, complete it end-to-end, run the relevant automated tests, fix failures, verify acceptance criteria, update this file, and only then select another milestone.
+- Do not start a second milestone, parallel roadmap task, or backend feature while the current milestone is incomplete.
+- Prefer one substantial, coherent milestone PR and one meaningful commit over many tiny commits. Include implementation, tests, docs, and required UI/API changes together when practical.
+- Work on a feature branch, never directly on `main`. Never merge a PR without the owner's explicit approval.
+- After approval and merge, verify the merge SHA and post-merge GitHub Actions. Retrieve CI logs directly; do not ask the owner to paste logs.
+- Distinguish implemented, automated-tested, CI-passed, merged, deployed, and manually end-to-end-tested. Never claim one state implies another.
+- Local Windows/Docker end-to-end testing is intentionally deferred until the consolidated product/release test pass. Do not repeatedly ask the owner to start Docker or test each incremental milestone.
+- Preserve all completed work and existing behavior. Read `AGENTS.md`, this file, `docs/DECISIONS.md`, the relevant feature guide, and `docs/ROADMAP.md` at the start of a major session. Inspect actual GitHub state before continuing.
+- The owner wants initiative and concise updates, but do not switch scope without recording and explaining the reason. If context is lost, this handoff and live repository state take precedence over guesses from chat.
+
+## Active milestone — finish the complete React frontend
+
+**This is the only active milestone. Do not begin Planner–Executor–Verifier or another backend roadmap task until this frontend milestone is complete and verified.**
+
+The owner explicitly corrected the order: finish the full frontend first so the complete product is understandable and usable; then continue to the next roadmap milestone. A previous assistant incorrectly selected Planner–Executor–Verifier ahead of frontend completion. That choice is superseded and postponed.
+
+### Current verified repository baseline
+
+- Repository: https://github.com/LOVEKUSH-rgb/envfix
+- Default branch: `main`
+- Current main SHA: `a70d824e240599ad3ece15b1a46f7258b2992e2e`
+- PR #90 (workflow operational metrics) is merged. Post-merge Tests run **51800820468** completed successfully on the merge commit.
+- Active frontend milestone PR: [#91](https://github.com/LOVEKUSH-rgb/envfix/pull/91), open, draft, unmerged. Its base is `a70d824e240599ad3ece15b1a46f7258b2992e2e`; latest verified head at this handoff update is `0e2f93303a2570bbaccfa2494836ea46186a38d7`.
+- Working branch: `feat/react-frontend-quality-gates`. Continue on this branch; do not write to `main` or merge without explicit owner approval.
+
+### What already exists — preserve it
+
+The React + TypeScript + Vite workspace has ten routes:
+1. Overview
+2. AI Chat
+3. Models
+4. Skills
+5. Agents
+6. Projects
+7. Tools & Access
+8. Evaluations
+9. Workspace Settings
+10. Workflows
+
+Substantial connected functionality is already implemented and merged, including authenticated workspace bootstrap; persistent cloud/local chat; provider/model catalog and local-device pairing; skill library/marketplace and review lifecycle; durable agent tasks, checkpoints, approvals and retries; project files/search/proposals/review; tool grants and audit; model evaluations; workspace members/settings; workflow templates, graph editor/execution, schedules, webhooks, approvals, dead-letter queue and operational metrics. Existing backend APIs remain authoritative for authorization, workspace isolation, secrets, grants, approvals, and durable execution. Do not rebuild these features or replace them with mock-only pages. Inspect the current source and tests before changing anything.
+
+Relevant merged React migration PRs include #74 (auth/workspace bootstrap), #76 (persistent AI Chat), #77 (Agents), #78 (Skills/Marketplace), #79 (Projects), #80 (Models/provider hub), #81 (Tools/Evaluations/Settings), and workflow work in #82–#90. PR #90 is the latest verified merge. Historical details and earlier completed backend milestones remain below; do not delete them.
+
+### Why the frontend is not yet complete
+
+The React feature routes existing does **not** mean the complete frontend is production-ready. The legacy static frontend remains the production entry point. The roadmap still records these gates as incomplete:
+- Per-feature visual refinement and consistent interaction polish.
+- Browser/component-level coverage for the complete ten-route workspace.
+- Browser/component-level coverage for the complete ten-route workspace.
+- Browser-level authentication, workspace, authorization and feature critical-flow/security coverage.
+- Feature parity, production entry-point cutover checks and a validated rollback path.
+
+### Frontend milestone acceptance criteria
+
+Complete this as one coherent milestone, splitting internal work into sensible substeps but do not start another roadmap milestone in parallel:
+
+1. **Repository and product audit:** inspect every React route/component, API client, existing tests, feature docs, and legacy production entry. Build a parity/gap checklist from actual source; do not assume screens are complete from route names alone.
+2. **Dependency reproducibility:** [completed in PR #91] commit `frontend/package-lock.json`; verify clean `npm ci`, TypeScript checks, all 74 frontend tests and production build on Node 22. Frontend CI now uses `npm ci --ignore-scripts --no-audit --no-fund`. The one-time bootstrap workflow is temporary and must be removed after its successful run.
+3. **Full workspace UX:** refine the shared shell and all ten routes for responsive desktop/mobile layouts, consistent visual hierarchy, navigation, accessible controls/labels/focus states, and clear loading, empty, success, and error states. Preserve working forms and API integrations. Do not add decorative controls that do nothing.
+4. **Feature/API parity:** verify every existing user-facing workflow is reachable and works through the React UI, including authentication/session recovery, workspace navigation, chat/model selection, provider setup and free-only no-paid-fallback messaging, skills import/review/enable/execute controls, agent task creation/history/approval/cancel/retry/checkpoints, project file/review flows, tools/grants, evaluations, members/settings, and workflow creation/graph/run/schedule/webhook/approval/dead-letter/metrics flows. Keep server-side authorization authoritative; never expose provider secrets or treat imported/model content as trusted code.
+5. **Browser-level tests:** add maintainable browser/component coverage for all ten routes and critical journeys. At minimum cover auth/session and workspace bootstrap; navigation/deep links/back-forward; core create/read/update actions where applicable; permission-denied and cross-workspace boundaries; error/loading/empty states; and free-only no-paid-fallback UI behavior. Use test fixtures/mocks for external provider calls and avoid real paid generation in CI.
+6. **Production cutover safety:** compare React behavior against the legacy production frontend, document parity and any deliberate differences, validate the production build/entry-point switch, and provide a tested rollback path. Do not switch production entry point before these checks pass.
+7. **Verification and handoff:** run frontend lint/typecheck/unit/browser/build tests plus the repository's relevant full CI matrix; fix failures rather than skipping them. Update `docs/ROADMAP.md`, relevant frontend docs, and this state file in the same milestone PR. Report exact evidence and limitations.
+
+### Release boundary — do not overclaim
+
+- The first usable release is **not yet declared ready**.
+- Separately from frontend CI, the owner's consolidated Windows/Docker product test still needs a real skill-backed project task, inspection of its timeline and approved project change, and verification that unavailable/invalid free-model conditions do not silently fall back to paid usage.
+- Local Windows/Docker end-to-end testing remains deferred until the consolidated release test pass. Green GitHub CI alone does not satisfy this.
+- Announce clearly when the first genuinely usable end-to-end version is ready, with what works and what remains.
+
+### Verified frontend progress — 2026-12-25
+
+- `frontend/package-lock.json` was generated by Node 22 / npm 10.9.9 on GitHub Actions and committed to the feature branch. The first bootstrap attempt exposed a workflow bug: `git diff` alone does not detect an untracked lockfile; the corrected job stages the file before checking the staged diff.
+- The lockfile now includes pinned Playwright browser-test dependencies. `.github/workflows/tests.yml` uses deterministic `npm ci` and has a Chromium browser-test job. Temporary lockfile-generation workflows were removed after successful use.
+- Successful verification on the lockfile-refresh job: clean `npm ci`, TypeScript checks, all **74** frontend unit tests, production build, Chromium installation and **2/2** browser tests. The browser tests covered authenticated navigation across all ten routes, hash back/forward, and visible login errors. API calls were mocked; no provider calls were made.
+- Final PR-head CI run **51804982729** completed successfully across the React frontend, Chromium browser suite, and Python 3.10/3.11/3.12 matrix. EnvFix action run **51804982699** also passed.
+- The browser test exposed and led to a fix for the default `AuthClient` fetch binding: call `globalThis.fetch(...)` rather than invoking an unbound browser `fetch` reference. This previously caused browser login to fail with `Illegal invocation`.
+- `frontend/README.md` now documents reproducible installation, browser-test commands and current workflow capabilities; the stale statement that schedules/webhooks/graph execution were unavailable was corrected. `docs/ROADMAP.md` records initial browser smoke coverage.
+- Initial route/source audit confirms ten route definitions and nine feature-page server-render smoke tests; Overview is represented in the route catalog but is not covered by a feature-page render test. The initial browser suite validates navigation/auth error handling, not feature API interactions or backend authorization.
+- Audit gaps remain: browser-level auth/session/workspace and feature critical journeys; real API/permission boundary coverage; deeper per-feature UX refinement; async state-update guards on unmount in some page refresh flows; production parity and rollback validation.
+- PR #91 remains open, draft and unmerged. Its latest head at this update is `0e2f93303a2570bbaccfa2494836ea46186a38d7`.
+
+### Next action
+
+Continue the route-by-route audit and expand Playwright coverage from navigation smoke tests into real mocked feature journeys, workspace switching, permission-denied behavior and free-only no-paid-fallback UI. Verify the standard CI matrix on the latest PR head. Do not start Planner–Executor–Verifier yet.
+
+---
+
 ## Current verified frontend migration status
 
 - PR #81 merged at `5c18f51c8e85ee98a005e138cd4c9ba9e8071121`; Tools & Access, Evaluations and Workspace Settings React routes are merged. Pre-merge Tests and EnvFix action passed; post-merge Tests run `51751220621` passed across Python 3.10/3.11/3.12 and frontend.
