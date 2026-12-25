@@ -89,6 +89,21 @@ def _connection_response(connection: models.ProviderConnection) -> dict:
 
 
 
+def _provider_model_is_available(provider: str, default_model: str, model_ids: list[str]) -> bool:
+    """Match provider model IDs without discarding OpenRouter vendor namespaces."""
+    if provider == "openrouter":
+        # OpenRouter IDs are namespaced (for example, vendor/model:free).
+        # Keep the full ID: comparing only the final path segment causes false negatives.
+        return default_model in set(model_ids)
+
+    if provider == "gemini":
+        target = default_model.removeprefix("models/")
+        available = {value.removeprefix("models/") for value in model_ids}
+        return target in available
+
+    return default_model in set(model_ids)
+
+
 async def _fetch_provider_models(provider: str, api_key: str) -> dict:
     """Validate a saved key using a bounded, non-generative model-list request."""
     endpoints = {
@@ -170,9 +185,9 @@ async def test_provider_connection(
         if connection.provider == "openrouter" and connection.default_model == "openrouter/free":
             model_available = None
         else:
-            target = connection.default_model.removeprefix("models/")
-            available = {value.removeprefix("models/").split("/")[-1] for value in model_ids}
-            model_available = target in available
+            model_available = _provider_model_is_available(
+                connection.provider, connection.default_model, model_ids
+            )
             if not model_available:
                 status_value = "model_not_found"
     else:
