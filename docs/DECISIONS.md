@@ -239,3 +239,12 @@ Update this file when a durable decision changes.
 - Installing a publication copies the exact digest/version into the target workspace, disabled and pending review. Capability approvals and reviewer identity are reset; the target workspace must independently review and grant capabilities.
 - Withdrawal prevents future discovery and installs but does not remotely modify or delete existing workspace copies.
 - Marketplace publication is not a safety, ownership, licensing, or quality certification. Personal-only private visibility, publisher verification, moderation, abuse reporting, ratings, and licensing enforcement remain future work.
+
+
+
+## Personal-only private skill listings (2026-12-25)
+
+- A skill creator may mark their own reviewed, enabled immutable version as private; workspace admins may also manage private visibility.
+- Private listings are visible only to the publishing user in workspace discovery and preview. They are excluded from the public catalog and cannot be installed by another workspace.
+- Private visibility does not require a public-sharing rights attestation because no other user is granted discovery access. Workspace/public sharing retains the explicit rights acknowledgement and workspace-admin gate.
+- Private visibility is an access-control boundary, not encryption from workspace operators or a guarantee against copying content elsewhere.
