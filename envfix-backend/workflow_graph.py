@@ -1,4 +1,5 @@
 """Typed, bounded validation for visual agent workflow definitions."""
+import json
 import re
 from collections import defaultdict, deque
 
@@ -7,12 +8,33 @@ MAX_NODES = 24
 MAX_EDGES = 48
 NODE_TYPES = {"trigger.manual", "trigger.schedule", "trigger.webhook", "agent.execute", "condition", "approval"}
 NODE_ID = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$")
+CONDITION_RE = re.compile(r'^(content|status)\s+(contains|equals|not_equals)\s+("(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?)$')
+
+
+def evaluate_condition(expression, output):
+    """Evaluate a deliberately small comparison language; never eval model-authored text."""
+    if not isinstance(expression, str) or len(expression) > 2000:
+        raise ValueError("Condition expression must be bounded text")
+    match = CONDITION_RE.fullmatch(expression.strip())
+    if not match:
+        raise ValueError('Use: content contains "text", content equals "text", or status equals "completed".')
+    field, operator, literal = match.groups()
+    try:
+        expected = json.loads(literal)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Condition comparison value must be a JSON scalar") from exc
+    actual = output.get(field) if isinstance(output, dict) else None
+    if operator == "contains":
+        return isinstance(actual, str) and isinstance(expected, str) and expected in actual
+    return actual == expected if operator == "equals" else actual != expected
+
 
 def default_graph():
     return {"version": GRAPH_VERSION, "nodes": [
         {"id": "trigger", "type": "trigger.manual", "label": "Manual trigger", "config": {}},
-        {"id": "agent", "type": "agent.execute", "label": "Run agent", "config": {"instruction": "Execute the saved workflow goal."}},
+        {"id": "agent", "type": "agent.execute", "label": "Run agent", "config": {}},
     ], "edges": [{"source": "trigger", "target": "agent", "label": ""}]}
+
 
 def validate_graph(graph):
     if not isinstance(graph, dict) or set(graph) - {"version", "nodes", "edges"}:
@@ -44,9 +66,12 @@ def validate_graph(graph):
             if isinstance(value, str) and len(value) > 2000:
                 raise ValueError("Node config text cannot exceed 2,000 characters.")
         clean = {"id": node_id, "type": kind, "label": label.strip(), "config": config}
-        by_id[node_id] = clean; clean_nodes.append(clean)
-        if kind.startswith("trigger."): triggers.append(node_id)
-        if kind == "agent.execute": agents.append(node_id)
+        by_id[node_id] = clean
+        clean_nodes.append(clean)
+        if kind.startswith("trigger."):
+            triggers.append(node_id)
+        if kind == "agent.execute":
+            agents.append(node_id)
     if len(triggers) != 1 or not agents:
         raise ValueError("A graph needs exactly one trigger and at least one agent node.")
     adjacency, indegree, pairs, clean_edges = defaultdict(list), {key: 0 for key in by_id}, set(), []
@@ -61,21 +86,42 @@ def validate_graph(graph):
         label = edge.get("label", "")
         if not isinstance(label, str) or len(label) > 40:
             raise ValueError("Connection labels cannot exceed 40 characters.")
-        pairs.add((source, target)); adjacency[source].append(target); indegree[target] += 1
+        pairs.add((source, target))
+        adjacency[source].append(target)
+        indegree[target] += 1
         clean_edges.append({"source": source, "target": target, "label": label})
-    queue = deque(key for key, degree in indegree.items() if degree == 0); visited = []
+    queue = deque(key for key, degree in indegree.items() if degree == 0)
+    visited = []
     while queue:
-        current = queue.popleft(); visited.append(current)
+        current = queue.popleft()
+        visited.append(current)
         for target in adjacency[current]:
             indegree[target] -= 1
-            if indegree[target] == 0: queue.append(target)
+            if indegree[target] == 0:
+                queue.append(target)
     if len(visited) != len(by_id):
         raise ValueError("Workflow connections must not contain cycles.")
     reachable, queue = set(), deque([triggers[0]])
     while queue:
         current = queue.popleft()
-        if current in reachable: continue
-        reachable.add(current); queue.extend(adjacency[current])
+        if current in reachable:
+            continue
+        reachable.add(current)
+        queue.extend(adjacency[current])
     if reachable != set(by_id):
         raise ValueError("Every node must be reachable from the workflow trigger.")
+    for node in clean_nodes:
+        if node["type"] == "condition":
+            expression = node["config"].get("expression")
+            if not isinstance(expression, str) or not CONDITION_RE.fullmatch(expression.strip()):
+                raise ValueError('Condition nodes need a supported expression, e.g. content contains "success".')
+            incoming = [edge for edge in clean_edges if edge["target"] == node["id"]]
+            if len(incoming) != 1:
+                raise ValueError("Condition nodes need exactly one incoming connection.")
+            branches = sorted(edge["label"] for edge in clean_edges if edge["source"] == node["id"])
+            if branches != ["false", "true"]:
+                raise ValueError("Condition nodes need exactly one true and one false outgoing connection.")
+    encoded = json.dumps({"version": GRAPH_VERSION, "nodes": clean_nodes, "edges": clean_edges}, ensure_ascii=False, allow_nan=False)
+    if len(encoded.encode("utf-8")) > 6 * 1024:
+        raise ValueError("Workflow graph definition must be 6 KiB or smaller.")
     return {"version": GRAPH_VERSION, "nodes": clean_nodes, "edges": clean_edges}

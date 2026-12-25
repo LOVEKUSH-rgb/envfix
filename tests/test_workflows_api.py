@@ -78,6 +78,8 @@ def test_workflow_create_list_and_manual_run_is_idempotent(workflow_client):
         assert db.query(models.AgentTask).filter(models.AgentTask.workspace_id == workspace_id).count() == 1
         task = db.query(models.AgentTask).filter(models.AgentTask.id == first.json()["task_id"]).one()
         assert task.context_json["workflow_id"] == workflow["id"]
+        assert task.context_json["workflow_graph"]["version"] == 1
+        assert task.context_json["workflow_graph_revision"] == 1
         assert task.context_json["workflow_run_id"] == first.json()["id"]
     history = client.get(run_url,headers=headers)
     assert history.status_code == 200 and len(history.json()) == 1
@@ -200,6 +202,8 @@ def test_due_schedule_creates_one_durable_agent_task(workflow_client):
         assert runs[0].status == "queued"
         assert runs[0].task_id == tasks[0].id
         assert tasks[0].context_json["trigger"] == "schedule"
+        assert tasks[0].context_json["workflow_graph"]["version"] == 1
+        assert tasks[0].context_json["workflow_graph_revision"] == 1
         assert tasks[0].context_json["workflow_run_id"] == runs[0].id
         assert schedule.next_run_at.replace(tzinfo=timezone.utc) > datetime.now(timezone.utc)
         assert schedule.last_run_at is not None

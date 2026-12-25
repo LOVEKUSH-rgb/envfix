@@ -28,7 +28,7 @@ export default function WorkflowsWorkspace({auth,workspaceId,role}:{auth:AuthCli
  if(!workspaceId)return <div className="wf-panel">Select a workspace to continue.</div>;
  return <div className="wf-workspace">
   <header className="wf-heading"><div><h2>Reusable agent workflows</h2><p>Save a reviewed task configuration once, launch repeat runs, and inspect the durable agent execution behind each run.</p></div><button className="wf-secondary" disabled={busy} onClick={()=>void act(refresh,"Workflows refreshed.")}>Refresh</button></header>
-  <div className="wf-notice">Manual and recurring runs enter the existing durable Agent queue, so worker leases, cancellation, checkpoints, approvals and free-only enforcement remain in effect. Schedules are bounded to 15 minutes through 30 days. Webhook triggers support one-time secrets, replay-window checks and delivery deduplication. Visual graph nodes are not enabled yet.</div>
+  <div className="wf-notice">Manual and recurring runs enter the existing durable Agent queue, so worker leases, cancellation, checkpoints, approvals and free-only enforcement remain in effect. Schedules are bounded to 15 minutes through 30 days. Webhook triggers support one-time secrets, replay-window checks and delivery deduplication. Manual, scheduled and webhook runs execute the saved graph revision with durable node checkpoints and explicit approval gates.</div>
   {error&&<p className="wf-error" role="alert">{error}</p>}{notice&&<p className="wf-success" role="status">{notice}</p>}
   <div className="wf-layout">
    <section className="wf-panel"><div className="wf-panel-title"><h3>Saved workflows</h3><span>{workflows.length}</span></div>

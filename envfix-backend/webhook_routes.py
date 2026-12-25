@@ -19,6 +19,7 @@ from webhook_models import AgentWorkflowWebhook, AgentWorkflowWebhookDelivery
 from auth_routes import current_user
 from database import get_db
 from execution_routes import TaskCreate, create_task
+from workflow_graph import default_graph
 
 router = APIRouter(tags=["workflow webhooks"])
 EVENT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,119}$")
@@ -289,7 +290,10 @@ async def receive_webhook(
     task_payload = TaskCreate(
         title=workflow.name, goal=workflow.goal,
         context={"workflow_id": workflow.id, "workflow_run_id": run_id,
-                 "trigger": "webhook", "webhook_event": {"id": event_id, "type": event_type, "payload": payload}},
+                 "trigger": "webhook", "webhook_event": {"id": event_id, "type": event_type, "payload": payload},
+                 "workflow_graph": workflow.graph_json or default_graph(),
+                 "workflow_graph_run": True,
+                 "workflow_graph_revision": workflow.graph_revision or 1},
         orchestration_enabled=workflow.orchestration_enabled, memory_enabled=workflow.memory_enabled,
         auto_route=False, free_only=workflow.free_only, model=workflow.model_override,
         provider_connection_id=workflow.provider_connection_id, skill_package_id=workflow.skill_package_id,

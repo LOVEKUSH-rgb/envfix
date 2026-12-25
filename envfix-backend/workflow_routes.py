@@ -237,7 +237,10 @@ def run_workflow(
     task_payload = TaskCreate(
         title=item.name,
         goal=item.goal,
-        context={"workflow_id": item.id, "workflow_run_id": run_id},
+        context={"workflow_id": item.id, "workflow_run_id": run_id,
+                 "workflow_graph": item.graph_json or __import__("workflow_graph").default_graph(),
+                 "workflow_graph_run": True,
+                 "workflow_graph_revision": item.graph_revision or 1},
         orchestration_enabled=item.orchestration_enabled,
         memory_enabled=item.memory_enabled,
         auto_route=False,

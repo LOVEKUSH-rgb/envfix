@@ -38,6 +38,7 @@ Update this file when a durable decision changes.
 - Tool permissions are workspace-scoped and least-privilege.
 - Destructive/external side effects require explicit approval and audit.
 - Agent execution should be bounded, cancellable, resumable, and observable.
+- Visual workflow graphs execute as bounded DAGs inside one durable AgentTask lease. Graph definitions are snapshotted at trigger time; completed nodes and agent model/tool results are checkpointed immutably. Conditions use a tiny non-evaluating comparison grammar, approval nodes reuse task-bound human approvals, and all downstream model calls retain the original provider/free-only/spend policies.
 
 ## Project memory
 

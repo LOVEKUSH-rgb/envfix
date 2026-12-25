@@ -40,10 +40,14 @@ def _submit_pending_schedule_runs(db):
             db.commit()
             continue
         digest = hashlib.sha256((workflow.id + ":" + run.idempotency_key).encode("utf-8")).hexdigest()[:48]
+        from workflow_graph import default_graph
         payload = TaskCreate(
             title=workflow.name,
             goal=workflow.goal,
-            context={"workflow_id": workflow.id, "workflow_run_id": run.id, "trigger": "schedule"},
+            context={"workflow_id": workflow.id, "workflow_run_id": run.id, "trigger": "schedule",
+                     "workflow_graph": workflow.graph_json or default_graph(),
+                     "workflow_graph_run": True,
+                     "workflow_graph_revision": workflow.graph_revision or 1},
             orchestration_enabled=workflow.orchestration_enabled,
             memory_enabled=workflow.memory_enabled,
             auto_route=False,
