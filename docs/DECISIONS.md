@@ -281,3 +281,13 @@ Update this file when a durable decision changes.
 - Local inference remains an asynchronous request to a paired outbound-connected device; the UI polls bounded request status and does not claim hosted cost or local electricity cost.
 - Chat messages and model responses are rendered as plain text. The React migration does not execute model output or import untrusted content as code.
 - The static production entry point remains unchanged until all feature migrations, browser-level critical-flow tests, and rollback checks are complete.
+
+
+## React durable Agents workspace (2026-12-25)
+
+- The React Agents page calls the existing workspace-scoped task, provider, skill, project, checkpoint, approval, cancellation, and retry APIs; it does not introduce a parallel task backend.
+- Task creation sends a fresh idempotency key and preserves the backend contract for provider selection, auto-routing, free-only mode, budget estimates, step bounds, memory, orchestration, skill selection, and optional project context.
+- Free-only tasks require an explicitly selected OpenRouter connection; the UI blocks automatic routing in this mode and the backend remains authoritative for live zero-price verification and no-paid-fallback enforcement.
+- Task status polling is bounded to a five-second interval while the page is visible. Task events and checkpoints are read from the existing durable records; the UI does not infer completion from a queued response.
+- Approval decisions display the exact requested action arguments and call the task-bound approval endpoint. Workspace membership, task ownership, admin role, immutable approval decisions, and tool grants remain enforced by the backend.
+- The React Agents page is not a production cutover. Preserve the static frontend until remaining feature migrations and browser-level critical-flow/security tests are complete.

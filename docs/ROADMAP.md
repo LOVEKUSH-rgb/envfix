@@ -18,8 +18,10 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Add regression coverage for pending invitation acceptance and safe query-parameter cleanup; guard async workspace state updates after unmount.
 - [ ] Add component/browser-level auth and workspace critical-flow tests before production cutover.
 - [ ] Migrate remaining feature pages incrementally with API parity and component-level tests.
-- [ ] Add persistent React AI Chat with private conversation CRUD, unified model selection, direct cloud generation, strict OpenRouter free-only routing, and queued local Ollama inference (active milestone).
-- [ ] Add browser-level critical-flow coverage and switch the local production entry point only after parity and rollback checks pass.
+- [x] Add persistent React AI Chat with private conversation CRUD, unified model selection, direct cloud generation, strict OpenRouter free-only routing, and queued local Ollama inference (PR #76 merged; post-merge CI passed).
+- [x] Migrate durable agent task creation and control center into React: provider/skill/project selection, bounded routing and memory options, status history, cancellation/retry, approvals, execution events, and checkpoint inspection (PR #77 pending CI).
+- [ ] Add component/browser-level critical-flow coverage across authentication, chat, agents, and workspace authorization.
+- [ ] Switch the local production entry point only after feature parity, security checks, and rollback validation pass.
 
 ## Phase 0 — First usable local release
 
