@@ -291,7 +291,7 @@ test("project changes remain proposals until reviewed and approved", async ({ pa
   await signIn(page);
   await page.getByRole("link", { name: "Projects", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Project workspace" })).toBeVisible();
-  await page.getByRole("button", { name: /README\\.md/ }).click();
+  await page.getByRole("button", { name: /README\.md/ }).click();
   await expect(page.locator("pre.project-code").first()).toContainText("Original text.");
 
   await page.getByText("Propose an edit", { exact: true }).click();
