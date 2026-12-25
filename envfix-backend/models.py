@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, JSON, UniqueConstraint, Float, Text
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, JSON, UniqueConstraint, Float, Text, Index, text
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from database import Base
@@ -223,6 +223,12 @@ class SkillPackage(Base):
     __tablename__ = "skill_packages"
     __table_args__ = (
         UniqueConstraint("workspace_id", "slug", "version", name="uq_skill_workspace_slug_version"),
+        Index(
+            "uq_skill_one_active_version_per_workspace_slug",
+            "workspace_id", "slug", unique=True,
+            sqlite_where=text("enabled = 1"),
+            postgresql_where=text("enabled IS TRUE"),
+        ),
     )
 
     id = Column(String(36), primary_key=True)

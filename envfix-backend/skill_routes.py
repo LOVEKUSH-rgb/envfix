@@ -597,6 +597,7 @@ def enable_skill(
     db: Session = Depends(get_db),
     user: models.User = Depends(current_user),
 ):
+    """Activate one immutable version; activating an older version is a safe rollback."""
     _require_workspace_admin(db, workspace_id, user)
     if not payload.acknowledge_untrusted:
         raise HTTPException(
@@ -609,10 +610,59 @@ def enable_skill(
             status_code=409,
             detail="This package contains high-risk instruction indicators. Remove or revise the flagged content and re-import it before enabling.",
         )
+
+    # Serialize activations for this workspace on databases that support row
+    # locks. A partial unique index below is the final cross-process invariant.
+    db.query(models.Organization.id).filter(
+        models.Organization.id == workspace_id
+    ).with_for_update().first()
+
+    active_siblings = db.query(models.SkillPackage).filter(
+        models.SkillPackage.workspace_id == workspace_id,
+        models.SkillPackage.slug == skill.slug,
+        models.SkillPackage.enabled.is_(True),
+        models.SkillPackage.id != skill.id,
+    ).order_by(models.SkillPackage.created_at.desc(), models.SkillPackage.id.desc()).all()
+
+    if active_siblings:
+        # Execute the deactivation UPDATE before setting the target active so
+        # the partial unique index is respected on both SQLite and PostgreSQL.
+        db.query(models.SkillPackage).filter(
+            models.SkillPackage.workspace_id == workspace_id,
+            models.SkillPackage.slug == skill.slug,
+            models.SkillPackage.enabled.is_(True),
+            models.SkillPackage.id != skill.id,
+        ).update(
+            {"enabled": False, "review_status": "disabled"},
+            synchronize_session=False,
+        )
+        for previous in active_siblings:
+            _record_skill_event(
+                db, workspace_id, previous.id, user.id,
+                "deactivated_for_version_activation",
+                f"Deactivated {previous.slug} v{previous.version} after another version was activated",
+                {"version": previous.version, "activated_skill_id": skill.id, "activated_version": skill.version},
+            )
+
     skill.enabled = True
     skill.review_status = "acknowledged_untrusted"
-    _record_skill_event(db, workspace_id, skill.id, user.id, "enabled", f"Enabled skill {skill.slug}", {"version": skill.version})
-    db.commit()
+    _record_skill_event(
+        db, workspace_id, skill.id, user.id, "enabled",
+        f"Activated skill {skill.slug} v{skill.version}",
+        {
+            "version": skill.version,
+            "activation_type": "version_switch" if active_siblings else "initial_activation",
+            "deactivated_skill_ids": [previous.id for previous in active_siblings],
+        },
+    )
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Another skill version was activated concurrently. Refresh the skill list and retry.",
+        ) from exc
     db.refresh(skill)
     return _skill_summary(skill)
 
