@@ -35,12 +35,26 @@ export default function App() {
   const workspaces = overview?.workspaces ?? [];
   const currentRoute = workspaceRoutes.find((route) => route.id === activeRoute) ?? workspaceRoutes[0];
 
-  async function loadWorkspace(sessionUser?: AuthUser, isCurrent: () => boolean = () => mountedRef.current) {
-    const [me, data] = await Promise.all([sessionUser ? Promise.resolve({ user: sessionUser }) : client.me(), client.overview()]);
+  async function loadWorkspace(isCurrent: () => boolean = () => mountedRef.current) {
+    // Authentication and the optional dashboard summary are separate failure
+    // domains. A transient overview outage must not invalidate a good session.
+    const me = await client.me();
     if (!isCurrent()) return;
-    setUser(me.user); setOverview(data);
-    setActiveWorkspace((current) => isCurrent() ? current || String(data.workspaces?.[0]?.id ?? "") : current);
+    setUser(me.user);
+    setOverview({ workspaces: me.workspaces ?? [] });
+    setActiveWorkspace((current) => isCurrent() ? current || String(me.workspaces?.[0]?.id ?? "") : current);
     setStatus("signed-in");
+    try {
+      const data = await client.overview();
+      if (!isCurrent()) return;
+      setOverview(data);
+      setActiveWorkspace((current) => isCurrent()
+        ? current || String(data.workspaces?.[0]?.id ?? me.workspaces?.[0]?.id ?? "")
+        : current);
+    } catch (error) {
+      if (isCurrent()) setNotice("Your session is active, but the workspace summary could not be loaded. "
+        + (error instanceof Error ? error.message : "Please refresh to try again."));
+    }
   }
 
   useEffect(() => {
@@ -63,7 +77,7 @@ export default function App() {
       } else if (resetToken && isCurrent()) setMode("reset");
       if (client.token) {
         try {
-          await loadWorkspace(undefined, isCurrent);
+          await loadWorkspace(isCurrent);
         } catch {
           if (!isCurrent()) return;
           client.clearSession();
@@ -97,7 +111,7 @@ export default function App() {
       },
     });
     if (accepted && isCurrent()) {
-      try { await loadWorkspace(undefined, isCurrent); }
+      try { await loadWorkspace(isCurrent); }
       catch {
         if (!isCurrent()) return accepted;
         if (!client.token) { setUser(null); setOverview(null); setActiveWorkspace(""); setStatus("signed-out"); }
@@ -126,7 +140,7 @@ export default function App() {
           : await client.login(email, password);
         if (!mountedRef.current) return;
         if ("verification_required" in result) { setNotice(result.message); return; }
-        await loadWorkspace(result.user);
+        await loadWorkspace();
         await acceptInviteIfPresent();
       }
     } catch (error) {
@@ -200,7 +214,7 @@ export default function App() {
           </div>
           <div className="workspace-list">{workspaces.map((workspace) => <article className="feature-card" key={workspace.id}><h3>{workspace.name}</h3><p>Role: {workspace.role} · {workspace.teams?.length ?? 0} team(s)</p></article>)}</div>
           {!workspaces.length && <p className="muted">No workspaces are currently associated with this account.</p>}
-        </div> : activeRoute === "chat" ? <ChatWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : activeRoute === "agents" ? <AgentsWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : activeRoute === "skills" ? <SkillsWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : activeRoute === "projects" ? <ProjectsWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : activeRoute === "models" ? <ModelsWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : activeRoute === "tools" ? <GovernanceWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} section="tools" role={workspaces.find(w => String(w.id) === activeWorkspace)?.role ?? "member"} onWorkspaceCreated={() => loadWorkspace(user ?? undefined)} /> : activeRoute === "evaluations" ? <GovernanceWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} section="evaluations" role={workspaces.find(w => String(w.id) === activeWorkspace)?.role ?? "member"} onWorkspaceCreated={() => loadWorkspace(user ?? undefined)} /> : activeRoute === "settings" ? <GovernanceWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} section="settings" role={workspaces.find(w => String(w.id) === activeWorkspace)?.role ?? "member"} onWorkspaceCreated={() => loadWorkspace(user ?? undefined)} /> : activeRoute === "workflows" ? <WorkflowsWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} role={workspaces.find(w => String(w.id) === activeWorkspace)?.role ?? "member"} /> : <div className="feature-placeholder"><div className="placeholder-icon">✳</div><h2>{currentRoute.label} is ready for its feature migration</h2><p>{currentRoute.purpose}</p><p className="muted">The existing production feature remains available in the current EnvFix application.</p><a className="back-link" href={hashForRoute("overview")}>← Back to overview</a></div>}
+        </div> : activeRoute === "chat" ? <ChatWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : activeRoute === "agents" ? <AgentsWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : activeRoute === "skills" ? <SkillsWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : activeRoute === "projects" ? <ProjectsWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : activeRoute === "models" ? <ModelsWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} /> : activeRoute === "tools" ? <GovernanceWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} section="tools" role={workspaces.find(w => String(w.id) === activeWorkspace)?.role ?? "member"} onWorkspaceCreated={() => loadWorkspace()} /> : activeRoute === "evaluations" ? <GovernanceWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} section="evaluations" role={workspaces.find(w => String(w.id) === activeWorkspace)?.role ?? "member"} onWorkspaceCreated={() => loadWorkspace()} /> : activeRoute === "settings" ? <GovernanceWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} section="settings" role={workspaces.find(w => String(w.id) === activeWorkspace)?.role ?? "member"} onWorkspaceCreated={() => loadWorkspace()} /> : activeRoute === "workflows" ? <WorkflowsWorkspace key={activeWorkspace} auth={client} workspaceId={activeWorkspace} role={workspaces.find(w => String(w.id) === activeWorkspace)?.role ?? "member"} /> : <div className="feature-placeholder"><div className="placeholder-icon">✳</div><h2>{currentRoute.label} is ready for its feature migration</h2><p>{currentRoute.purpose}</p><p className="muted">The existing production feature remains available in the current EnvFix application.</p><a className="back-link" href={hashForRoute("overview")}>← Back to overview</a></div>}
       </section>
     </main>
   </div>;
