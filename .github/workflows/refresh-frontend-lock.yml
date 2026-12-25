@@ -9,6 +9,7 @@ on:
       - "frontend/package-lock.json"
       - "frontend/e2e/**"
       - "frontend/playwright.config.ts"
+      - "frontend/src/app/auth-client.ts"
       - ".github/workflows/refresh-frontend-lock.yml"
 
 permissions:
