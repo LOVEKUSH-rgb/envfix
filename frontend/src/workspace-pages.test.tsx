@@ -33,7 +33,7 @@ describe("React workspace route rendering", () => {
 
   it.each(featurePages)("renders the %s feature page without browser globals", (heading, page) => {
     const markup = renderToStaticMarkup(page);
-    expect(markup).toContain(heading);
+    expect(markup).toContain(heading.replaceAll("&", "&amp;"));
     expect(markup.length).toBeGreaterThan(100);
     expect(markup).not.toContain("<script");
     expect(markup).not.toContain("<iframe");
