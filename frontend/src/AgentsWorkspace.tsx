@@ -41,7 +41,7 @@ export default function AgentsWorkspace({ auth, workspaceId }: { auth: AuthClien
   const [orchestration, setOrchestration] = useState(false);
   const [routing, setRouting] = useState<"cost_optimized" | "balanced" | "quality_first">("cost_optimized");
 
-  const refresh = useCallback(async (keepSelection = true) => {
+  const refresh = useCallback(async (keepSelection = true, announce = true) => {
     if (!workspaceId) return;
     try {
       const [taskRows, providerRows, skillRows, projectRows] = await Promise.all([
@@ -53,7 +53,7 @@ export default function AgentsWorkspace({ auth, workspaceId }: { auth: AuthClien
       if (!keepSelection || !selectedId || !taskRows.some((row) => row.id === selectedId)) {
         const next = taskRows[0]?.id || ""; setSelectedId(next);
       }
-      setNotice("Agent workspace refreshed.");
+      if (announce) setNotice("Agent workspace refreshed.");
     } catch (error) { if (alive.current) setNotice(error instanceof Error ? error.message : "Could not load agent workspace."); }
   }, [api, workspaceId, selectedId]);
 
@@ -72,10 +72,13 @@ export default function AgentsWorkspace({ auth, workspaceId }: { auth: AuthClien
     alive.current = true;
     void refresh(false);
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh(true);
+      if (document.visibilityState === "visible") {
+        void refresh(true, false);
+        if (selectedId) void loadDetail(selectedId);
+      }
     }, 5000);
     return () => { alive.current = false; window.clearInterval(timer); };
-  }, [refresh]);
+  }, [refresh, loadDetail, selectedId]);
   useEffect(() => { void loadDetail(selectedId); }, [loadDetail, selectedId]);
 
   async function createTask(event: FormEvent<HTMLFormElement>) {
