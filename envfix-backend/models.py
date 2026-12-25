@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, JSON, UniqueConstraint, Float, Text, Index, text
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, JSON, UniqueConstraint, Float, Text, Index, CheckConstraint, text
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from database import Base
@@ -251,6 +251,28 @@ class SkillPackage(Base):
     capability_reviewed_at = Column(DateTime(timezone=True), nullable=True)
     review_status = Column(String(32), nullable=False, default="pending_review")
     enabled = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class SkillPublication(Base):
+    """A workspace-only or public listing for one immutable skill package version."""
+    __tablename__ = "skill_publications"
+    __table_args__ = (
+        CheckConstraint("visibility IN ('workspace', 'public')", name="ck_skill_publication_visibility"),
+        CheckConstraint("status IN ('published', 'withdrawn')", name="ck_skill_publication_status"),
+        UniqueConstraint("skill_id", name="uq_skill_publication_skill"),
+        Index("ix_skill_publications_visibility_status", "visibility", "status"),
+        Index("ix_skill_publications_workspace_status", "workspace_id", "status"),
+    )
+
+    id = Column(String(36), primary_key=True)
+    skill_id = Column(String(36), ForeignKey("skill_packages.id", ondelete="CASCADE"), nullable=False, index=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    published_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    visibility = Column(String(16), nullable=False, default="workspace")
+    status = Column(String(16), nullable=False, default="published", index=True)
+    published_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 

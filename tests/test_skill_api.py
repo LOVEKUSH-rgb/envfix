@@ -508,3 +508,128 @@ def test_wasm_execution_input_rejects_secret_fields(client):
     workspace_id = account["workspace"]["id"]
     response = client.post(f"/api/workspaces/{workspace_id}/skills/not-found/execute", headers=headers, json={"input": {"api_key": "never"}})
     assert response.status_code == 422
+
+
+def test_public_skill_marketplace_publish_preview_install_and_withdraw(client):
+    owner, owner_headers = register(client, "marketplace-publisher@example.com")
+    source_workspace = owner["workspace"]["id"]
+    imported = import_skill(client, source_workspace, owner_headers).json()
+
+    premature = client.post(
+        f"/api/workspaces/{source_workspace}/skills/{imported['id']}/publish",
+        headers=owner_headers, json={"visibility": "public"},
+    )
+    assert premature.status_code == 409
+
+    enabled = client.post(
+        f"/api/workspaces/{source_workspace}/skills/{imported['id']}/enable",
+        headers=owner_headers, json={"acknowledge_untrusted": True},
+    )
+    assert enabled.status_code == 200, enabled.text
+
+    unacknowledged = client.post(
+        f"/api/workspaces/{source_workspace}/skills/{imported['id']}/publish",
+        headers=owner_headers, json={"visibility": "public"},
+    )
+    assert unacknowledged.status_code == 400
+
+    published = client.post(
+        f"/api/workspaces/{source_workspace}/skills/{imported['id']}/publish",
+        headers=owner_headers, json={"visibility": "public", "acknowledge_rights": True},
+    )
+    assert published.status_code == 201, published.text
+    publication = published.json()
+    assert publication["visibility"] == "public"
+    assert publication["sha256_digest"] == imported["sha256_digest"]
+    audit = client.get(f"/api/workspaces/{source_workspace}/skills/audit", headers=owner_headers)
+    published_event = next(event for event in audit.json() if event["event_type"] == "published")
+    assert published_event["metadata"]["rights_acknowledged"] is True
+
+    catalog = client.get("/api/skills/marketplace")
+    assert catalog.status_code == 200
+    assert any(item["id"] == publication["id"] for item in catalog.json())
+    assert all("files" not in item for item in catalog.json())
+    detail = client.get(f"/api/skills/marketplace/{publication['id']}")
+    assert detail.status_code == 200
+    assert "Research Helper" in detail.json()["skill_md_preview"]
+    assert detail.json()["trust_notice"]
+
+    installer, installer_headers = register(client, "marketplace-installer@example.com")
+    target_workspace = installer["workspace"]["id"]
+    installed = client.post(
+        f"/api/workspaces/{target_workspace}/skills/install/marketplace/{publication['id']}",
+        headers=installer_headers,
+    )
+    assert installed.status_code == 201, installed.text
+    clone = installed.json()
+    assert clone["source_type"] == "marketplace"
+    assert clone["enabled"] is False
+    assert clone["review_status"] == "pending_review"
+    assert clone["approved_capabilities"] == []
+    assert clone["sha256_digest"] == imported["sha256_digest"]
+
+    duplicate = client.post(
+        f"/api/workspaces/{target_workspace}/skills/install/marketplace/{publication['id']}",
+        headers=installer_headers,
+    )
+    assert duplicate.status_code == 409
+
+    withdrawn = client.delete(
+        f"/api/workspaces/{source_workspace}/skills/{imported['id']}/publish",
+        headers=owner_headers,
+    )
+    assert withdrawn.status_code == 200
+    assert all(item["id"] != publication["id"] for item in client.get("/api/skills/marketplace").json())
+    unavailable = client.post(
+        f"/api/workspaces/{target_workspace}/skills/install/marketplace/{publication['id']}",
+        headers=installer_headers,
+    )
+    assert unavailable.status_code == 404
+
+
+def test_workspace_skill_sharing_is_scoped_and_not_public_by_default(client):
+    owner, owner_headers = register(client, "workspace-share-owner@example.com")
+    source_workspace = owner["workspace"]["id"]
+    imported = import_skill(client, source_workspace, owner_headers).json()
+    enabled = client.post(
+        f"/api/workspaces/{source_workspace}/skills/{imported['id']}/enable",
+        headers=owner_headers, json={"acknowledge_untrusted": True},
+    )
+    assert enabled.status_code == 200
+
+    shared = client.post(
+        f"/api/workspaces/{source_workspace}/skills/{imported['id']}/publish",
+        headers=owner_headers, json={"visibility": "workspace", "acknowledge_rights": True},
+    )
+    assert shared.status_code == 201
+    publication_id = shared.json()["id"]
+    assert all(item["id"] != publication_id for item in client.get("/api/skills/marketplace").json())
+
+    workspace_catalog = client.get(
+        f"/api/workspaces/{source_workspace}/skills/marketplace", headers=owner_headers,
+    )
+    assert any(item["id"] == publication_id for item in workspace_catalog.json())
+    preview = client.get(
+        f"/api/workspaces/{source_workspace}/skills/marketplace/{publication_id}",
+        headers=owner_headers,
+    )
+    assert preview.status_code == 200
+    assert "Research Helper" in preview.json()["skill_md_preview"]
+
+    outsider, outsider_headers = register(client, "workspace-share-outsider@example.com")
+    outsider_workspace = outsider["workspace"]["id"]
+    outsider_catalog = client.get(
+        f"/api/workspaces/{outsider_workspace}/skills/marketplace", headers=outsider_headers,
+    )
+    assert all(item["id"] != publication_id for item in outsider_catalog.json())
+    denied_install = client.post(
+        f"/api/workspaces/{outsider_workspace}/skills/install/marketplace/{publication_id}",
+        headers=outsider_headers,
+    )
+    assert denied_install.status_code == 404
+
+
+def test_marketplace_install_requires_authentication(client):
+    response = client.post("/api/workspaces/1/skills/install/marketplace/not-a-publication")
+    assert response.status_code == 401
+

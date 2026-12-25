@@ -113,7 +113,8 @@ Work Receipts, Cost and Quality Analytics
 - [x] Require explicit acknowledgement that imported package content is untrusted before enabling.
 - [x] Add immutable package version updates; each version is separately reviewed and enabled.
 - [x] Add workspace-scoped version history and append-only lifecycle audit receipts for version creation, enable, disable and delete.
-- [ ] Add a curated marketplace catalog and search across approved sources.
+- [x] Add workspace-only and public marketplace publication/discovery with immutable version provenance and disabled copy-install.
+- [ ] Add curated source moderation, publisher verification, ratings, and licensing policies.
 - [ ] Add runtime skill selection, capability manifests and scoped tool grants.
 - [ ] Add sandboxed execution and skill evaluation before publication.
 

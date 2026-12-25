@@ -312,3 +312,15 @@ These are a continuity index, not a substitute for checking the current implemen
 - The workspace model workbench displays a 30-day summary, daily token trend, provider breakdown and recent request details.
 - Regression tests cover aggregate totals beyond the recent-item limit, period validation and workspace isolation.
 - Hosted API cost is an estimate based on configured or verified token rates; this view does not measure local hardware/electricity costs or provider quota remaining.
+
+
+## Active development milestone: Skill marketplace sharing v1 (PR preparation)
+
+- Added publication records that reference one immutable skill package version and support workspace-only or public visibility.
+- Publishing/withdrawal is workspace owner/admin-only. Publication requires an active version, a readable SKILL.md, no high-risk import flags, and an explicit rights-to-share attestation.
+- Public discovery exposes listing metadata; the preview endpoint returns bounded inert SKILL.md text.
+- Workspace discovery is tenant-scoped and combines public listings with that workspace's own shared listings.
+- Installing copies the exact version/digest into the target workspace, disabled and pending review. Capability approvals and reviewer identity are reset; no approval is inherited.
+- Withdrawal blocks new discovery/installs without changing already-installed copies.
+- Personal-only private visibility, public moderation, publisher verification, ratings, abuse reporting, and licensing enforcement remain future work.
+- Local Windows/Docker validation is intentionally deferred until the owner schedules the broader feature test pass; use GitHub CI and code review during feature development.

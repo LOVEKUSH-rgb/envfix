@@ -6,12 +6,14 @@ package scripts or treats package instructions as trusted system policy.
 import hashlib
 import re
 import uuid
+from datetime import datetime, timezone
 from urllib.parse import quote
-from typing import Optional
+from typing import Optional, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -125,6 +127,12 @@ class GitHubSkillImportRequest(BaseModel):
         if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,128}", value) or ".." in value:
             raise ValueError("ref contains unsupported characters")
         return value
+class SkillPublishRequest(BaseModel):
+    visibility: Literal["workspace", "public"] = "workspace"
+    acknowledge_rights: bool = False
+
+
+
 
 
 def _require_workspace_member(db: Session, workspace_id: int, user: models.User) -> None:
@@ -192,6 +200,251 @@ def _skill_summary(skill: models.SkillPackage, include_files: bool = False) -> d
 
 def _record_skill_event(db, workspace_id, skill_id, actor_user_id, event_type, summary, metadata=None):
     db.add(models.SkillPackageAuditEvent(workspace_id=workspace_id, skill_id=skill_id, actor_user_id=actor_user_id, event_type=event_type, summary=summary[:500], metadata_json=metadata or {}))
+
+
+def _publication_summary(publication: models.SkillPublication, skill: models.SkillPackage) -> dict:
+    manifest = skill.manifest_json if isinstance(skill.manifest_json, dict) else {}
+    metadata = manifest.get("metadata", {}) if isinstance(manifest.get("metadata", {}), dict) else {}
+    tags = metadata.get("tags", [])
+    return {
+        "id": publication.id, "skill_id": skill.id, "slug": skill.slug,
+        "name": skill.name, "description": skill.description, "version": skill.version,
+        "category": metadata.get("category") if isinstance(metadata.get("category"), str) else "General",
+        "tags": [tag for tag in tags if isinstance(tag, str)][:20] if isinstance(tags, list) else [],
+        "sha256_digest": skill.sha256_digest, "visibility": publication.visibility,
+        "status": publication.status, "published_at": publication.published_at,
+        "source_type": skill.source_type,
+    }
+
+
+def _published_skill_query(db: Session):
+    return db.query(models.SkillPublication, models.SkillPackage).join(
+        models.SkillPackage, models.SkillPackage.id == models.SkillPublication.skill_id
+    ).filter(models.SkillPublication.status == "published")
+
+
+@catalog_router.get("/marketplace")
+def list_public_marketplace_skills(
+    q: Optional[str] = Query(default=None, max_length=100),
+    category: Optional[str] = Query(default=None, max_length=80),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Browse explicitly public skill listings; package contents are not returned here."""
+    query = _published_skill_query(db).filter(models.SkillPublication.visibility == "public")
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        query = query.filter(
+            models.SkillPackage.name.ilike(pattern)
+            | models.SkillPackage.description.ilike(pattern)
+            | models.SkillPackage.slug.ilike(pattern)
+        )
+    records = query.order_by(models.SkillPublication.published_at.desc()).limit(1000).all()
+    summaries = [_publication_summary(publication, skill) for publication, skill in records]
+    if category and category.strip():
+        wanted = category.strip().casefold()
+        summaries = [item for item in summaries if item["category"].casefold() == wanted]
+    return summaries[offset:offset + limit]
+
+
+@catalog_router.get("/marketplace/{publication_id}")
+def get_public_marketplace_skill(publication_id: str, db: Session = Depends(get_db)):
+    """Return a bounded, inert SKILL.md preview for a public listing."""
+    record = _published_skill_query(db).filter(
+        models.SkillPublication.id == publication_id,
+        models.SkillPublication.visibility == "public",
+    ).first()
+    if not record:
+        raise HTTPException(status_code=404, detail="Public marketplace skill not found")
+    publication, skill = record
+    files = skill.files_json if isinstance(skill.files_json, dict) else {}
+    readme = files.get("SKILL.md", "")
+    return {
+        **_publication_summary(publication, skill),
+        "skill_md_preview": readme[:20000] if isinstance(readme, str) else "",
+        "preview_truncated": isinstance(readme, str) and len(readme) > 20000,
+        "trust_notice": "Publisher-provided content is untrusted. Previewing does not approve, enable, or execute this skill.",
+    }
+
+
+@router.get("/marketplace")
+def list_workspace_marketplace_skills(
+    workspace_id: int,
+    q: Optional[str] = Query(default=None, max_length=100),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    user: models.User = Depends(current_user),
+):
+    """List public listings plus workspace-shared listings visible to this workspace."""
+    _require_workspace_member(db, workspace_id, user)
+    query = _published_skill_query(db).filter(or_(
+        models.SkillPublication.visibility == "public",
+        and_(models.SkillPublication.visibility == "workspace", models.SkillPublication.workspace_id == workspace_id),
+    ))
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        query = query.filter(
+            models.SkillPackage.name.ilike(pattern)
+            | models.SkillPackage.description.ilike(pattern)
+            | models.SkillPackage.slug.ilike(pattern)
+        )
+    records = query.order_by(models.SkillPublication.published_at.desc()).limit(1000).all()
+    installed_versions = set(db.query(
+        models.SkillPackage.slug, models.SkillPackage.version
+    ).filter(models.SkillPackage.workspace_id == workspace_id).all())
+    summaries = []
+    for publication, skill in records:
+        item = _publication_summary(publication, skill)
+        item["installable"] = (
+            publication.workspace_id != workspace_id
+            and (skill.slug, skill.version) not in installed_versions
+        )
+        summaries.append(item)
+    return summaries[offset:offset + limit]
+
+
+
+@router.get("/marketplace/{publication_id}")
+def get_workspace_marketplace_skill(
+    workspace_id: int, publication_id: str,
+    db: Session = Depends(get_db), user: models.User = Depends(current_user),
+):
+    """Return a bounded inert preview for a listing visible to this workspace."""
+    _require_workspace_member(db, workspace_id, user)
+    record = _published_skill_query(db).filter(
+        models.SkillPublication.id == publication_id,
+        or_(
+            models.SkillPublication.visibility == "public",
+            and_(models.SkillPublication.visibility == "workspace", models.SkillPublication.workspace_id == workspace_id),
+        ),
+    ).first()
+    if not record:
+        raise HTTPException(status_code=404, detail="Shared marketplace skill not found")
+    publication, skill = record
+    files = skill.files_json if isinstance(skill.files_json, dict) else {}
+    readme = files.get("SKILL.md", "")
+    return {
+        **_publication_summary(publication, skill),
+        "skill_md_preview": readme[:20000] if isinstance(readme, str) else "",
+        "preview_truncated": isinstance(readme, str) and len(readme) > 20000,
+        "trust_notice": "Publisher-provided content is untrusted. Previewing does not approve, enable, or execute this skill.",
+    }
+
+
+
+@router.post("/{skill_id}/publish", status_code=status.HTTP_201_CREATED)
+def publish_workspace_skill(
+    workspace_id: int, skill_id: str, payload: SkillPublishRequest,
+    db: Session = Depends(get_db), user: models.User = Depends(current_user),
+):
+    """Publish one reviewed active immutable version to its workspace or the public catalog."""
+    _require_workspace_admin(db, workspace_id, user)
+    skill = _get_skill(db, workspace_id, skill_id)
+    if not skill.enabled or skill.review_status != "acknowledged_untrusted":
+        raise HTTPException(status_code=409, detail="Only an explicitly reviewed active version can be shared")
+    if skill.risk_flags_json:
+        raise HTTPException(status_code=409, detail="High-risk packages cannot be shared")
+    if not payload.acknowledge_rights:
+        raise HTTPException(status_code=400, detail="Confirm that you have the right to share this package with the selected audience")
+    files = skill.files_json if isinstance(skill.files_json, dict) else {}
+    if not isinstance(files.get("SKILL.md"), str):
+        raise HTTPException(status_code=409, detail="A readable SKILL.md is required before sharing")
+    publication = db.query(models.SkillPublication).filter(
+        models.SkillPublication.skill_id == skill.id,
+        models.SkillPublication.workspace_id == workspace_id,
+    ).first()
+    if publication:
+        publication.visibility = payload.visibility
+        publication.status = "published"
+        publication.published_by_user_id = user.id
+        publication.published_at = datetime.now(timezone.utc)
+    else:
+        publication = models.SkillPublication(
+            id=str(uuid.uuid4()), skill_id=skill.id, workspace_id=workspace_id,
+            published_by_user_id=user.id, visibility=payload.visibility, status="published",
+            published_at=datetime.now(timezone.utc),
+        )
+        db.add(publication)
+    _record_skill_event(
+        db, workspace_id, skill.id, user.id, "published",
+        f"Shared skill {skill.slug} v{skill.version} to {payload.visibility}",
+        {"visibility": payload.visibility, "sha256_digest": skill.sha256_digest, "rights_acknowledged": True},
+    )
+    db.commit()
+    db.refresh(publication)
+    return _publication_summary(publication, skill)
+
+
+@router.delete("/{skill_id}/publish")
+def unpublish_workspace_skill(
+    workspace_id: int, skill_id: str,
+    db: Session = Depends(get_db), user: models.User = Depends(current_user),
+):
+    """Withdraw a marketplace listing without changing the immutable skill package."""
+    _require_workspace_admin(db, workspace_id, user)
+    skill = _get_skill(db, workspace_id, skill_id)
+    publication = db.query(models.SkillPublication).filter(
+        models.SkillPublication.skill_id == skill.id,
+        models.SkillPublication.workspace_id == workspace_id,
+        models.SkillPublication.status == "published",
+    ).first()
+    if not publication:
+        raise HTTPException(status_code=404, detail="Published skill listing not found")
+    publication.status = "withdrawn"
+    _record_skill_event(
+        db, workspace_id, skill.id, user.id, "unpublished",
+        f"Withdrew shared listing for {skill.slug} v{skill.version}",
+        {"publication_id": publication.id, "visibility": publication.visibility},
+    )
+    db.commit()
+    return {"status": "withdrawn", "publication_id": publication.id, "skill_id": skill.id}
+
+
+@router.post("/install/marketplace/{publication_id}", status_code=status.HTTP_201_CREATED)
+def install_marketplace_skill(
+    workspace_id: int, publication_id: str,
+    db: Session = Depends(get_db), user: models.User = Depends(current_user),
+):
+    """Copy a shared immutable version into a workspace, always disabled and unapproved."""
+    _require_workspace_member(db, workspace_id, user)
+    record = _published_skill_query(db).filter(
+        models.SkillPublication.id == publication_id,
+        or_(models.SkillPublication.visibility == "public", models.SkillPublication.workspace_id == workspace_id),
+    ).first()
+    if not record:
+        raise HTTPException(status_code=404, detail="Shared marketplace skill not found")
+    publication, source = record
+    if source.workspace_id == workspace_id:
+        raise HTTPException(status_code=409, detail="This skill version already belongs to the selected workspace")
+    clone = models.SkillPackage(
+        id=str(uuid.uuid4()), workspace_id=workspace_id, created_by_user_id=user.id,
+        slug=source.slug, name=source.name, description=source.description, version=source.version,
+        source_filename=source.source_filename, source_type="marketplace", source_url=source.source_url,
+        sha256_digest=source.sha256_digest, manifest_json=source.manifest_json, files_json=source.files_json,
+        risk_flags_json=source.risk_flags_json or [], approved_capabilities_json=[],
+        capability_review_status="not_requested", capability_reviewed_by_user_id=None,
+        capability_reviewed_at=None, review_status="pending_review", enabled=False,
+    )
+    try:
+        db.add(clone)
+        db.flush()
+        _record_skill_event(
+            db, workspace_id, clone.id, user.id, "marketplace_installed",
+            f"Installed shared skill {clone.slug} v{clone.version} for review",
+            {"publication_id": publication.id, "source_workspace_id": source.workspace_id,
+             "source_skill_id": source.id, "sha256_digest": source.sha256_digest,
+             "visibility": publication.visibility},
+        )
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This skill version is already installed in the workspace") from exc
+    db.refresh(clone)
+    return _skill_summary(clone)
+
+
 
 @router.post("/install/{slug}", status_code=status.HTTP_201_CREATED)
 def install_builtin_skill(
@@ -433,7 +686,22 @@ def list_skills(
     if enabled is not None:
         query = query.filter(models.SkillPackage.enabled == enabled)
     skills = query.order_by(models.SkillPackage.created_at.desc()).offset(offset).limit(limit).all()
-    return [_skill_summary(skill) for skill in skills]
+    if not skills:
+        return []
+    skill_ids = [skill.id for skill in skills]
+    publications = db.query(models.SkillPublication).filter(models.SkillPublication.skill_id.in_(skill_ids)).all()
+    by_skill = {publication.skill_id: publication for publication in publications}
+    summaries = []
+    for skill in skills:
+        summary = _skill_summary(skill)
+        publication = by_skill.get(skill.id)
+        if publication:
+            summary["publication"] = {
+                "id": publication.id, "visibility": publication.visibility,
+                "status": publication.status, "published_at": publication.published_at,
+            }
+        summaries.append(summary)
+    return summaries
 
 
 @router.get("/audit")

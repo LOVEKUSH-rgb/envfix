@@ -228,3 +228,14 @@ Update this file when a durable decision changes.
 - Workspace owner/admin authorization and explicit acknowledgement of untrusted package content remain required for activation.
 - A database partial unique index is the cross-process invariant. The migration deterministically keeps the most recently created enabled version when repairing legacy duplicate-active rows.
 - Activation/deactivation events are recorded in the skill audit history. Agent tasks continue to pin the exact skill package ID/version they selected; activation changes affect future selection, not the immutable package content.
+
+
+## Skill marketplace publication and installation (2026-12-25)
+
+- A publication references one exact immutable SkillPackage version; it never points at a mutable slug alias or copies package contents into the listing.
+- Workspace listings are visible only to members of the source workspace. Public listings are discoverable in the public marketplace. An unshared package remains in its existing workspace library.
+- Only a workspace owner/admin may publish or withdraw a listing. Publishing requires an active version, a readable SKILL.md, no high-risk import flags, and an explicit attestation that the publisher has the right to share it with the selected audience; the attestation is recorded in the lifecycle audit metadata.
+- Public catalog responses expose metadata only; the separate preview endpoint returns a bounded SKILL.md as inert text.
+- Installing a publication copies the exact digest/version into the target workspace, disabled and pending review. Capability approvals and reviewer identity are reset; the target workspace must independently review and grant capabilities.
+- Withdrawal prevents future discovery and installs but does not remotely modify or delete existing workspace copies.
+- Marketplace publication is not a safety, ownership, licensing, or quality certification. Personal-only private visibility, publisher verification, moderation, abuse reporting, ratings, and licensing enforcement remain future work.
