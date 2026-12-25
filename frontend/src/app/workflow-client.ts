@@ -13,6 +13,16 @@ export class WorkflowClient {
  schedule(w:string,id:string):Promise<WorkflowSchedule|null>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/schedule");}
  saveSchedule(w:string,id:string,p:{interval_minutes:number;enabled:boolean}):Promise<WorkflowSchedule>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/schedule",{method:"PUT",body:JSON.stringify(p)});}
  deleteSchedule(w:string,id:string):Promise<void>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/schedule",{method:"DELETE"});}
+ webhooks(w:string,id:string):Promise<WorkflowWebhook[]>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/webhooks");}
+ createWebhook(w:string,id:string,p:{name:string;event_types:string[];enabled:boolean}):Promise<CreatedWorkflowWebhook>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/webhooks",{method:"POST",body:JSON.stringify(p)});}
+ updateWebhook(w:string,id:string,hook:string,enabled:boolean):Promise<WorkflowWebhook>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/webhooks/"+encodeURIComponent(hook),{method:"PATCH",body:JSON.stringify({enabled})});}
+ rotateWebhook(w:string,id:string,hook:string):Promise<{id:string;secret:string;delivery_url:string}>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/webhooks/"+encodeURIComponent(hook)+"/rotate-secret",{method:"POST"});}
+ deleteWebhook(w:string,id:string,hook:string):Promise<void>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/webhooks/"+encodeURIComponent(hook),{method:"DELETE"});}
+ webhookDeliveries(w:string,id:string,hook:string):Promise<WorkflowWebhookDelivery[]>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/webhooks/"+encodeURIComponent(hook)+"/deliveries");}
  runs(w:string,id:string):Promise<WorkflowRun[]>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/runs");}
  run(w:string,id:string,key:string):Promise<WorkflowRun>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/runs",{method:"POST",headers:{"Idempotency-Key":key}});}
 }
+
+export interface WorkflowWebhook {id:string;workflow_id:string;workspace_id:number;name:string;event_types:string[];enabled:boolean;created_at:string;updated_at:string}
+export interface WorkflowWebhookDelivery {id:string;event_id:string;event_type:string;payload_sha256:string;status:string;run_id:string|null;error_summary:string|null;received_at:string;processed_at:string|null}
+export interface CreatedWorkflowWebhook extends WorkflowWebhook {secret:string;delivery_url:string}
