@@ -14,7 +14,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 
 - [x] Establish an isolated React + TypeScript + Vite workspace with a typed nine-route catalog, responsive shell preview, unit tests, and Node 22 CI build.
 - [ ] Add a committed npm lockfile and reproducible dependency installation after the initial build baseline is confirmed.
-- [ ] Migrate authentication and workspace bootstrap while preserving the existing API-origin and session security rules.
+- [x] Implement React authentication and workspace bootstrap for registration, login, verification callback, password recovery, session restore, invitation acceptance, sign-out and authenticated overview; retain legacy API-origin and session-storage rules. (CI validation pending)
+- [ ] Add component/browser-level auth and workspace critical-flow tests before production cutover.
 - [ ] Migrate feature pages incrementally with API parity and component-level tests.
 - [ ] Add browser-level critical-flow coverage and switch the local production entry point only after parity and rollback checks pass.
 

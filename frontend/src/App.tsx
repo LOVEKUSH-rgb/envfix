@@ -1,86 +1,153 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { AuthClient, resolveApiBase, type AuthUser, type WorkspaceOverview } from "./app/auth-client";
 import { hashForRoute, routeFromHash, workspaceRoutes, type WorkspaceRouteId } from "./app/routes";
+type AuthMode = "login" | "register" | "forgot" | "reset";
+type AuthStatus = "loading" | "signed-out" | "signed-in";
+function createClient(): AuthClient {
+  const configured = document.querySelector<HTMLMetaElement>('meta[name="envfix-api-base"]')?.content;
+  return new AuthClient(resolveApiBase(configured, window.location.hostname, window.location.origin), window.sessionStorage);
+}
+function query(name: string): string | null { return new URLSearchParams(window.location.search).get(name); }
 
 export default function App() {
+  const client = useMemo(createClient, []);
+  const [status, setStatus] = useState<AuthStatus>("loading");
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [overview, setOverview] = useState<WorkspaceOverview | null>(null);
+  const [activeWorkspace, setActiveWorkspace] = useState("");
   const [activeRoute, setActiveRoute] = useState<WorkspaceRouteId>(() => routeFromHash(window.location.hash));
+  const [mode, setMode] = useState<AuthMode>("login");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [workspaceName, setWorkspaceName] = useState("");
+  const workspaces = overview?.workspaces ?? [];
   const currentRoute = workspaceRoutes.find((route) => route.id === activeRoute) ?? workspaceRoutes[0];
 
+  async function loadWorkspace(sessionUser?: AuthUser) {
+    const [me, data] = await Promise.all([sessionUser ? Promise.resolve({ user: sessionUser }) : client.me(), client.overview()]);
+    setUser(me.user); setOverview(data);
+    setActiveWorkspace((current) => current || String(data.workspaces?.[0]?.id ?? ""));
+    setStatus("signed-in");
+  }
+
   useEffect(() => {
+    let alive = true;
+    const restore = async () => {
+      const verifyToken = query("verify"), resetToken = query("reset");
+      if (verifyToken) {
+        try { const result = await client.verifyEmail(verifyToken); if (alive) setNotice(result.message); }
+        catch (error) { if (alive) setNotice(error instanceof Error ? error.message : "Email verification failed."); }
+        window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+        if (alive) setMode("login");
+      } else if (resetToken && alive) setMode("reset");
+      if (client.token) {
+        try { await loadWorkspace(); }
+        catch { client.clearSession(); if (alive) setStatus("signed-out"); }
+      } else if (alive) setStatus("signed-out");
+    };
+    void restore();
     const syncRoute = () => setActiveRoute(routeFromHash(window.location.hash));
     window.addEventListener("hashchange", syncRoute);
-    return () => window.removeEventListener("hashchange", syncRoute);
-  }, []);
+    return () => { alive = false; window.removeEventListener("hashchange", syncRoute); };
+  }, [client]);
 
-  return (
-    <div className="workspace">
-      <aside className="sidebar">
-        <a className="brand" href={hashForRoute("overview")} aria-label="EnvFix overview">
-          <span className="brand-mark">E</span>
-          <span>envfix</span>
-        </a>
-        <div className="workspace-label">WORKSPACE</div>
-        <nav className="navigation" aria-label="Workspace navigation">
-          {workspaceRoutes.map((route) => (
-            <a
-              key={route.id}
-              href={hashForRoute(route.id)}
-              className={activeRoute === route.id ? "nav-link active" : "nav-link"}
-              aria-current={activeRoute === route.id ? "page" : undefined}
-            >
-              <span className="nav-indicator" />
-              {route.label}
-            </a>
-          ))}
-        </nav>
-        <div className="sidebar-footer">
-          <span className="status-dot" />
-          Migration preview
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setNotice("");
+    try {
+      if (mode === "forgot") setNotice((await client.forgotPassword(email)).message);
+      else if (mode === "reset") {
+        const token = query("reset");
+        if (!token) throw new Error("This password reset link is missing its token.");
+        const result = await client.resetPassword(token, password);
+        window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+        setMode("login"); setPassword(""); setNotice(result.message);
+      } else {
+        const result = mode === "register"
+          ? await client.register({ full_name: fullName.trim(), email, password, workspace_name: workspaceName.trim() })
+          : await client.login(email, password);
+        if ("verification_required" in result) { setNotice(result.message); return; }
+        await loadWorkspace(result.user);
+        const invite = query("invite");
+        if (invite) {
+          await client.acceptInvitation(invite);
+          window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+          await loadWorkspace(result.user); setNotice("Invitation accepted. You joined the workspace.");
+        }
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Authentication failed. Please try again.");
+      if (!client.token) setStatus("signed-out");
+    } finally { setBusy(false); }
+  }
+  async function signOut() {
+    setBusy(true);
+    try { await client.logout(); }
+    catch (error) { setNotice(error instanceof Error ? error.message : "Server sign-out could not be confirmed."); }
+    finally { setUser(null); setOverview(null); setActiveWorkspace(""); setStatus("signed-out"); setBusy(false); }
+  }
+
+  if (status === "loading") return <main className="auth-screen"><section className="auth-card" aria-live="polite"><span className="brand-mark">E</span><h1>Opening your workspace</h1><p>Checking your secure session and loading workspace data…</p></section></main>;
+  if (status === "signed-out") {
+    const isRegister = mode === "register", isReset = mode === "reset";
+    return <main className="auth-screen"><section className="auth-card">
+      <a className="brand auth-brand" href={hashForRoute("overview")}><span className="brand-mark">E</span><span>envfix</span></a>
+      <p className="eyebrow">YOUR AI WORKSPACE</p>
+      <h1>{isRegister ? "Create your EnvFix account" : isReset ? "Choose a new password" : mode === "forgot" ? "Reset your password" : "Welcome back"}</h1>
+      <p className="auth-description">{isRegister ? "Create an account and your first workspace." : "Sign in to continue to your workspace."}</p>
+      <form onSubmit={submitAuth}>
+        {isRegister && <label>Full name<input required minLength={2} maxLength={120} autoComplete="name" value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>}
+        {!isReset && <label>Email<input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>}
+        {mode !== "forgot" && <label>{isReset ? "New password" : "Password"}<input required type="password" minLength={isRegister || isReset ? 12 : 1} maxLength={128} autoComplete={isRegister || isReset ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} /></label>}
+        {isRegister && <label>Workspace name<input required minLength={2} maxLength={120} value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} /></label>}
+        {notice && <p className="auth-notice" role="alert">{notice}</p>}
+        <button className="primary-button" disabled={busy}>{busy ? "Please wait…" : isRegister ? "Create account" : isReset ? "Update password" : mode === "forgot" ? "Send reset instructions" : "Sign in"}</button>
+      </form>
+      <div className="auth-links">
+        {mode === "login" && <button onClick={() => { setMode("forgot"); setNotice(""); }}>Forgot password?</button>}
+        {mode !== "reset" && <button onClick={() => { setMode(isRegister ? "login" : "register"); setNotice(""); }}>{isRegister ? "Already have an account? Sign in" : mode === "forgot" ? "Back to sign in" : "Create an account"}</button>}
+        {mode === "reset" && <button onClick={() => { setMode("login"); setNotice(""); }}>Back to sign in</button>}
+      </div>
+    </section></main>;
+  }
+
+  return <div className="workspace">
+    <aside className="sidebar">
+      <a className="brand" href={hashForRoute("overview")}><span className="brand-mark">E</span><span>envfix</span></a>
+      <div className="workspace-label">WORKSPACE</div>
+      <nav className="navigation" aria-label="Workspace navigation">
+        {workspaceRoutes.map((route) => <a key={route.id} href={hashForRoute(route.id)} className={activeRoute === route.id ? "nav-link active" : "nav-link"} aria-current={activeRoute === route.id ? "page" : undefined}><span className="nav-indicator" />{route.label}</a>)}
+      </nav>
+      <div className="sidebar-footer"><span className="status-dot" />Connected to EnvFix</div>
+    </aside>
+    <main className="main-area">
+      <header className="topbar">
+        <div className="breadcrumb">Workspace <span>/</span> {currentRoute.label}</div>
+        <div className="account-controls">
+          <label className="workspace-picker"><span className="sr-only">Active workspace</span><select aria-label="Active workspace" value={activeWorkspace} onChange={(event) => setActiveWorkspace(event.target.value)}>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name} · {workspace.role}</option>)}</select></label>
+          <span className="account-email">{user?.email}</span>
+          <button className="signout-button" onClick={() => void signOut()} disabled={busy}>Sign out</button>
         </div>
-      </aside>
-
-      <main className="main-area">
-        <header className="topbar">
-          <div className="breadcrumb">Workspace <span>/</span> {currentRoute.label}</div>
-          <div className="preview-label">PREVIEW · NOT CONNECTED TO YOUR WORKSPACE</div>
-        </header>
-        <section className="page" aria-live="polite">
-          <div className="eyebrow">ENVFIX WORKSPACE</div>
-          <h1>{currentRoute.id === "overview" ? "Everything you need to get work done." : currentRoute.label}</h1>
-          <p className="lead">{currentRoute.description}</p>
-          <div className="notice">
-            <span className="notice-mark">i</span>
-            <p>This is the new React + TypeScript frontend foundation. Your existing EnvFix application remains unchanged while its features are migrated and tested one area at a time.</p>
+      </header>
+      <section className="page" aria-live="polite">
+        <div className="eyebrow">ENVFIX WORKSPACE</div>
+        <h1>{activeRoute === "overview" ? "Welcome, " + (user?.full_name || "developer") + "." : currentRoute.label}</h1>
+        <p className="lead">{currentRoute.description}</p>
+        {notice && <p className="auth-notice" role="status">{notice}</p>}
+        <div className="notice"><span className="notice-mark">i</span><p>You are signed in. Existing feature pages remain in the current production app while their React versions are migrated.</p></div>
+        {activeRoute === "overview" ? <div className="section">
+          <div className="section-heading"><div><h2>Your workspace</h2><p>Live account and workspace summary from the EnvFix API.</p></div></div>
+          <div className="stats-grid">
+            <article className="stat-card"><span>Teams</span><strong>{overview?.totals?.teams ?? "—"}</strong></article>
+            <article className="stat-card"><span>Events recorded</span><strong>{overview?.totals?.events ?? "—"}</strong></article>
+            <article className="stat-card"><span>Successful fixes</span><strong>{overview?.totals?.fixes_successful ?? "—"}</strong></article>
           </div>
-          {activeRoute === "overview" ? (
-            <div className="section">
-              <div className="section-heading">
-                <div>
-                  <h2>Explore the workspace</h2>
-                  <p>Each area will be connected to the existing EnvFix APIs during its migration.</p>
-                </div>
-                <span className="count">{workspaceRoutes.length} AREAS</span>
-              </div>
-              <div className="feature-grid">
-                {workspaceRoutes.filter((route) => route.id !== "overview").map((route) => (
-                  <a className="feature-card" href={hashForRoute(route.id)} key={route.id}>
-                    <span className="card-arrow">↗</span>
-                    <h3>{route.label}</h3>
-                    <p>{route.purpose}</p>
-                  </a>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="feature-placeholder">
-              <div className="placeholder-icon">✳</div>
-              <h2>{currentRoute.label} is mapped and ready for migration</h2>
-              <p>{currentRoute.purpose}</p>
-              <p className="muted">The current production page is still available in the existing EnvFix app.</p>
-              <a className="back-link" href={hashForRoute("overview")}>← Back to overview</a>
-            </div>
-          )}
-        </section>
-      </main>
-    </div>
-  );
+          <div className="workspace-list">{workspaces.map((workspace) => <article className="feature-card" key={workspace.id}><h3>{workspace.name}</h3><p>Role: {workspace.role} · {workspace.teams?.length ?? 0} team(s)</p></article>)}</div>
+          {!workspaces.length && <p className="muted">No workspaces are currently associated with this account.</p>}
+        </div> : <div className="feature-placeholder"><div className="placeholder-icon">✳</div><h2>{currentRoute.label} is ready for its feature migration</h2><p>{currentRoute.purpose}</p><p className="muted">The existing production feature remains available in the current EnvFix application.</p><a className="back-link" href={hashForRoute("overview")}>← Back to overview</a></div>}
+      </section>
+    </main>
+  </div>;
 }

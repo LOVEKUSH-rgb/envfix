@@ -1,6 +1,6 @@
-# EnvFix React frontend foundation
+# EnvFix React frontend
 
-This directory is the isolated React + TypeScript + Vite migration target.
+This directory is the incremental React + TypeScript + Vite migration target.
 
 ## Development
 
@@ -16,8 +16,16 @@ npm run build
 
 The build output is written to `frontend/dist/`.
 
+## Authentication and workspace bootstrap
+
+The React entry point now implements the account and session boundary against the existing FastAPI API:
+
+- API origin resolution matches the legacy deployment rule: an explicit `envfix-api-base` origin wins; loopback development defaults to `http://127.0.0.1:8000`; other deployments use the page origin. Remote API origins must use HTTPS and may not contain credentials, paths, queries, or fragments.
+- Access tokens remain in tab-scoped `sessionStorage` under the existing `envfix_token` key. They are sent only in the Authorization header, never in URLs or persistent local storage.
+- Registration, sign-in, email verification callback, forgot/reset password, session restoration, invitation acceptance, sign-out and workspace overview use the existing API contracts.
+- A rejected authenticated request clears the local session. Sign-out clears the local token even if the server cannot be reached; the UI does not claim server revocation succeeded when it could not be confirmed.
+- Workspace membership and overview data are fetched from the API. Server-side authorization remains authoritative.
+
 ## Migration boundary
 
-This preview deliberately does not call the EnvFix API, handle authentication, or replace the current production frontend. The existing `envfix-web/index.html` remains authoritative and is not modified by this scaffold. This allows the React shell and route model to be built and checked without risking existing sign-in, provider, chat, skill, agent, project, or permission flows.
-
-Feature pages will be migrated incrementally. Each migrated area must preserve the current API origin policy, authentication/session behavior, server-side workspace authorization, permission prompts, and existing product capabilities before the production entry point is switched.
+The existing `envfix-web/index.html` remains the production entry point. The React frontend is not yet a replacement for all feature pages; do not switch production until feature parity, browser-level critical-flow tests, and rollback checks are complete. No iframe or unsafe HTML injection is used to bridge the old UI.
