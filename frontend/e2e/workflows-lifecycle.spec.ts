@@ -43,6 +43,9 @@ test("workflow owner can create, graph, run, schedule and secure a webhook-trigg
   let latestRunHistoryPayload: unknown = null;
   let createPayload: Record<string, unknown> | null = null;
   let graphPayload: Record<string, unknown> | null = null;
+  let graphLoadPending = false;
+  let releaseGraphLoad!: () => void;
+  const graphLoadGate = new Promise<void>(resolve => { releaseGraphLoad = resolve; });
   let schedulePayload: Record<string, unknown> | null = null;
   let webhookPayload: Record<string, unknown> | null = null;
 
@@ -60,7 +63,7 @@ test("workflow owner can create, graph, run, schedule and secure a webhook-trigg
       createPayload = route.request().postDataJSON(); exists = true; return json(workflow, 201);
     }
     if (path === "/api/workspaces/41/workflows/workflow-1" && method === "PATCH") return json(workflow);
-    if (path === "/api/workspaces/41/workflows/workflow-1/graph" && method === "GET") return json({ workflow_id: "workflow-1", revision: graphRevision, graph });
+    if (path === "/api/workspaces/41/workflows/workflow-1/graph" && method === "GET") { graphLoadPending = true; await graphLoadGate; return json({ workflow_id: "workflow-1", revision: graphRevision, graph }); }
     if (path === "/api/workspaces/41/workflows/workflow-1/graph" && method === "PUT") {
       graphPayload = route.request().postDataJSON(); graphRevision += 1;
       return json({ workflow_id: "workflow-1", revision: graphRevision, graph: graphPayload.graph });
@@ -107,6 +110,12 @@ test("workflow owner can create, graph, run, schedule and secure a webhook-trigg
   expect(createPayload).toMatchObject({ name: "Release research", provider_connection_id: "provider-1", free_only: true, max_steps: 8 });
 
   await expect(page.getByRole("heading", { name: "Visual workflow graph" })).toBeVisible();
+  await expect.poll(() => graphLoadPending).toBe(true);
+  await expect(page.getByRole("button", { name: "Save graph definition" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "＋ Approval gate" })).toBeDisabled();
+  await expect(page.getByText("Loading workflow graph… Editing is temporarily disabled.", { exact: true })).toBeVisible();
+  releaseGraphLoad();
+  await expect(page.getByRole("button", { name: "Save graph definition" })).toBeEnabled();
   await page.getByRole("button", { name: "＋ Approval gate" }).click();
   await page.getByRole("button", { name: "Save graph definition" }).click();
   await expect(page.getByText("Graph definition saved.", { exact: true })).toBeVisible();
