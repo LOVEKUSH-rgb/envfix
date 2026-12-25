@@ -348,3 +348,11 @@ Update this file when a durable decision changes.
 - Stages receive no tools, shell, filesystem, browser, network or external-app capabilities. Existing task execution/tool authorization remains the only capability boundary.
 - Stage calls retain the selected provider/model, cancellation checks, free-only revalidation, shared spend limit and durable response checkpoints. No paid fallback is introduced.
 - Structured plan, stage reports and verification result are returned in the durable task result. This is bounded model orchestration, not arbitrary-code execution or a guarantee of factual correctness.
+
+
+## Planner–Executor–Verifier model boundary hardening (2026-12-26)
+
+- PEV stages use a dedicated text-only system policy, not the ordinary agent system policy that describes workspace tools and approval requests.
+- Stage prompts and system policy both state that no tools, functions, shell, filesystem, browser, network, MCP or external-app access is available.
+- This is defense in depth: the PEV callback exposes no tool dispatcher, and its stage-specific system policy must not advertise capabilities that are unavailable in that execution path.
+- The Agents workspace renders plan steps, success criteria, planning risks, verifier status/findings and expandable stage reports as escaped text. It must state that model verification is advisory, not a factual guarantee.

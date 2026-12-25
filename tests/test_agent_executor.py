@@ -226,8 +226,10 @@ def test_executor_rejects_task_budget_without_provider_prices(executor_db, monke
 def test_executor_runs_planner_executor_verifier_and_aggregates_usage(executor_db, monkeypatch):
     db, workspace_id, user_id, connection_id, skill_id = executor_db
     calls = []
+    system_prompts = []
     async def fake_call(provider, api_key, model, prompt, max_output_tokens, temperature, system_prompt=None):
         calls.append(prompt)
+        system_prompts.append(system_prompt)
         if "You are the PLANNER" in prompt:
             return ('{"steps":[{"task":"Research the market","success_criteria":"Compare requested factors."}],"risks":[]}', 10, 5)
         if "You are the EXECUTOR" in prompt:
@@ -242,6 +244,9 @@ def test_executor_runs_planner_executor_verifier_and_aggregates_usage(executor_d
         "context": {"market": "developer tools"}, "max_steps": 5,
     }, db)
     assert len(calls) == 3 and result["content"] == "A completed deliverable."
+    assert len(system_prompts) == 3
+    assert all("You are one stage" in prompt and "no tools, functions" in prompt for prompt in system_prompts)
+    assert all("Allowed tools:" not in prompt for prompt in system_prompts)
     assert result["orchestration"]["enabled"] is True
     assert [item["role"] for item in result["orchestration"]["agents"]] == ["planner", "executor", "verifier"]
     assert result["orchestration"]["verification"]["status"] == "passed"

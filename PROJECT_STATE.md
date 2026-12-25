@@ -25,7 +25,10 @@ Last verified: 2026-12-26. This top section is authoritative; older milestone no
 - Required behavior: bounded structured plan (1–8 steps); one executor pass; verifier checks original task and plan criteria; at most one verifier-directed revision; unresolved issues become needs_review; malformed verifier output becomes unverified.
 - Stages receive no new tools or permissions. Existing executor/tool gateway remains the only capability boundary.
 - Preserve selected provider/model, shared task budget, cancellation checks, free-only revalidation, and checkpoint-based retry recovery.
-- Frontend must expose verification status/findings. Add unit and executor integration tests; update decisions and roadmap in the same milestone.
+- Frontend now presents plan steps, success criteria, planning risks, verification status/findings and expandable stage reports as readable UI rather than a raw JSON dump.
+- PEV stage calls use a dedicated tool-free system policy; regression coverage asserts that no workspace tool capabilities are advertised to those stages.
+- Latest verified head before this hardening: d6377dfad29d6779d7025d995cb322bbb009f6cf. CI run 51837546185 passed on Python 3.10/3.11/3.12, frontend and browser; EnvFix action run 51837546186 passed.
+- PR #94 remains draft and unmerged. Run full CI on the hardening commit, inspect failures and fix them before treating the milestone as complete.
 - Do not mark complete or open a non-draft PR until all relevant CI passes.
 
 ## Product/release boundary

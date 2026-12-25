@@ -14,6 +14,40 @@ function statusClass(status: string): string {
   return ["succeeded", "failed", "cancelled"].includes(status) ? "agent-status terminal" : status === "waiting_approval" ? "agent-status approval" : "agent-status";
 }
 
+function OrchestrationReport({ value }: { value: unknown }) {
+  if (!value || typeof value !== "object") return null;
+  const report = value as {
+    enabled?: boolean;
+    plan?: { steps?: Array<{ id?: string; task?: string; success_criteria?: string }>; risks?: string[] };
+    verification?: { status?: string; summary?: string; findings?: string[]; revision_used?: boolean };
+    reports?: Array<{ role?: string; content?: string }>;
+  };
+  if (!report.enabled) return null;
+  const verification = report.verification;
+  const status = verification?.status || "unverified";
+  return <section className="agent-orchestration" aria-label="Planner Executor Verifier report">
+    <div className="agent-orchestration-heading">
+      <div><strong>Planner–Executor–Verifier</strong><p>Structured plan, execution and independent review</p></div>
+      <span className={"agent-verification-status " + status.replaceAll("_", "-")}>{status.replaceAll("_", " ")}</span>
+    </div>
+    {verification?.summary && <p className="agent-verification-summary">{verification.summary}</p>}
+    {report.plan?.steps?.length ? <div className="agent-plan">
+      <h5>Execution plan · {report.plan.steps.length} steps</h5>
+      <ol>{report.plan.steps.map((step, index) => <li key={step.id || index}>
+        <strong>{step.task || "Planned task"}</strong>
+        {step.success_criteria && <p>Success criteria: {step.success_criteria}</p>}
+      </li>)}</ol>
+    </div> : null}
+    {!!report.plan?.risks?.length && <div className="agent-verification-findings"><strong>Planning risks</strong><ul>{report.plan.risks.map((risk, index) => <li key={index}>{risk}</li>)}</ul></div>}
+    {!!verification?.findings?.length && <div className="agent-verification-findings"><strong>Verifier findings</strong><ul>{verification.findings.map((finding, index) => <li key={index}>{finding}</li>)}</ul></div>}
+    <p className="agent-verification-footnote">{verification?.revision_used ? "One bounded revision was used." : "No revision was needed."} Model verification is advisory and does not guarantee factual correctness.</p>
+    {!!report.reports?.length && <details className="agent-stage-reports">
+      <summary>Inspect stage reports ({report.reports.length})</summary>
+      {report.reports.map((stage, index) => <article key={index}><strong>{(stage.role || "stage").replaceAll("_", " ")}</strong><pre className="agent-output">{stage.content || "No report content."}</pre></article>)}
+    </details>}
+  </section>;
+}
+
 export default function AgentsWorkspace({ auth, workspaceId }: { auth: AuthClient; workspaceId: string }) {
   const api = useMemo(() => new AgentClient(auth), [auth]);
   const alive = useRef(true);
@@ -196,7 +230,7 @@ export default function AgentsWorkspace({ auth, workspaceId }: { auth: AuthClien
       {detail && <>
         <div className="agent-metrics"><div><span>Worker</span><strong>{detail.worker_id || "No active worker"}</strong></div><div><span>Last heartbeat</span><strong>{timestamp(detail.heartbeat_at)}</strong></div><div><span>Lease expires</span><strong>{timestamp(detail.lease_expires_at)}</strong></div><div><span>Started</span><strong>{timestamp(detail.started_at)}</strong></div><div><span>Completed</span><strong>{timestamp(detail.completed_at)}</strong></div></div>
         {detail.error_summary && <p className="agent-error">Latest error: {detail.error_summary}</p>}
-        <h4>Result</h4>{detail.result?.orchestration && <article className="agent-approval"><strong>Planner–Executor–Verifier details</strong><pre className="agent-output">{safeJson(detail.result.orchestration)}</pre></article>}<pre className="agent-output">{typeof detail.result?.content === "string" ? detail.result.content : detail.result ? safeJson(detail.result) : "No result has been recorded yet."}</pre>
+        <h4>Result</h4><OrchestrationReport value={detail.result?.orchestration} /><pre className="agent-output">{typeof detail.result?.content === "string" ? detail.result.content : detail.result ? safeJson(detail.result) : "No result has been recorded yet."}</pre>
         <h4>Human approval requests ({approvals.length})</h4>
         {approvals.map((approval) => <article className="agent-approval" key={approval.id}><div><strong>{approval.tool_name} · {approval.status}</strong><p>{approval.summary}</p></div><pre className="agent-output">{safeJson(approval.arguments)}</pre><small>Requested {timestamp(approval.created_at)}{approval.decided_at ? " · Decided " + timestamp(approval.decided_at) : ""}</small>
           {approval.status === "pending" && detail.status === "waiting_approval" && <div className="agent-actions"><button type="button" className="chat-secondary" onClick={() => void runAction("approve", approval.id)} disabled={busy}>Approve exact action</button><button type="button" className="chat-secondary" onClick={() => void runAction("reject", approval.id)} disabled={busy}>Reject action</button></div>}
