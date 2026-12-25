@@ -24,3 +24,15 @@ Publishing and withdrawing are owner/admin operations. Publishing requires an ac
 - Installation preserves the package digest and source URL while recording publication/source package identifiers in the target workspace audit event.
 - The marketplace does not certify correctness, safety, ownership, licensing, or publisher identity. Public moderation, abuse reporting, publisher verification, ratings, and licensing enforcement remain future work.
 - Workspace sharing is not personal-private access control: workspace members already share the workspace skill library. A personal-only skill visibility mode requires a separate ownership/authorization design.
+
+
+## API surface
+
+- GET /api/skills/marketplace lists public metadata; GET /api/skills/marketplace/{publication_id} returns a bounded public preview.
+- GET /api/workspaces/{workspace_id}/skills/marketplace lists public plus same-workspace listings for an authenticated member.
+- GET /api/workspaces/{workspace_id}/skills/marketplace/{publication_id} previews a listing visible to that workspace.
+- POST /api/workspaces/{workspace_id}/skills/{skill_id}/publish accepts visibility (workspace or public) and requires acknowledge_rights: true.
+- DELETE /api/workspaces/{workspace_id}/skills/{skill_id}/publish withdraws a listing.
+- POST /api/workspaces/{workspace_id}/skills/install/marketplace/{publication_id} installs an exact published version into the selected workspace.
+
+The rights-to-share attestation is written to the source workspace's skill lifecycle audit metadata. Workspace and public discovery never return package file bodies; preview endpoints return only bounded SKILL.md text.
