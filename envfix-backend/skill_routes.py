@@ -282,6 +282,7 @@ def list_workspace_marketplace_skills(
     query = _published_skill_query(db).filter(or_(
         models.SkillPublication.visibility == "public",
         and_(models.SkillPublication.visibility == "workspace", models.SkillPublication.workspace_id == workspace_id),
+        and_(models.SkillPublication.visibility == "private", models.SkillPublication.published_by_user_id == user.id),
     ))
     if q and q.strip():
         pattern = f"%{q.strip()}%"
@@ -318,7 +319,6 @@ def get_workspace_marketplace_skill(
         or_(
             models.SkillPublication.visibility == "public",
             and_(models.SkillPublication.visibility == "workspace", models.SkillPublication.workspace_id == workspace_id),
-            and_(models.SkillPublication.visibility == "private", models.SkillPublication.published_by_user_id == user.id),
             and_(models.SkillPublication.visibility == "private", models.SkillPublication.published_by_user_id == user.id),
         ),
     ).first()
