@@ -173,7 +173,7 @@ export default function AgentsWorkspace({ auth, workspaceId }: { auth: AuthClien
           </div>
           <label>Estimated budget limit (USD, optional)<input type="number" min="0.000001" max="1000" step="0.000001" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="Requires configured token prices" /></label>
           <label className="agent-check"><input type="checkbox" checked={memory} onChange={(e) => setMemory(e.target.checked)} /> Use workspace memory</label>
-          <label className="agent-check"><input type="checkbox" checked={orchestration} onChange={(e) => setOrchestration(e.target.checked)} /> Use analyst, reviewer and synthesizer agents</label>
+          <label className="agent-check"><input type="checkbox" checked={orchestration} onChange={(e) => setOrchestration(e.target.checked)} /> Use Planner–Executor–Verifier (one bounded revision)</label>
           <button className="chat-send" disabled={busy}>{busy ? "Working…" : "Queue AI task"}</button>
         </form>
       </section>
@@ -196,7 +196,7 @@ export default function AgentsWorkspace({ auth, workspaceId }: { auth: AuthClien
       {detail && <>
         <div className="agent-metrics"><div><span>Worker</span><strong>{detail.worker_id || "No active worker"}</strong></div><div><span>Last heartbeat</span><strong>{timestamp(detail.heartbeat_at)}</strong></div><div><span>Lease expires</span><strong>{timestamp(detail.lease_expires_at)}</strong></div><div><span>Started</span><strong>{timestamp(detail.started_at)}</strong></div><div><span>Completed</span><strong>{timestamp(detail.completed_at)}</strong></div></div>
         {detail.error_summary && <p className="agent-error">Latest error: {detail.error_summary}</p>}
-        <h4>Result</h4><pre className="agent-output">{typeof detail.result?.content === "string" ? detail.result.content : detail.result ? safeJson(detail.result) : "No result has been recorded yet."}</pre>
+        <h4>Result</h4>{detail.result?.orchestration && <article className="agent-approval"><strong>Planner–Executor–Verifier details</strong><pre className="agent-output">{safeJson(detail.result.orchestration)}</pre></article>}<pre className="agent-output">{typeof detail.result?.content === "string" ? detail.result.content : detail.result ? safeJson(detail.result) : "No result has been recorded yet."}</pre>
         <h4>Human approval requests ({approvals.length})</h4>
         {approvals.map((approval) => <article className="agent-approval" key={approval.id}><div><strong>{approval.tool_name} · {approval.status}</strong><p>{approval.summary}</p></div><pre className="agent-output">{safeJson(approval.arguments)}</pre><small>Requested {timestamp(approval.created_at)}{approval.decided_at ? " · Decided " + timestamp(approval.decided_at) : ""}</small>
           {approval.status === "pending" && detail.status === "waiting_approval" && <div className="agent-actions"><button type="button" className="chat-secondary" onClick={() => void runAction("approve", approval.id)} disabled={busy}>Approve exact action</button><button type="button" className="chat-secondary" onClick={() => void runAction("reject", approval.id)} disabled={busy}>Reject action</button></div>}

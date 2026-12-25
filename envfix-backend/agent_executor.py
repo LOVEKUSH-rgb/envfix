@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 import models
 from agent_tool_runtime import invoke_agent_read_tool
-from agent_orchestration import run_agent_team
+from agent_orchestration import run_planner_executor_verifier
 from skill_evaluation import evaluate_skill_package
 from credential_vault import decrypt_provider_secret
 from model_gateway import _call_provider
@@ -273,13 +273,12 @@ def _execute_model_task(task_input: dict[str, Any], db: Session, checkpoint_pref
                 assert_task_not_cancelled(db, task_input["id"])
             return response, prompt_used, completion_used
 
-        orchestration_result = run_agent_team(
+        orchestration_result = run_planner_executor_verifier(
             task_input["title"],
             task_input["goal"],
             {"context": task_input.get("context") or {}, "skill_guidance": skill_text,
              "workspace_memory": memory_result.get("entries", [])},
             invoke_team_agent,
-            max_agents=2,
         )
         final_text = orchestration_result["content"]
         tool_calls.append({"tool_name": "agent_team", "status": "succeeded"})
@@ -429,6 +428,8 @@ def _execute_model_task(task_input: dict[str, Any], db: Session, checkpoint_pref
             "agents_used": orchestration_result["agents_used"],
             "agents": orchestration_result["agents"],
             "reports": orchestration_result["reports"],
+            "plan": orchestration_result["plan"],
+            "verification": orchestration_result["verification"],
         } if orchestration_result else {"enabled": False}),
         "steps_used": (orchestration_result["agents_used"] if orchestration_result else 1 + len(tool_calls)),
         "tool_calls": tool_calls,
