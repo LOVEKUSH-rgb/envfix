@@ -19,8 +19,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [ ] Add component/browser-level auth and workspace critical-flow tests before production cutover.
 - [ ] Migrate remaining feature pages incrementally with API parity and component-level tests.
 - [x] Add persistent React AI Chat with private conversation CRUD, unified model selection, direct cloud generation, strict OpenRouter free-only routing, and queued local Ollama inference (PR #76 merged; post-merge CI passed).
-- [x] Migrate durable agent task creation and control center into React: provider/skill/project selection, bounded routing and memory options, status history, cancellation/retry, approvals, execution events, and checkpoint inspection (PR #77 pending CI).
-- [ ] Add component/browser-level critical-flow coverage across authentication, chat, agents, and workspace authorization.
+- [x] Migrate durable agent task creation and control center into React: provider/skill/project selection, bounded routing and memory options, status history, cancellation/retry, approvals, execution events, and checkpoint inspection (PR #77 merged; post-merge CI passed).\n- [ ] Migrate the skill library and marketplace into React with inert package review, archive/GitHub import, curated catalog, immutable versions, capability approval, activation/rollback, evaluations, audit history, explicit WASM execution, and visibility-controlled publication/install.
+- [ ] Add component/browser-level critical-flow coverage across authentication, chat, agents, skills, and workspace authorization.
 - [ ] Switch the local production entry point only after feature parity, security checks, and rollback validation pass.
 
 ## Phase 0 — First usable local release

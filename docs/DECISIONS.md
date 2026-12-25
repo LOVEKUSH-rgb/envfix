@@ -291,3 +291,15 @@ Update this file when a durable decision changes.
 - Task status polling is bounded to a five-second interval while the page is visible. Task events and checkpoints are read from the existing durable records; the UI does not infer completion from a queued response.
 - Approval decisions display the exact requested action arguments and call the task-bound approval endpoint. Workspace membership, task ownership, admin role, immutable approval decisions, and tool grants remain enforced by the backend.
 - The React Agents page is not a production cutover. Preserve the static frontend until remaining feature migrations and browser-level critical-flow/security tests are complete.
+
+
+## React skill library and marketplace (2026-12-25)
+
+- The React Skills route uses existing authenticated workspace skill APIs and the public built-in catalog; it does not introduce parallel package storage or authorization.
+- ZIP/`.skill` uploads and GitHub repository imports remain server-validated and bounded by the existing 5 MB archive limit. Package instructions/files and marketplace previews are rendered as inert text.
+- Curated catalog and marketplace installation always creates a disabled, pending-review workspace copy. Installation never copies capability approvals or reviewer identity.
+- Enabling a package requires explicit acknowledgement that imported content is untrusted; the backend enforces owner/admin role, high-risk flags, and one active immutable version per workspace skill slug.
+- Capability approvals are a separate admin review step and may include only capabilities requested by that exact immutable version. Workspace tool grants remain an independent authorization boundary.
+- Manual WebAssembly execution is an explicit user action against a selected enabled version. The backend enforces WASM-only import-free runtime, dual approvals, input limits, resource bounds, and audit receipts. The UI never auto-executes package scripts or instructions.
+- Private marketplace visibility is creator/admin scoped; workspace/public publication requires admin role and explicit rights attestation. Previewed content is bounded inert text; installs preserve digest/provenance and require fresh target-workspace review.
+- The React Skills page does not imply production cutover. The static frontend remains in place until feature parity, browser-level critical-flow tests, and rollback checks are complete.
