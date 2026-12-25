@@ -23,6 +23,10 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Migrate remaining feature pages into React, including Tools, Evaluations, Settings and Workflows; keep API parity and server authorization.
 - [ ] Add component/browser-level coverage for the complete ten-route React workspace.
 - [x] Add initial Playwright Chromium smoke coverage for authenticated navigation across all ten destinations, hash back/forward, and visible login errors (mock API; no provider calls).
+- [x] Audit the ten React route implementations and typed API clients against the legacy `envfix-web/index.html`; document nine legacy destinations, the additive Workflows route, connected behavior and remaining parity gates in `frontend/README.md`.
+- [x] Expand Playwright coverage for transient overview failures, member permission-denied states, owner/admin-only controls, and accessible backend-error states across eight feature routes; keep provider calls mocked.
+- [ ] Add route-specific browser journeys for Skills, Agents, Tools, Evaluations, Settings and Workflows, including workspace isolation and mobile layouts; expand Models coverage to provider health/device pairing.
+- [ ] Complete async request lifecycle guards for non-chat feature pages and validate production cutover plus rollback without changing the current production entry point.
 - [x] Migrate the Models hub into React: encrypted provider connections, no-token connection tests, unified catalog, local device pairing/inference controls, observed usage and routing evidence (PR #80 merged; pre/post-merge CI passed).
 - [x] Migrate the Projects workspace into React with project creation, bounded file browsing/search, version-pinned staged edits, review diffs, independent approval/rejection, revision history and approval-gated rollback proposals (PR #79 merged; post-merge CI passed).
 - [x] Add persistent React AI Chat with private conversation CRUD, unified model selection, direct cloud generation, strict OpenRouter free-only routing, and queued local Ollama inference (PR #76 merged; post-merge CI passed).

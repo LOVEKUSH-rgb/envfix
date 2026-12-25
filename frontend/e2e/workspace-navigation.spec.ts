@@ -7,10 +7,10 @@ const fixtureUser = {
   email_verified: true,
 };
 
-async function mockAuthenticatedApi(page: Page, loginStatus = 200, meStatus = 200, multipleWorkspaces = false, freeOnlyModel = false) {
+async function mockAuthenticatedApi(page: Page, loginStatus = 200, meStatus = 200, multipleWorkspaces = false, freeOnlyModel = false, overviewStatus = 200, workspaceRole = "owner") {
   const workspaces = [
-    { id: 41, name: "Test workspace", role: "owner", teams: [] },
-    ...(multipleWorkspaces ? [{ id: 42, name: "Second workspace", role: "member", teams: [] }] : []),
+    { id: 41, name: "Test workspace", role: workspaceRole, teams: [] },
+    ...(multipleWorkspaces ? [{ id: 42, name: "Second workspace", role: workspaceRole, teams: [] }] : []),
   ];
   await page.route("http://127.0.0.1:8000/**", async (route) => {
     const url = new URL(route.request().url());
@@ -79,12 +79,11 @@ async function mockAuthenticatedApi(page: Page, loginStatus = 200, meStatus = 20
     }
     if (url.pathname === "/auth/overview") {
       await route.fulfill({
-        status: 200,
+        status: overviewStatus,
         contentType: "application/json",
-        body: JSON.stringify({
-          totals: { teams: 1, events: 12, fixes_successful: 3 },
-          workspaces,
-        }),
+        body: JSON.stringify(overviewStatus === 200
+          ? { totals: { teams: 1, events: 12, fixes_successful: 3 }, workspaces }
+          : { detail: "Workspace summary service is temporarily unavailable." }),
       });
       return;
     }
@@ -141,6 +140,105 @@ test("authenticated users can navigate all ten workspace destinations", async ({
   await page.goForward();
   await expect(page).toHaveURL(new RegExp("#/workspace/models$"));
   await expect(page.getByRole("heading", { name: "Models", level: 1 })).toBeVisible();
+});
+
+test("temporary overview failure does not discard a valid authenticated session", async ({ page }) => {
+  await mockAuthenticatedApi(page, 200, 200, false, false, 503);
+  await signIn(page);
+  await expect(page.getByLabel("Active workspace")).toHaveValue("41");
+  await expect(page.getByRole("status")).toContainText("session is active");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Welcome, Test Developer." })).toBeVisible();
+  await expect(page.getByLabel("Active workspace")).toHaveValue("41");
+});
+
+test("workspace member sees permission-denied errors without receiving admin controls", async ({ page }) => {
+  await mockAuthenticatedApi(page, 200, 200, false, false, 200, "member");
+  await page.route("http://127.0.0.1:8000/api/workspaces/41/skills**", async (route) => {
+    await route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ detail: "Workspace admin role required." }) });
+  });
+  await signIn(page);
+  await page.getByRole("link", { name: "Skills", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Workspace admin role required.");
+  await expect(page.getByRole("heading", { name: "Skills library" })).toBeVisible();
+  await page.getByRole("link", { name: "Tools & Access", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Tools & access", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Grant a scoped tool permission" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Workspace Settings", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Workspace settings", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Invite a member" })).toHaveCount(0);
+  await expect(page.getByText("Only workspace owners/admins can invite or remove members and create workspaces.")).toBeVisible();
+});
+
+test("model provider setup stores a connection and refreshes the workspace without exposing its secret", async ({ page }) => {
+  await mockAuthenticatedApi(page);
+  const provider = {
+    id: "provider-1", workspace_id: 41, provider: "openrouter", label: "EnvFix test provider",
+    default_model: "openrouter/free", input_cost_per_million_usd: null, output_cost_per_million_usd: null,
+    key_hint: "••••test", is_enabled: true, created_at: "2026-12-25T10:00:00Z", updated_at: "2026-12-25T10:00:00Z",
+  };
+  let savedPayload: Record<string, unknown> | null = null;
+  let saved = false;
+  await page.route("http://127.0.0.1:8000/**", async (route) => {
+    const url = new URL(route.request().url()), method = route.request().method();
+    if (url.pathname === "/api/workspaces/41/providers" && method === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(saved ? [provider] : []) });
+    }
+    if (url.pathname === "/api/workspaces/41/providers" && method === "POST") {
+      savedPayload = route.request().postDataJSON();
+      saved = true;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(provider) });
+    }
+    if (url.pathname === "/api/workspaces/41/models/catalog") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        workspace_id: 41, refreshed_at: "2026-12-25T10:00:00Z", count: 0, models: [], warnings: [],
+        capability_note: "Capabilities are source-reported.", pricing_note: "Unknown prices are not assumed free.",
+      }) });
+    }
+    if (url.pathname === "/api/workspaces/41/models/usage") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        items: [], total_tokens: 0, estimated_cost_usd: 0, cost_estimates_complete: true, returned: 0,
+        period: { days: 30, since: "2026-11-25T00:00:00Z", until: "2026-12-25T00:00:00Z",
+          request_count: 0, total_tokens: 0, estimated_cost_usd: 0, priced_requests: 0,
+          unpriced_requests: 0, cost_estimates_complete: true }, daily: [], providers: [],
+      }) });
+    }
+    if (url.pathname === "/local-agents/workspaces/41") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) });
+    }
+    return route.fallback();
+  });
+  await signIn(page);
+  await page.getByRole("link", { name: "Models", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Add provider connection" })).toBeVisible();
+  await page.getByLabel("Connection label").fill("EnvFix test provider");
+  await page.getByLabel("Default model ID").fill("openrouter/free");
+  await page.getByLabel("API key").fill("test-secret-key-not-real");
+  await page.getByRole("button", { name: "Save encrypted connection" }).click();
+  await expect(page.getByRole("status")).toContainText("Connection saved.");
+  await expect(page.getByText("EnvFix test provider", { exact: true })).toBeVisible();
+  expect(savedPayload).toMatchObject({ provider: "openrouter", label: "EnvFix test provider", default_model: "openrouter/free", api_key: "test-secret-key-not-real" });
+  expect(JSON.stringify(provider)).not.toContain("test-secret-key-not-real");
+});
+
+test("feature routes keep the session active and expose backend errors accessibly", async ({ page }) => {
+  await mockAuthenticatedApi(page);
+  await signIn(page);
+  const routes = [
+    { label: "Models", role: "alert" },
+    { label: "Skills", role: "alert" },
+    { label: "Agents", role: "status" },
+    { label: "Projects", role: "alert" },
+    { label: "Tools & Access", role: "alert" },
+    { label: "Evaluations", role: "alert" },
+    { label: "Workspace Settings", role: "alert" },
+    { label: "Workflows", role: "alert" },
+  ] as const;
+  for (const route of routes) {
+    await page.getByRole("link", { name: route.label, exact: true }).click();
+    await expect(page.getByRole(route.role)).toContainText("Browser test fixture: backend unavailable.");
+    await expect(page.getByLabel("Active workspace")).toHaveValue("41");
+  }
 });
 
 test("authentication errors stay visible and do not open the workspace", async ({ page }) => {

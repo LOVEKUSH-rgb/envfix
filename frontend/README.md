@@ -91,3 +91,25 @@ The React Models page reuses the existing workspace APIs for encrypted provider 
 - Workflow definitions can include a bounded visual DAG. Runs snapshot the graph revision and checkpoint completed nodes so retries resume safely.
 - Owners/admins can configure recurring schedules (15 minutes to 30 days) and authenticated webhook subscriptions. Webhook secrets are shown once; delivery signatures, replay windows, event allowlists and deduplication are enforced server-side.
 - The Workflows route exposes run history, operational metrics, schedule/webhook controls, approval gates and the admin dead-letter queue with checkpoint-preserving retry. Server-side workspace permissions remain authoritative.
+
+
+## React migration parity audit — 2026-12-25
+
+The source audit compared the ten React destinations, their typed API clients, and the existing production document at `envfix-web/index.html`.
+
+| React destination | Connected behavior present in source | Verification boundary |
+| --- | --- | --- |
+| Overview | Authenticated account/workspace summary and route directory | Browser navigation and session restoration |
+| AI Chat | Persistent conversations, cloud/local model selection, usage display, free-only routing | Browser test covers a mocked free-only request failure and asserts there is no paid retry |
+| Models | Provider CRUD/health checks, unified catalog, local-device pairing/capability, usage and routing evidence | Provider creation, encrypted-key handling at the UI boundary, and route-level backend-error rendering are browser-tested; provider health/device pairing still need browser coverage |
+| Skills | Archive/GitHub import, immutable versions, capability review, enable/disable, WASM action, marketplace and audit | Permission-denied and route-level backend-error UI covered; full import/review/activation journey still needs browser coverage |
+| Agents | Durable task creation, history, polling, approvals, cancel/retry and checkpoints | Route-level backend-error UI covered; full durable-task journey still needs browser coverage |
+| Projects | Project CRUD, bounded file browse/search, staged proposals, diff review, approval/rejection and rollback proposals | Browser test covers stage → inspect diff → approve → verify applied |
+| Tools & Access | Tool catalog, scoped grants, approvals and audit | Member role hides admin grant controls; server remains authoritative |
+| Evaluations | Bounded model comparison, spend cap, deterministic checks and history | Evaluation can make paid provider calls; no paid generation is used in CI |
+| Workspace Settings | Member listing, invitations, member removal and workspace creation | Member role gating is covered; invitation/create journeys still need browser coverage |
+| Workflows | Workflow templates, graph editing, run history, schedules, webhooks, approvals, dead letters and metrics | Route-level backend-error UI covered; additive capability with no corresponding workflow destination in the legacy shell |
+
+The legacy production shell currently defines nine workspace destinations; Workflows is an additional React capability. The React app is built separately and is not wired as the production entry point. No production cutover or rollback exercise has been performed. Keep `envfix-web/index.html` active until the remaining browser journeys, responsive review, authorization evidence, deployment cutover and rollback checks pass.
+
+The shared stylesheet has responsive breakpoints and visible keyboard focus outlines. Remaining UX work includes deeper small-screen browser review, route-specific loading/empty/error-state checks, and async request lifecycle guards in some non-chat pages. A visible React route or a successful build is not proof of feature parity.
