@@ -633,3 +633,36 @@ def test_marketplace_install_requires_authentication(client):
     response = client.post("/api/workspaces/1/skills/install/marketplace/not-a-publication")
     assert response.status_code == 401
 
+
+
+
+def test_private_skill_listing_is_visible_only_to_publisher_and_never_installable(client):
+    owner, owner_headers = register(client, "private-skill-owner@example.com")
+    source_workspace = owner["workspace"]["id"]
+    imported = import_skill(client, source_workspace, owner_headers).json()
+    enabled = client.post(
+        f"/api/workspaces/{source_workspace}/skills/{imported['id']}/enable",
+        headers=owner_headers, json={"acknowledge_untrusted": True},
+    )
+    assert enabled.status_code == 200
+    private = client.post(
+        f"/api/workspaces/{source_workspace}/skills/{imported['id']}/publish",
+        headers=owner_headers,
+        json={"visibility": "private", "acknowledge_rights": False},
+    )
+    assert private.status_code == 201, private.text
+    publication_id = private.json()["id"]
+    assert private.json()["visibility"] == "private"
+    assert all(item["id"] != publication_id for item in client.get("/api/skills/marketplace").json())
+    own_catalog = client.get(f"/api/workspaces/{source_workspace}/skills/marketplace", headers=owner_headers)
+    assert any(item["id"] == publication_id for item in own_catalog.json())
+    own_preview = client.get(f"/api/workspaces/{source_workspace}/skills/marketplace/{publication_id}", headers=owner_headers)
+    assert own_preview.status_code == 200
+    outsider, outsider_headers = register(client, "private-skill-outsider@example.com")
+    outsider_workspace = outsider["workspace"]["id"]
+    outsider_catalog = client.get(f"/api/workspaces/{outsider_workspace}/skills/marketplace", headers=outsider_headers)
+    assert all(item["id"] != publication_id for item in outsider_catalog.json())
+    hidden_preview = client.get(f"/api/workspaces/{outsider_workspace}/skills/marketplace/{publication_id}", headers=outsider_headers)
+    assert hidden_preview.status_code == 404
+    denied_install = client.post(f"/api/workspaces/{outsider_workspace}/skills/install/marketplace/{publication_id}", headers=outsider_headers)
+    assert denied_install.status_code == 404

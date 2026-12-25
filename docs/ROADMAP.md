@@ -33,7 +33,9 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Skill evaluations and compatibility checks (deterministic text-only checks; no code execution).
 - [x] Agent access to bounded, read-only packaged skill reference documents (scripts remain inert).
 - [x] Workspace-only and public skill sharing with immutable publication records, scoped discovery, bounded previews, safe copy-install, withdrawal, and provenance audit (marketplace v1).
-- [ ] Personal-only private skill ownership, publisher verification, moderation/abuse reporting, ratings, and licensing policies.
+- [x] Publisher-only private marketplace listings; excluded from public discovery and cross-workspace installs (source workspace library remains shared).
+- [ ] Personal-only private skill storage and publisher verification, moderation/abuse reporting, ratings, and licensing policies.
+- [ ] Publisher verification, moderation/abuse reporting, ratings, and licensing policies.
 - [x] Install, disable, rollback, and audit UX: exactly one active immutable version per workspace skill, explicit rollback by reactivating a reviewed version, lifecycle audit receipts, and regression coverage.
 
 ## Phase 3 — Agents and durable workspaces

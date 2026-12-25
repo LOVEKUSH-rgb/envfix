@@ -259,7 +259,7 @@ class SkillPublication(Base):
     """A workspace-only or public listing for one immutable skill package version."""
     __tablename__ = "skill_publications"
     __table_args__ = (
-        CheckConstraint("visibility IN ('workspace', 'public')", name="ck_skill_publication_visibility"),
+        CheckConstraint("visibility IN ('private', 'workspace', 'public')", name="ck_skill_publication_visibility"),
         CheckConstraint("status IN ('published', 'withdrawn')", name="ck_skill_publication_status"),
         UniqueConstraint("skill_id", name="uq_skill_publication_skill"),
         Index("ix_skill_publications_visibility_status", "visibility", "status"),

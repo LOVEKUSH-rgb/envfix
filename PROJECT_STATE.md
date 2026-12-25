@@ -1,3 +1,10 @@
+## Current implementation milestone: Personal-only private skill listings (PR pending)
+
+- Adds private marketplace visibility for reviewed skill versions, visible only to the publisher in marketplace discovery and preview; the source workspace skill library remains shared.
+- Private listings are excluded from the public catalog and cannot be installed across workspaces; workspace/public sharing keeps its existing rights attestation and admin authorization.
+- Regression coverage verifies public-catalog exclusion, publisher preview, cross-workspace discovery isolation, and install denial.
+- Implementation is on feature/personal-private-skills; CI and merge are pending. Local Windows/Docker validation remains intentionally deferred.
+
 # EnvFix project state
 
 Last verified update: 2026-12-25 (UTC)

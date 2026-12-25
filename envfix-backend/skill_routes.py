@@ -128,7 +128,7 @@ class GitHubSkillImportRequest(BaseModel):
             raise ValueError("ref contains unsupported characters")
         return value
 class SkillPublishRequest(BaseModel):
-    visibility: Literal["workspace", "public"] = "workspace"
+    visibility: Literal["private", "workspace", "public"] = "workspace"
     acknowledge_rights: bool = False
 
 
@@ -282,6 +282,7 @@ def list_workspace_marketplace_skills(
     query = _published_skill_query(db).filter(or_(
         models.SkillPublication.visibility == "public",
         and_(models.SkillPublication.visibility == "workspace", models.SkillPublication.workspace_id == workspace_id),
+        and_(models.SkillPublication.visibility == "private", models.SkillPublication.published_by_user_id == user.id),
     ))
     if q and q.strip():
         pattern = f"%{q.strip()}%"
@@ -318,6 +319,7 @@ def get_workspace_marketplace_skill(
         or_(
             models.SkillPublication.visibility == "public",
             and_(models.SkillPublication.visibility == "workspace", models.SkillPublication.workspace_id == workspace_id),
+            and_(models.SkillPublication.visibility == "private", models.SkillPublication.published_by_user_id == user.id),
         ),
     ).first()
     if not record:
@@ -340,13 +342,23 @@ def publish_workspace_skill(
     db: Session = Depends(get_db), user: models.User = Depends(current_user),
 ):
     """Publish one reviewed active immutable version to its workspace or the public catalog."""
-    _require_workspace_admin(db, workspace_id, user)
     skill = _get_skill(db, workspace_id, skill_id)
+    if payload.visibility == "private":
+        membership = db.query(models.OrganizationMembership).filter(
+            models.OrganizationMembership.org_id == workspace_id,
+            models.OrganizationMembership.user_id == user.id,
+        ).first()
+        if not membership:
+            raise HTTPException(status_code=404, detail="Workspace not found")
+        if skill.created_by_user_id != user.id and membership.role not in {"owner", "admin"}:
+            raise HTTPException(status_code=403, detail="Only the skill creator or a workspace admin can make it private")
+    else:
+        _require_workspace_admin(db, workspace_id, user)
     if not skill.enabled or skill.review_status != "acknowledged_untrusted":
         raise HTTPException(status_code=409, detail="Only an explicitly reviewed active version can be shared")
     if skill.risk_flags_json:
         raise HTTPException(status_code=409, detail="High-risk packages cannot be shared")
-    if not payload.acknowledge_rights:
+    if payload.visibility != "private" and not payload.acknowledge_rights:
         raise HTTPException(status_code=400, detail="Confirm that you have the right to share this package with the selected audience")
     files = skill.files_json if isinstance(skill.files_json, dict) else {}
     if not isinstance(files.get("SKILL.md"), str):
@@ -370,7 +382,8 @@ def publish_workspace_skill(
     _record_skill_event(
         db, workspace_id, skill.id, user.id, "published",
         f"Shared skill {skill.slug} v{skill.version} to {payload.visibility}",
-        {"visibility": payload.visibility, "sha256_digest": skill.sha256_digest, "rights_acknowledged": True},
+        {"visibility": payload.visibility, "sha256_digest": skill.sha256_digest,
+         "rights_acknowledged": bool(payload.acknowledge_rights)},
     )
     db.commit()
     db.refresh(publication)
@@ -383,7 +396,6 @@ def unpublish_workspace_skill(
     db: Session = Depends(get_db), user: models.User = Depends(current_user),
 ):
     """Withdraw a marketplace listing without changing the immutable skill package."""
-    _require_workspace_admin(db, workspace_id, user)
     skill = _get_skill(db, workspace_id, skill_id)
     publication = db.query(models.SkillPublication).filter(
         models.SkillPublication.skill_id == skill.id,
@@ -392,6 +404,17 @@ def unpublish_workspace_skill(
     ).first()
     if not publication:
         raise HTTPException(status_code=404, detail="Published skill listing not found")
+    if publication.visibility == "private":
+        membership = db.query(models.OrganizationMembership).filter(
+            models.OrganizationMembership.org_id == workspace_id,
+            models.OrganizationMembership.user_id == user.id,
+        ).first()
+        if not membership:
+            raise HTTPException(status_code=404, detail="Workspace not found")
+        if skill.created_by_user_id != user.id and membership.role not in {"owner", "admin"}:
+            raise HTTPException(status_code=403, detail="Only the skill creator or a workspace admin can withdraw this private listing")
+    else:
+        _require_workspace_admin(db, workspace_id, user)
     publication.status = "withdrawn"
     _record_skill_event(
         db, workspace_id, skill.id, user.id, "unpublished",
