@@ -605,6 +605,8 @@ class AgentWorkflow(Base):
     max_steps = Column(Integer, nullable=False, default=25)
     orchestration_enabled = Column(Boolean, nullable=False, default=False)
     memory_enabled = Column(Boolean, nullable=False, default=False)
+    graph_json = Column(JSON, nullable=True)
+    graph_revision = Column(Integer, nullable=False, default=1)
     enabled = Column(Boolean, nullable=False, default=True, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

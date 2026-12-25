@@ -278,6 +278,54 @@ def run_workflow(
 
 
 
+class WorkflowGraphInput(BaseModel):
+    revision: int = Field(ge=1)
+    graph: dict
+
+    @field_validator("graph")
+    @classmethod
+    def valid_graph(cls, value):
+        from workflow_graph import validate_graph
+        try:
+            return validate_graph(value)
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
+
+
+def _graph_response(item):
+    from workflow_graph import default_graph
+    return {"workflow_id": item.id, "revision": item.graph_revision or 1, "graph": item.graph_json or default_graph()}
+
+
+@router.get("/{workflow_id}/graph")
+def get_workflow_graph(workspace_id: int, workflow_id: str, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    _membership(db, workspace_id, user)
+    item = db.query(models.AgentWorkflow).filter_by(id=workflow_id, workspace_id=workspace_id).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    return _graph_response(item)
+
+
+@router.put("/{workflow_id}/graph")
+def save_workflow_graph(workspace_id: int, workflow_id: str, payload: WorkflowGraphInput,
+                        db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    membership = _membership(db, workspace_id, user)
+    _admin(membership)
+    item = db.query(models.AgentWorkflow).filter_by(id=workflow_id, workspace_id=workspace_id).with_for_update().first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    revision = item.graph_revision or 1
+    if payload.revision != revision:
+        raise HTTPException(status_code=409, detail="Workflow graph changed since it was loaded. Refresh before saving.")
+    item.graph_json = payload.graph
+    item.graph_revision = revision + 1
+    item.updated_by_user_id = user.id
+    item.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(item)
+    return _graph_response(item)
+
+
 @router.get("/{workflow_id}/schedule")
 def get_workflow_schedule(workspace_id: int, workflow_id: str, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
     _membership(db, workspace_id, user)

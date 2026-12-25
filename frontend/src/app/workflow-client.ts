@@ -4,12 +4,18 @@ export interface AgentWorkflow {id:string;workspace_id:number;created_by_user_id
 export interface WorkflowRun {id:string;workflow_id:string;workspace_id:number;created_by_user_id:number;task_id:string|null;idempotency_key:string;status:string;error_summary:string|null;created_at:string;completed_at:string|null;task?:{id:string;status:string;result:Record<string,unknown>|null;error_summary:string|null;created_at:string;completed_at:string|null;events:WorkflowTaskEvent[]}|null}
 export interface WorkflowSchedule {id:string;workflow_id:string;workspace_id:number;interval_minutes:number;enabled:boolean;next_run_at:string;last_run_at:string|null;created_at:string;updated_at:string}
 export interface WorkflowInput {name:string;description:string;goal:string;provider_connection_id:string;skill_package_id?:string|null;model_override?:string|null;free_only:boolean;budget_limit_usd?:number|null;max_steps:number;orchestration_enabled:boolean;memory_enabled:boolean}
+export interface WorkflowGraphNode {id:string;type:string;label:string;config:Record<string,string|number|boolean|null>}
+export interface WorkflowGraphEdge {source:string;target:string;label:string}
+export interface WorkflowGraph {version:number;nodes:WorkflowGraphNode[];edges:WorkflowGraphEdge[]}
+export interface WorkflowGraphRecord {workflow_id:string;revision:number;graph:WorkflowGraph}
 export class WorkflowClient {
  constructor(private readonly auth:AuthClient){}
  private root(w:string){return "/api/workspaces/"+encodeURIComponent(w)+"/workflows";}
  list(w:string):Promise<AgentWorkflow[]>{return this.auth.request(this.root(w));}
  create(w:string,p:WorkflowInput):Promise<AgentWorkflow>{return this.auth.request(this.root(w),{method:"POST",body:JSON.stringify(p)});}
  update(w:string,id:string,p:{enabled:boolean}):Promise<AgentWorkflow>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify(p)});}
+ graph(w:string,id:string):Promise<WorkflowGraphRecord>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/graph");}
+ saveGraph(w:string,id:string,p:{revision:number;graph:WorkflowGraph}):Promise<WorkflowGraphRecord>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/graph",{method:"PUT",body:JSON.stringify(p)});}
  schedule(w:string,id:string):Promise<WorkflowSchedule|null>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/schedule");}
  saveSchedule(w:string,id:string,p:{interval_minutes:number;enabled:boolean}):Promise<WorkflowSchedule>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/schedule",{method:"PUT",body:JSON.stringify(p)});}
  deleteSchedule(w:string,id:string):Promise<void>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/schedule",{method:"DELETE"});}
@@ -22,7 +28,6 @@ export class WorkflowClient {
  runs(w:string,id:string):Promise<WorkflowRun[]>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/runs");}
  run(w:string,id:string,key:string):Promise<WorkflowRun>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/runs",{method:"POST",headers:{"Idempotency-Key":key}});}
 }
-
 export interface WorkflowWebhook {id:string;workflow_id:string;workspace_id:number;name:string;event_types:string[];enabled:boolean;created_at:string;updated_at:string}
 export interface WorkflowWebhookDelivery {id:string;event_id:string;event_type:string;payload_sha256:string;status:string;run_id:string|null;error_summary:string|null;received_at:string;processed_at:string|null}
 export interface CreatedWorkflowWebhook extends WorkflowWebhook {secret:string;delivery_url:string}
