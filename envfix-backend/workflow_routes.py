@@ -123,6 +123,8 @@ def create_workflow(workspace_id: int, payload: WorkflowCreate, db: Session = De
     ).first()
     if connection is None:
         raise HTTPException(status_code=404, detail="Enabled workspace provider connection not found")
+    if payload.free_only and connection.provider != "openrouter":
+        raise HTTPException(status_code=400, detail="Free-only workflows require an OpenRouter connection; no paid fallback is available")
     if payload.budget_limit_usd is not None and not payload.free_only and (
         connection.input_cost_per_million_usd is None or connection.output_cost_per_million_usd is None
     ):

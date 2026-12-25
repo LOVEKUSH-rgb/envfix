@@ -101,6 +101,17 @@ def test_workflow_requires_authentication_and_valid_provider(workflow_client):
     assert invalid.status_code == 404
     assert client.post(f"/api/workspaces/{workspace_id}/workflows",json=payload("missing-provider")).status_code == 401
 
+def test_free_only_workflow_rejects_non_openrouter_provider(workflow_client):
+    client, _ = workflow_client
+    account, headers = register(client,"workflow-free-only@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = provider(client,workspace_id,headers)
+    data = payload(connection["id"])
+    data["free_only"] = True
+    response = client.post(f"/api/workspaces/{workspace_id}/workflows",headers=headers,json=data)
+    assert response.status_code == 400
+    assert "OpenRouter" in response.json()["detail"]
+
 def test_duplicate_workflow_name_is_rejected(workflow_client):
     client, _ = workflow_client
     account, headers = register(client,"workflow-duplicate@example.com")
