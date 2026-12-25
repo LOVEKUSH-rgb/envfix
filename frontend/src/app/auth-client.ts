@@ -23,7 +23,7 @@ export function resolveApiBase(configured: string | null | undefined, hostname: 
 
 export class AuthClient {
   private readonly storageKey = "envfix_token";
-  constructor(private readonly apiBase: string, private readonly storage: AuthStorage, private readonly fetcher: FetchLike = fetch) {}
+  constructor(private readonly apiBase: string, private readonly storage: AuthStorage, private readonly fetcher: FetchLike = (input, init) => globalThis.fetch(input, init)) {}
   get token(): string | null { return this.storage.getItem(this.storageKey); }
   private setToken(token: string | null): void {
     if (token) this.storage.setItem(this.storageKey, token);
