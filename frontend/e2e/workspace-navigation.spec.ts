@@ -203,3 +203,113 @@ test("free-only chat sends the free router request and never retries with a paid
   expect(generationPayloads).toHaveLength(1);
   expect(generationPayloads[0]).toMatchObject({ model: "openrouter/free", free_only: true, connection_id: "or-1" });
 });
+
+
+test("project changes remain proposals until reviewed and approved", async ({ page }) => {
+  await mockAuthenticatedApi(page);
+  const project = {
+    id: "project-1", name: "EnvFix demo", description: "Browser test project",
+    created_at: "2026-12-25T10:00:00Z", updated_at: "2026-12-25T10:00:00Z", file_count: 1,
+  };
+  const projectFile = {
+    id: "file-1", path: "README.md", version: 1, sha256: "a".repeat(64),
+    size_bytes: 18, updated_at: "2026-12-25T10:00:00Z",
+  };
+  const originalContent = "# EnvFix\\nOriginal text.\\n";
+  const proposedContent = "# EnvFix\\nReviewed update.\\n";
+  let changeStatus: "pending" | "applied" = "pending";
+  let proposalCreated = false;
+
+  await page.route("http://127.0.0.1:8000/api/workspaces/41/projects**", async (route) => {
+    const url = new URL(route.request().url());
+    const pathname = url.pathname;
+    const method = route.request().method();
+    const json = (body: unknown, status = 200) => route.fulfill({
+      status, contentType: "application/json", body: JSON.stringify(body),
+    });
+
+    if (pathname === "/api/workspaces/41/projects" && method === "GET") return json([project]);
+    if (pathname === "/api/workspaces/41/projects/project-1" && method === "GET") return json(project);
+    if (pathname === "/api/workspaces/41/projects/project-1/files" && method === "GET") return json([projectFile]);
+    if (pathname === "/api/workspaces/41/projects/project-1/files/README.md" && method === "GET") {
+      return json({ ...projectFile, content: changeStatus === "applied" ? proposedContent : originalContent,
+        version: changeStatus === "applied" ? 2 : 1 });
+    }
+    if (pathname === "/api/workspaces/41/projects/project-1/files/revisions" && method === "GET") return json([]);
+    if (pathname === "/api/workspaces/41/projects/project-1/change-requests" && method === "GET") {
+      return json(proposalCreated ? [{
+        id: "change-1", project_id: "project-1", workspace_id: 41, requested_by_user_id: 7,
+        reviewed_by_user_id: changeStatus === "applied" ? 8 : null,
+        title: "Update project README", reason: "Clarify the project overview for users.",
+        status: changeStatus, changes: [{ path: "README.md", expected_version: 1, new_sha256: "b".repeat(64), content_bytes: proposedContent.length }],
+        created_at: "2026-12-25T10:05:00Z", reviewed_at: changeStatus === "applied" ? "2026-12-25T10:10:00Z" : null,
+      }] : []);
+    }
+    if (pathname === "/api/workspaces/41/projects/project-1/files/search" && method === "GET") {
+      return json({ query: url.searchParams.get("q") || "", results: [] });
+    }
+    if (pathname === "/api/workspaces/41/projects/project-1/change-requests" && method === "POST") {
+      const payload = route.request().postDataJSON();
+      expect(payload).toMatchObject({
+        title: "Update project README",
+        reason: "Clarify the project overview for users.",
+        changes: [{ path: "README.md", expected_version: 1, content: proposedContent }],
+      });
+      proposalCreated = true;
+      return json({
+        id: "change-1", project_id: "project-1", workspace_id: 41, requested_by_user_id: 7,
+        reviewed_by_user_id: null, title: payload.title, reason: payload.reason, status: "pending",
+        changes: [{ path: "README.md", expected_version: 1, new_sha256: "b".repeat(64), content_bytes: proposedContent.length }],
+        created_at: "2026-12-25T10:05:00Z", reviewed_at: null,
+      }, 201);
+    }
+    if (pathname === "/api/workspaces/41/projects/project-1/change-requests/change-1" && method === "GET") {
+      return json({
+        request: {
+          id: "change-1", project_id: "project-1", workspace_id: 41, requested_by_user_id: 7,
+          reviewed_by_user_id: null, title: "Update project README",
+          reason: "Clarify the project overview for users.", status: changeStatus,
+          changes: [{ path: "README.md", expected_version: 1, new_sha256: "b".repeat(64), content_bytes: proposedContent.length }],
+          created_at: "2026-12-25T10:05:00Z", reviewed_at: null,
+        },
+        files: [{ path: "README.md", expected_version: 1, current_version: 1,
+          before: originalContent, after: proposedContent, diff: "-Original text.\\n+Reviewed update.\\n",
+          new_sha256: "b".repeat(64) }],
+      });
+    }
+    if (pathname === "/api/workspaces/41/projects/project-1/change-requests/change-1/approve" && method === "POST") {
+      changeStatus = "applied";
+      return json({ id: "change-1", project_id: "project-1", workspace_id: 41,
+        requested_by_user_id: 7, reviewed_by_user_id: 8, title: "Update project README",
+        reason: "Clarify the project overview for users.", status: "applied",
+        changes: [{ path: "README.md", expected_version: 1, new_sha256: "b".repeat(64), content_bytes: proposedContent.length }],
+        created_at: "2026-12-25T10:05:00Z", reviewed_at: "2026-12-25T10:10:00Z" });
+    }
+    return json({ detail: "Unexpected project test request: " + method + " " + pathname }, 500);
+  });
+
+  await signIn(page);
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Project workspace" })).toBeVisible();
+  await page.getByRole("button", { name: /README\\.md/ }).click();
+  await expect(page.locator("pre.project-code").first()).toContainText("Original text.");
+
+  await page.getByText("Propose an edit", { exact: true }).click();
+  await page.getByLabel("Proposal title").fill("Update project README");
+  await page.getByLabel("Reason").fill("Clarify the project overview for users.");
+  await page.getByLabel("Complete proposed file content").fill(proposedContent);
+  await page.getByRole("button", { name: "Stage change for review" }).click();
+  await expect(page.getByRole("status")).toContainText("Proposal staged.");
+  await expect(page.getByRole("status")).toContainText("file remains unchanged");
+
+  await page.getByRole("button", { name: /Change proposals/ }).click();
+  await expect(page.getByText("pending", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Inspect before/after" }).click();
+  await expect(page.getByText("Update project README", { exact: true })).toBeVisible();
+  await expect(page.locator("pre.project-diff")).toContainText("Reviewed update.");
+
+  await page.getByRole("button", { name: "Approve & apply" }).click();
+  await expect(page.getByRole("status")).toContainText("Approved changes applied.");
+  await expect(page.getByText("applied", { exact: true })).toBeVisible();
+  expect(changeStatus).toBe("applied");
+});
