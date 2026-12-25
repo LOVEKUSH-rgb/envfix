@@ -1,25 +1,11 @@
 ## Current verified frontend migration status
 
-- Main is at `94214eb64a98db6f2918b97960627bc32006bdf3`; PR #75 merged on 2026-12-25 and post-merge Tests run `51743158000` passed all four jobs.
-- React authentication and workspace bootstrap are merged, including registration, login, email verification, password recovery, session restore, invitation acceptance, sign-out and live workspace overview.
-- Authenticated invitation restoration, safe query cleanup and async lifecycle guards are merged and regression-tested.
-- Active milestone: `feat/react-persistent-ai-chat` — migrate persistent cloud/local chat to React while retaining existing workspace APIs and security boundaries. CI pending.
+- Main is at `c8ae631c60c7d66552aa4ea4d919354c779412a2` after PR #76 merged on 2026-12-25.
+- PR #76 migrated persistent AI Chat to React, including private conversation CRUD, unified cloud/local model selection, direct generation, strict OpenRouter free-only mode, and queued Ollama inference.
+- Post-merge Tests run `51744692421` passed all four jobs: Python 3.10, 3.11, 3.12, and React frontend typecheck/tests/build.
+- Active milestone: `feat/react-durable-agents-workspace` — migrate durable task creation, history, timeline, checkpoints, approvals, cancellation and retry into React. Local Windows/Docker testing remains deferred.
 - The React app remains separate from the production static frontend. Remaining feature routes, browser-level critical-flow coverage, reproducible dependency lockfile, and rollback path are required before cutover.
-- Local Windows/Docker testing remains deferred until the consolidated product test pass.
-
-## Current implementation milestone: React + TypeScript frontend foundation (in progress)
-
-- PR #72 merged on 2026-12-25 at `f9afff308b1ea29ed47ee3d3af622457f64d03c1`; post-merge Tests run `51738419396` passed.
-- The owner authorized choosing the frontend stack. The migration target is React + TypeScript + Vite, introduced incrementally rather than through a risky rewrite.
-- The isolated `frontend/` workspace establishes a typed nine-route catalog, responsive React navigation preview, unit tests, and a dedicated Node 22 CI job.
-- The existing `envfix-web/index.html` remains the production entry point and is intentionally untouched. The React preview does not yet connect to auth, API, or live workspace data.
-- Local Windows/Docker testing remains deferred until the consolidated product test pass. Do not switch the production frontend until migrated features pass parity and security checks.
-
-## Current implementation milestone: Frontend feature-page experience (in progress)
-
-- PR #71 merged on 2026-12-25 at `2bd147939eb10c2487e583ddfa9f2709a7054b2b`; its post-merge Tests workflow run `51736954267` passed.
-- The responsive workspace shell and nine primary routes are in place. The current milestone adds feature-page layouts, direct start actions, and refreshable deep links while preserving existing controls and backend integrations.
-- Local Windows/Docker end-to-end testing remains deferred until the owner begins the consolidated product test pass.
+- No open pull requests were present when this milestone started.
 
 # EnvFix project state
 
@@ -29,17 +15,13 @@ Default branch: `main`
 
 ## Current verified state
 
-- On 2026-12-25, the owner completed a live OpenRouter `openrouter/free` generation and a durable agent task (`090bc395-15a3-4fb2-9eda-a50d8d6dca25`) succeeded. Its timeline showed queue creation, worker claim, bounded workspace-memory retrieval, persisted workflow checkpoints, and task completion. This verifies one real free-router task, not unlimited quota or every free-only failure boundary.
-
-- PR #64 is merged at `ee7db0ce18c9ffa09d6af99f010f64cd8cd7dbab`; the post-merge Tests workflow run `51649657391` passed.
-- Agent project review is integrated into the task timeline: staged diffs can be inspected and approved/rejected by a different workspace owner/admin; the API remains authoritative for authorization.
-- PR #63 is merged at `fc7a2f9558960f07776e29dad13cbc84592b3e8d`; its post-merge Tests workflow passed.
-- The durable agent now receives a bounded selected-project inventory, reads files only through granted project-scoped tools, and stages proposed changes rather than directly modifying project files.
-- PRs #60–#62 and #64 provide acceptance coverage across model usage, persistent chat, skill installation/enablement, project-aware durable tasks, and reviewed project changes. These tests mock external provider calls; they do not prove live provider availability.
-- Windows local startup scripts, repeatable stack verification, and Docker worker service are merged. The verifier checks service/container readiness, database/cache connectivity, API readiness/schema, and frontend availability. The worker's own startup marker is now checked as part of local verification.
-- **The first usable release is not yet declared ready.** Still required on the owner's Windows machine: run a skill-backed project task, inspect its timeline and approved project change, and verify the no-paid-fallback behavior under unavailable/invalid free-model conditions.
-- CI success is not a substitute for the real Windows and live-provider journey. Do not mark the release usable until that journey is confirmed.
-- Preserve the complete platform vision. Prioritize closing end-to-end usability gaps before expanding advanced orchestration, marketplace, and ecosystem features.
+- PR #76 merged at `c8ae631c60c7d66552aa4ea4d919354c779412a2`; post-merge Tests run `51744692421` passed all four jobs.
+- React now contains authenticated workspace bootstrap and persistent cloud/local AI Chat. The legacy static frontend remains the production entry point.
+- Current feature migration: React durable Agents workspace (PR #77 pending CI at the time of this update).
+- Existing backend task lifecycle remains authoritative: durable queue, workspace-scoped ownership, provider/skill/project selection, strict free-only routing, memory/orchestration bounds, approvals, cancellation, retry, events and checkpoints.
+- On 2026-12-25, the owner completed one live OpenRouter `openrouter/free` generation and one durable agent task (`090bc395-15a3-4fb2-9eda-a50d8d6dca25`) successfully. This verifies one real free-router task, not unlimited quota or every free-only failure boundary.
+- **The first usable release is not yet declared ready.** Still required on the owner's Windows machine: run a skill-backed project task, inspect its timeline and approved project change, and verify no-paid-fallback behavior under unavailable/invalid free-model conditions.
+- Local Windows/Docker end-to-end testing remains deferred until the consolidated product test pass. CI success is not a substitute for that live journey.
 
 ## Historical milestone notes
 

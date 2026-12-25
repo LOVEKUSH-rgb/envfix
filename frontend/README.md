@@ -41,3 +41,11 @@ The existing `envfix-web/index.html` remains the production entry point. The Rea
 - Conversation content is rendered as text. The UI does not interpret model output as HTML or execute returned code.
 - Cloud generation remains restricted by backend owner/admin authorization; local inference requires an online device with inference enabled by a workspace admin.
 
+
+
+## Durable Agents workspace
+
+- The React Agents route creates durable workspace tasks through the existing task API, with provider, enabled skill, optional project context, free-only policy, budget estimate, routing strategy, step limit, workspace memory, and bounded multi-agent orchestration controls.
+- Task history refreshes while the page is visible. Task details include worker lease/heartbeat metadata, result/error, append-only execution events, human approval requests, and completed checkpoints.
+- Cancellation, explicit retry, and approval/rejection decisions use existing backend endpoints. Server-side membership, role, task ownership, free-only eligibility, and tool-grant checks remain authoritative.
+- A queued task is not represented as completed: a worker must claim and execute it. The React Agents route remains isolated from the production static entry point until migration and browser-level quality gates are complete.
