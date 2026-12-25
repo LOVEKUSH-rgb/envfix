@@ -194,7 +194,7 @@ test("free-only chat sends the free router request and never retries with a paid
   });
   await signIn(page);
   await page.getByRole("link", { name: "AI Chat", exact: true }).click();
-  await expect(page.getByLabel("Model")).toContainText("OpenRouter test");
+  await expect(page.getByLabel("Model")).toContainText("Free test model");
   await page.getByLabel(/Free-only mode/).check();
   await expect(page.getByLabel("Model")).toContainText("automatic free-only router");
   await page.getByLabel("Message").fill("Explain semantic routing.");
