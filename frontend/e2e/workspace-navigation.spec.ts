@@ -7,7 +7,11 @@ const fixtureUser = {
   email_verified: true,
 };
 
-async function mockAuthenticatedApi(page: Page, loginStatus = 200) {
+async function mockAuthenticatedApi(page: Page, loginStatus = 200, meStatus = 200, multipleWorkspaces = false) {
+  const workspaces = [
+    { id: 41, name: "Test workspace", role: "owner", teams: [] },
+    ...(multipleWorkspaces ? [{ id: 42, name: "Second workspace", role: "member", teams: [] }] : []),
+  ];
   await page.route("http://127.0.0.1:8000/**", async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/auth/login") {
@@ -27,8 +31,18 @@ async function mockAuthenticatedApi(page: Page, loginStatus = 200) {
           token_type: "bearer",
           expires_in: 3600,
           user: fixtureUser,
-          workspaces: [{ id: 41, name: "Test workspace", role: "owner" }],
+          workspaces,
         }),
+      });
+      return;
+    }
+    if (url.pathname === "/auth/me") {
+      await route.fulfill({
+        status: meStatus,
+        contentType: "application/json",
+        body: JSON.stringify(meStatus === 200
+          ? { user: fixtureUser, workspaces: workspaces.map(({ teams: _teams, ...workspace }) => workspace) }
+          : { detail: "Session expired. Please sign in again." }),
       });
       return;
     }
@@ -38,7 +52,7 @@ async function mockAuthenticatedApi(page: Page, loginStatus = 200) {
         contentType: "application/json",
         body: JSON.stringify({
           totals: { teams: 1, events: 12, fixes_successful: 3 },
-          workspaces: [{ id: 41, name: "Test workspace", role: "owner", teams: [] }],
+          workspaces,
         }),
       });
       return;
@@ -106,4 +120,35 @@ test("authentication errors stay visible and do not open the workspace", async (
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("alert")).toContainText("Invalid email or password.");
   await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+});
+
+
+test("session restores after reload and expired sessions return to sign-in", async ({ page }) => {
+  await mockAuthenticatedApi(page);
+  await signIn(page);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Welcome, Test Developer." })).toBeVisible();
+
+  await page.route("http://127.0.0.1:8000/auth/me", async (route) => {
+    await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ detail: "Session expired." }) });
+  });
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+});
+
+test("switching workspaces reloads feature data under the selected workspace", async ({ page }) => {
+  await mockAuthenticatedApi(page, 200, 200, true);
+  const scopedRequests: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/workspaces/42/")) scopedRequests.push(url.pathname);
+  });
+  await signIn(page);
+  await page.getByRole("link", { name: "AI Chat", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "AI Chat", level: 1 })).toBeVisible();
+  await page.getByLabel("Active workspace").selectOption("42");
+  await expect.poll(() => scopedRequests).toContain("/api/workspaces/42/models/catalog");
+  await expect.poll(() => scopedRequests).toContain("/api/workspaces/42/chat/conversations");
+  await expect(page.getByLabel("Active workspace")).toHaveValue("42");
 });
