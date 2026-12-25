@@ -30,6 +30,17 @@ def test_rejects_missing_trigger_or_agent_and_bounds():
     graph = default_graph(); graph["nodes"] = graph["nodes"][:1]
     with pytest.raises(ValueError, match="2-24"): validate_graph(graph)
 
+def test_condition_requires_safe_expression_and_labelled_branches():
+    graph = {"version":1,"nodes":[{"id":"start","type":"trigger.manual","label":"Start","config":{}},{"id":"agent","type":"agent.execute","label":"Agent","config":{}},{"id":"condition","type":"condition","label":"Check","config":{"expression":'content contains "success"'}},{"id":"yes","type":"agent.execute","label":"Yes","config":{}},{"id":"no","type":"agent.execute","label":"No","config":{}}],"edges":[{"source":"start","target":"agent"},{"source":"agent","target":"condition"},{"source":"condition","target":"yes","label":"true"},{"source":"condition","target":"no","label":"false"}]}
+    assert len(validate_graph(graph)["nodes"]) == 5
+    graph["edges"][-1]["label"] = ""
+    with pytest.raises(ValueError, match="exactly one true and one false"):
+        validate_graph(graph)
+    graph["edges"][-1]["label"] = "false"
+    graph["nodes"][2]["config"]["expression"] = '__import__("os")'
+    with pytest.raises(ValueError, match="supported expression"):
+        validate_graph(graph)
+
 def test_accepts_typed_linear_graph():
     graph = {"version":1,"nodes":[{"id":"start","type":"trigger.webhook","label":"Webhook","config":{"event_type":"push"}},{"id":"agent","type":"agent.execute","label":"Analyze","config":{"instruction":"Review"}},{"id":"gate","type":"approval","label":"Review gate","config":{}}],"edges":[{"source":"start","target":"agent"},{"source":"agent","target":"gate"}]}
     assert len(validate_graph(graph)["edges"]) == 2

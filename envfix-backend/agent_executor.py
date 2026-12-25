@@ -47,11 +47,29 @@ def _decode_agent_message(value: str) -> dict[str, Any] | None:
 
 
 def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any]:
-    # Reuse a completed result if the worker lost its lease before task completion.
+    context = task_input.get("context") if isinstance(task_input.get("context"), dict) else {}
+    graph = context.get("workflow_graph")
+    if context.get("workflow_graph_run") is True and isinstance(graph, dict):
+        run_id = context.get("workflow_run_id")
+        workflow_id = context.get("workflow_id")
+        linked_run = db.query(models.AgentWorkflowRun).filter_by(
+            id=run_id, workflow_id=workflow_id, workspace_id=task_input.get("workspace_id"),
+            created_by_user_id=task_input.get("created_by_user_id"),
+        ).first()
+        if linked_run is None or linked_run.task_id not in {None, task_input.get("id")}:
+            raise PermissionError("Workflow graph execution requires its linked durable workflow run")
+        from workflow_execution import execute_workflow_graph
+        return execute_workflow_graph(task_input, db, graph, _execute_model_task)
+    return _execute_model_task(task_input, db)
+
+
+def _execute_model_task(task_input: dict[str, Any], db: Session, checkpoint_prefix: str = "") -> dict[str, Any]:
+    # Graph nodes receive isolated checkpoint namespaces; ordinary tasks retain agent.*.
     task_id = task_input.get("id")
     worker_id = task_input.get("worker_id")
+    final_key = checkpoint_prefix + "agent.final"
     if task_id and worker_id:
-        completed = next((item for item in list_step_checkpoints(db, task_id) if item.step_key == "agent.final"), None)
+        completed = next((item for item in list_step_checkpoints(db, task_id) if item.step_key == final_key), None)
         if completed is not None:
             return completed.output_json
 
@@ -218,21 +236,37 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
         if budget_limit is not None and (input_rate is None or output_rate is None):
             raise ValueError("Orchestrated tasks with a budget require configured provider token prices")
 
+        team_call_index = 0
+
         def invoke_team_agent(role: str, prompt: str):
-            nonlocal total_prompt_tokens, total_completion_tokens
+            nonlocal total_prompt_tokens, total_completion_tokens, team_call_index
             if task_input.get("id"):
                 assert_task_not_cancelled(db, task_input["id"])
             if len(prompt.encode("utf-8")) > 40000:
                 raise ValueError("Agent team prompt exceeded the 40 KB context limit")
-            if budget_limit is not None:
-                prior_cost = (total_prompt_tokens * input_rate + total_completion_tokens * output_rate) / 1_000_000
-                next_estimate = (len(prompt.encode("utf-8")) * input_rate + 1024 * output_rate) / 1_000_000
-                if prior_cost + next_estimate > budget_limit:
-                    raise ValueError("Next agent call's conservative cost estimate exceeds the remaining task budget")
-            ensure_free_model_still_verified()
-            response, prompt_used, completion_used = asyncio.run(
-                _call_provider(connection.provider, api_key, model_name, prompt, 1024, 0.2, SYSTEM_POLICY)
-            )
+            response_key = f"{checkpoint_prefix}agent.team_response.{team_call_index}"
+            cached = saved_checkpoints.get(response_key)
+            if cached is not None:
+                response = cached["response_text"]
+                prompt_used = cached["prompt_tokens"]
+                completion_used = cached["completion_tokens"]
+            else:
+                if budget_limit is not None:
+                    prior_cost = (total_prompt_tokens * input_rate + total_completion_tokens * output_rate) / 1_000_000
+                    next_estimate = (len(prompt.encode("utf-8")) * input_rate + 1024 * output_rate) / 1_000_000
+                    if prior_cost + next_estimate > budget_limit:
+                        raise ValueError("Next agent call's conservative cost estimate exceeds the remaining task budget")
+                ensure_free_model_still_verified()
+                response, prompt_used, completion_used = asyncio.run(
+                    _call_provider(connection.provider, api_key, model_name, prompt, 1024, 0.2, SYSTEM_POLICY)
+                )
+                persist_step(response_key, 20 + team_call_index * 2, {
+                    "response_text": response,
+                    "prompt_tokens": prompt_used,
+                    "completion_tokens": completion_used,
+                    "role": role,
+                })
+            team_call_index += 1
             total_prompt_tokens += prompt_used
             total_completion_tokens += completion_used
             if task_input.get("id"):
@@ -264,7 +298,7 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
                 if prior_cost + next_estimate > budget_limit:
                     raise ValueError("Next agent step's conservative cost estimate exceeds the remaining task budget")
 
-            response_key = f"agent.model_response.{iteration}"
+            response_key = f"{checkpoint_prefix}agent.model_response.{iteration}"
             cached_response = saved_checkpoints.get(response_key)
             if cached_response is not None:
                 response_text = cached_response["response_text"]
@@ -302,7 +336,7 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
                 break
             tool_name = decision.get("tool_name")
             arguments = decision.get("arguments", {})
-            tool_key = f"agent.tool_result.{iteration}"
+            tool_key = f"{checkpoint_prefix}agent.tool_result.{iteration}"
             cached_tool = saved_checkpoints.get(tool_key)
             rejected_approval = False
             if action == "approval_request":
@@ -409,5 +443,5 @@ def execute_model_task(task_input: dict[str, Any], db: Session) -> dict[str, Any
     }
     # Persist the complete result so retries do not repeat paid model calls.
     if task_id and worker_id:
-        save_step_checkpoint(db, task_id, worker_id, "agent.final", 100, result)
+        save_step_checkpoint(db, task_id, worker_id, final_key, 100, result)
     return result

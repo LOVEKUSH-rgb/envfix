@@ -144,12 +144,19 @@ def complete_task(
     cancelled = task.status == "cancel_requested"
     previous_status = task.status
     waiting_approval = result_json.get("__task_status") == "waiting_approval" and not cancelled
+    explicit_failure = result_json.get("__task_status") == "failed" and not cancelled
     if waiting_approval:
         task.status = "waiting_approval"
         task.result_json = None
         task.completed_at = None
         approval_id = result_json.get("approval_id")
         _event(db, task, "task.waiting_approval", "Agent paused and is waiting for a human approval decision.", {"approval_id": str(approval_id)[:36]} if approval_id else {})
+    elif explicit_failure:
+        task.status = "failed"
+        task.result_json = None
+        task.error_summary = _safe_error_summary(result_json.get("error_summary") or "Task stopped at a rejected approval gate.")
+        task.completed_at = now
+        _event(db, task, "task.failed", "Task stopped after an explicit workflow approval rejection.", {"previous_status": previous_status})
     else:
         task.status = "cancelled" if cancelled else "succeeded"
         task.result_json = None if cancelled else result_json
