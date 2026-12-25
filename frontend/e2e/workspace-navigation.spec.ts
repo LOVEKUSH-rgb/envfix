@@ -7,7 +7,7 @@ const fixtureUser = {
   email_verified: true,
 };
 
-async function mockAuthenticatedApi(page: Page, loginStatus = 200, meStatus = 200, multipleWorkspaces = false) {
+async function mockAuthenticatedApi(page: Page, loginStatus = 200, meStatus = 200, multipleWorkspaces = false, freeOnlyModel = false) {
   const workspaces = [
     { id: 41, name: "Test workspace", role: "owner", teams: [] },
     ...(multipleWorkspaces ? [{ id: 42, name: "Second workspace", role: "member", teams: [] }] : []),
@@ -44,6 +44,37 @@ async function mockAuthenticatedApi(page: Page, loginStatus = 200, meStatus = 20
           ? { user: fixtureUser, workspaces: workspaces.map(({ teams: _teams, ...workspace }) => workspace) }
           : { detail: "Session expired. Please sign in again." }),
       });
+      return;
+    }
+    if (freeOnlyModel && url.pathname === "/api/workspaces/41/models/catalog") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        models: [{ provider: "openrouter", connection_id: "or-1", connection_label: "OpenRouter test", model_id: "provider/model:free", name: "Free test model", availability: "available", pricing_status: "verified_zero_price", free_tier_status: "free" }],
+        warnings: [],
+      }) });
+      return;
+    }
+    if (freeOnlyModel && url.pathname === "/api/workspaces/41/chat/conversations" && route.request().method() === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) });
+      return;
+    }
+    if (freeOnlyModel && url.pathname === "/api/workspaces/41/chat/conversations" && route.request().method() === "POST") {
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
+        id: "conversation-1", title: "New conversation", model_source: "cloud", model: "openrouter/free",
+        connection_id: "or-1", local_agent_id: null, message_count: 0, last_message: "",
+      }) });
+      return;
+    }
+    if (freeOnlyModel && url.pathname === "/api/workspaces/41/chat/conversations/conversation-1/messages") {
+      const payload = route.request().postDataJSON();
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
+        id: "message-" + payload.role, sequence: payload.role === "user" ? 1 : 2,
+        role: payload.role, content: payload.content, provider: payload.provider || null,
+        model: payload.model || "openrouter/free",
+      }) });
+      return;
+    }
+    if (freeOnlyModel && url.pathname === "/api/workspaces/41/models/generate") {
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Free model temporarily unavailable." }) });
       return;
     }
     if (url.pathname === "/auth/overview") {
@@ -151,4 +182,24 @@ test("switching workspaces reloads feature data under the selected workspace", a
   await expect.poll(() => scopedRequests).toContain("/api/workspaces/42/models/catalog");
   await expect.poll(() => scopedRequests).toContain("/api/workspaces/42/chat/conversations");
   await expect(page.getByLabel("Active workspace")).toHaveValue("42");
+});
+
+
+test("free-only chat sends the free router request and never retries with a paid model", async ({ page }) => {
+  await mockAuthenticatedApi(page, 200, 200, false, true);
+  const generationPayloads: Array<Record<string, unknown>> = [];
+  await page.route("http://127.0.0.1:8000/api/workspaces/41/models/generate", async (route) => {
+    generationPayloads.push(route.request().postDataJSON());
+    await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Free model temporarily unavailable." }) });
+  });
+  await signIn(page);
+  await page.getByRole("link", { name: "AI Chat", exact: true }).click();
+  await expect(page.getByLabel("Model")).toContainText("OpenRouter test");
+  await page.getByLabel(/Free-only mode/).check();
+  await expect(page.getByLabel("Model")).toContainText("automatic free-only router");
+  await page.getByLabel("Message").fill("Explain semantic routing.");
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByRole("status")).toContainText("Free model temporarily unavailable.");
+  expect(generationPayloads).toHaveLength(1);
+  expect(generationPayloads[0]).toMatchObject({ model: "openrouter/free", free_only: true, connection_id: "or-1" });
 });
