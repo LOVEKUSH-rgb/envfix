@@ -57,3 +57,10 @@ it("retries a failed durable workflow task through the workspace task endpoint",
  await api.retryTask("12","task/1");
  expect(request).toHaveBeenCalledWith("/api/workspaces/12/tasks/task%2F1/retry",{method:"POST"});
 });
+
+it("loads bounded workflow metrics through the selected workflow route",async()=>{
+ const request=vi.fn().mockResolvedValue({window_days:7,total_runs:2});
+ const api=new WorkflowClient({request} as unknown as AuthClient);
+ await api.metrics("12","wf/1",7);
+ expect(request).toHaveBeenCalledWith("/api/workspaces/12/workflows/wf%2F1/metrics?days=7");
+});

@@ -250,3 +250,52 @@ def test_workflow_graph_rejects_cycles_and_unauthorized_edit(workflow_client):
     outsider = {"Authorization":f"Bearer {other.json()['access_token']}"}
     valid_graph = {"version":1,"nodes":[{"id":"start","type":"trigger.manual","label":"Start","config":{}},{"id":"agent","type":"agent.execute","label":"Agent","config":{}}],"edges":[{"source":"start","target":"agent"}]}
     assert client.put(root,headers=outsider,json={"revision":1,"graph":valid_graph}).status_code == 404
+
+
+
+def test_workflow_metrics_aggregate_durable_execution_without_exposing_payloads(workflow_client):
+    from datetime import datetime, timedelta, timezone
+    import uuid
+    import models
+
+    client, factory = workflow_client
+    account, headers = register(client, "workflow-metrics-owner@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = provider(client, workspace_id, headers)
+    created = client.post(f"/api/workspaces/{workspace_id}/workflows", headers=headers, json=payload(connection["id"]))
+    workflow_id = created.json()["id"]
+    runs_url = f"/api/workspaces/{workspace_id}/workflows/{workflow_id}/runs"
+    first = client.post(runs_url, headers={**headers, "Idempotency-Key":"metrics-run-0001"})
+    second = client.post(runs_url, headers={**headers, "Idempotency-Key":"metrics-run-0002"})
+    assert first.status_code == 201 and second.status_code == 201
+    now = datetime.now(timezone.utc)
+    with factory() as db:
+        succeeded = db.query(models.AgentTask).filter_by(id=first.json()["task_id"]).one()
+        failed = db.query(models.AgentTask).filter_by(id=second.json()["task_id"]).one()
+        succeeded.status, succeeded.attempt_count = "succeeded", 2
+        succeeded.started_at, succeeded.completed_at = now - timedelta(seconds=100), now - timedelta(seconds=10)
+        failed.status, failed.attempt_count = "failed", 3
+        failed.started_at, failed.completed_at = now - timedelta(seconds=60), now
+        db.add_all([
+            models.AgentTaskEvent(task_id=succeeded.id, event_type="task.started", message="Started"),
+            models.AgentTaskEvent(task_id=succeeded.id, event_type="task.succeeded", message="Completed"),
+            models.AgentTaskEvent(task_id=failed.id, event_type="task.failed", message="Failed safely"),
+            models.AgentTaskDeadLetter(id=str(uuid.uuid4()), task_id=failed.id, workspace_id=workspace_id,
+                failure_reason="redacted failure", failure_source="attempts_exhausted", attempt_count=3, status="open"),
+        ])
+        db.commit()
+    metrics_url = f"/api/workspaces/{workspace_id}/workflows/{workflow_id}/metrics"
+    response = client.get(f"{metrics_url}?days=30", headers=headers)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["total_runs"] == data["sampled_runs"] == 2
+    assert data["truncated"] is False
+    assert data["status_counts"] == {"succeeded": 1, "failed": 1}
+    assert data["terminal_runs"] == 2 and data["success_rate"] == 0.5
+    assert data["average_duration_seconds"] == 75.0
+    assert data["total_attempts"] == 5 and data["open_dead_letters"] == 1
+    assert data["event_counts"] == {"task.created": 2, "task.failed": 1, "task.started": 1, "task.succeeded": 1}
+    assert "redacted failure" not in response.text
+    assert client.get(f"{metrics_url}?days=0", headers=headers).status_code == 422
+    _, outsider_headers = register(client, "workflow-metrics-outsider@example.com")
+    assert client.get(metrics_url, headers=outsider_headers).status_code == 404

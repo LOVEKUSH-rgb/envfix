@@ -14,7 +14,7 @@ Default branch: `main`
 
 ## Current verified state
 
-- Main is at `e2e83d57d64ba2e8615aa79489d5e9976b2d43fb` after PR #88 merged. PR #88 adds workflow-run approval inspection/approve/reject controls; post-merge Tests and EnvFix action passed.
+- Main is at `97cc77c4522100ec4305115711e63512602ca1ff` after PR #89 merged. PR #89 adds durable workspace-scoped dead-letter receipts, admin inspection and checkpoint-preserving retry; post-merge Tests run `51770627405` passed across Python 3.10/3.11/3.12 and frontend. Docker checks and backend image build ran successfully on Python 3.12; those two checks were skipped on Python 3.10/3.11.
 - React includes authenticated workspace bootstrap, persistent cloud/local AI Chat, durable Agents, Skills/Marketplace, Projects, provider/Models hub, Tools & Access, model Evaluations and Workspace Settings.
 - Existing backend APIs remain authoritative for workspace ownership, provider secret encryption, skill lifecycle, project proposal approvals, tool grants and durable task controls.
 - On 2026-12-25, one live OpenRouter `openrouter/free` generation and one durable agent task (`090bc395-15a3-4fb2-9eda-a50d8d6dca25`) succeeded. This verifies one real free-router task, not every no-paid-fallback failure case.
@@ -27,7 +27,8 @@ Default branch: `main`
 - PR #86 merged at `ca1bfec377afafef603023c4d6087a34e3fce85d`: durable visual workflow graph execution with graph snapshots, bounded DAG execution, per-node checkpoints, labelled conditions, task-bound approval gates and shared spend caps. Post-merge Tests run `51765412299` passed.
 - PR #87 merged at `8bb91577af0480c7eb9a345a3e3d3a6adce55f30`: explicit failed-run retry in Workflows history using the existing workspace-scoped task retry API, preserving graph and node checkpoints. Post-merge Tests run `51766582485` passed across Python 3.10/3.11/3.12 and frontend.
 - PR #88 merged at `e2e83d57d64ba2e8615aa79489d5e9976b2d43fb`: workflow-run approval inspection and approve/reject controls for workspace owners/admins, reusing existing task-scoped approval endpoints. Post-merge Tests and EnvFix action passed.
-- Current milestone: durable dead-letter receipts for exhausted task attempts and final worker-lease expiry, plus admin queue inspection and same-task retry. New-run replay, parallel fan-out and workflow metrics remain future work.
+- Current milestone: bounded per-workflow operational metrics derived from durable runs, task events and dead-letter receipts. Work is on `feat/workflow-observability`; PR and CI status are pending.
+- The first usable release is still not declared ready. The owner's Windows skill-backed project task, timeline/change review and unavailable-free-model no-paid-fallback journey remain outstanding; local Windows/Docker end-to-end testing is deferred to the consolidated test pass.
 
 ## Historical milestone notes
 

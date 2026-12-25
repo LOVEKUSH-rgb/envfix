@@ -86,12 +86,13 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Bounded recurring schedules with durable idempotent task enqueue (PR #83 merged; post-merge CI passed).
 - [x] Authenticated webhook subscriptions, HMAC signatures, replay-window checks, per-subscription event deduplication and durable task triggers (PR #84 merged; post-merge CI passed).
 - [ ] Visual graph execution and typed event nodes.
-- [x] Durable task dead-letter receipts for exhausted attempts/final lease expiry, with workspace-admin queue inspection and checkpoint-preserving retry (PR in review).
+- [x] Durable task dead-letter receipts for exhausted attempts/final lease expiry, with workspace-admin queue inspection and checkpoint-preserving retry (PR #89 merged; post-merge CI passed).
 - [ ] Parallel worker pools and new-run replay.
 - [x] Approval gates and scoped credentials (task-level approval checkpoints plus project/skill-scoped tool grants).
 - [x] Direct workflow-run approval inspection and approve/reject controls (PR #88 merged; backend task authorization remains authoritative).
 - [x] Execution history with durable task events and explicit failed-run retry through the existing checkpoint-preserving task lifecycle.
-- [ ] Run replay as a new execution, dead-letter handling, workflow metrics and operational audit views.
+- [ ] Bounded per-workflow metrics for run outcomes, execution duration, attempts, task-event counts and open dead letters (implementation in review on `feat/workflow-observability`).
+- [ ] Run replay as a new execution, parallel fan-out and distributed worker scheduling.
 
 ## Phase 5 — Platform and ecosystem
 
