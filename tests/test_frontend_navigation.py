@@ -9,8 +9,8 @@ def test_workspace_shell_exposes_all_primary_product_areas():
     for route in ("overview", "chat", "models", "skills", "agents", "projects", "tools", "evaluations", "settings"):
         assert f'id:"{route}"' in HTML
     assert "initializeWorkspaceShell()" in HTML
-    assert 'aria-label="Main navigation"' in HTML
-    assert 'aria-label="Workspace pages"' in HTML
+    assert 'sidebar.setAttribute("aria-label","Main navigation")' in HTML
+    assert 'nav.setAttribute("aria-label","Workspace pages")' in HTML
 
 
 def test_workspace_guides_explain_safe_feature_usage():
