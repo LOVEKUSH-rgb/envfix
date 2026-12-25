@@ -264,3 +264,10 @@ Update this file when a durable decision changes.
 - Access tokens remain in tab-scoped `sessionStorage` using the existing `envfix_token` key; they are sent only in the Authorization bearer header. Do not migrate tokens to localStorage, URL parameters, or browser-readable persistent cookies.
 - Registration, login, email verification, password recovery, invitation acceptance, session restoration, logout, and workspace overview call existing API routes. Backend authentication, role, membership, and tenant authorization remain authoritative.
 - The React app is not the production entry point yet. Preserve the static app until feature parity, browser-level critical-flow coverage, and rollback checks are complete.
+
+
+## React invitation restoration and async lifecycle (2026-12-25)
+
+- A pending workspace invitation is accepted after session restoration as well as immediately after a successful login or registration; the backend remains authoritative for token expiry, invited-email matching, membership limits, and authorization.
+- Invitation query parameters are removed only after acceptance succeeds. Other query parameters and the hash route are preserved. Failed invitations remain in the URL for retry or account switching, and an invitation failure does not discard an otherwise valid session.
+- Async workspace loads check the active effect/component lifecycle before writing React state. Unmounted or superseded restoration work must not update the UI.
