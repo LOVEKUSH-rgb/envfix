@@ -248,3 +248,11 @@ Update this file when a durable decision changes.
 - Private listings are visible only to the publishing user in marketplace discovery and preview. They are excluded from the public catalog and cannot be installed by another workspace.
 - This controls marketplace discovery only. Skill packages remain visible in the source workspace's shared skill library; this is not personal-only storage or confidentiality from workspace members/operators.
 - Private marketplace visibility does not require a public-sharing rights attestation. Workspace/public sharing retains the explicit rights acknowledgement and workspace-admin gate.
+
+
+## Incremental React frontend migration (2026-12-25)
+
+- The new frontend migration target uses React, TypeScript, and Vite, with a typed route catalog and automated Node-based checks.
+- Migration is incremental: the existing static frontend remains the production entry point until each replacement feature is behaviorally and security tested.
+- Do not use an iframe or unsafe HTML injection as a shortcut to claim the legacy app has been migrated. Port feature behavior into typed components and preserve existing API/auth/session and permission boundaries.
+- The React foundation preview is isolated and must not imply that live workspace functionality is connected. The final cutover requires feature parity, browser-level critical-flow tests, and a rollback path.

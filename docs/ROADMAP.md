@@ -10,6 +10,14 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Apply a consistent responsive panel layout to feature pages while retaining their existing controls and API integrations.
 - [ ] Complete remaining per-feature visual refinement and add browser-level navigation and critical-flow coverage.
 
+## Frontend modernization
+
+- [x] Establish an isolated React + TypeScript + Vite workspace with a typed nine-route catalog, responsive shell preview, unit tests, and Node 22 CI build.
+- [ ] Add a committed npm lockfile and reproducible dependency installation after the initial build baseline is confirmed.
+- [ ] Migrate authentication and workspace bootstrap while preserving the existing API-origin and session security rules.
+- [ ] Migrate feature pages incrementally with API parity and component-level tests.
+- [ ] Add browser-level critical-flow coverage and switch the local production entry point only after parity and rollback checks pass.
+
 ## Phase 0 — First usable local release
 
 - [x] One-command Windows setup for the complete web/API/worker/PostgreSQL/Redis stack, generated local secrets, API health wait, safe stop/restart, and documented first-run path (PR #56 merged).
