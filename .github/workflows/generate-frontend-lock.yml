@@ -1,0 +1,55 @@
+name: Generate frontend lockfile (one-time)
+
+on:
+  push:
+    branches:
+      - feat/react-frontend-quality-gates
+    paths:
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - ".github/workflows/generate-frontend-lock.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: envfix-frontend-lockfile-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/react-frontend-quality-gates
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Generate lockfile when absent
+        working-directory: frontend
+        run: |
+          if [ ! -s package-lock.json ]; then
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          fi
+          test -s package-lock.json
+      - name: Verify clean deterministic install
+        working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify frontend
+        working-directory: frontend
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Commit generated lockfile
+        run: |
+          git add frontend/package-lock.json
+          if git diff --cached --quiet; then
+            echo "Lockfile is already committed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build(frontend): add reproducible npm lockfile"
+          git push origin HEAD:feat/react-frontend-quality-gates
