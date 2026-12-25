@@ -27,6 +27,7 @@ export class WorkflowClient {
  webhookDeliveries(w:string,id:string,hook:string):Promise<WorkflowWebhookDelivery[]>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/webhooks/"+encodeURIComponent(hook)+"/deliveries");}
  runs(w:string,id:string):Promise<WorkflowRun[]>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/runs");}
  run(w:string,id:string,key:string):Promise<WorkflowRun>{return this.auth.request(this.root(w)+"/"+encodeURIComponent(id)+"/runs",{method:"POST",headers:{"Idempotency-Key":key}});}
+ retryTask(w:string,taskId:string):Promise<{id:string;status:string;attempt_count:number}>{return this.auth.request("/api/workspaces/"+encodeURIComponent(w)+"/tasks/"+encodeURIComponent(taskId)+"/retry",{method:"POST"});}
 }
 export interface WorkflowWebhook {id:string;workflow_id:string;workspace_id:number;name:string;event_types:string[];enabled:boolean;created_at:string;updated_at:string}
 export interface WorkflowWebhookDelivery {id:string;event_id:string;event_type:string;payload_sha256:string;status:string;run_id:string|null;error_summary:string|null;received_at:string;processed_at:string|null}

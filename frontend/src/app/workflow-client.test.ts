@@ -43,3 +43,10 @@ describe("WorkflowClient",()=>{
   expect(request.mock.calls[1][0]).toBe('/api/workspaces/9/workflows/wf%2F1/graph');
   expect(request.mock.calls[1][1]).toEqual({method:'PUT',body:JSON.stringify({revision:1,graph:{version:1,nodes:[],edges:[]}})});
  });
+
+it("retries a failed durable workflow task through the workspace task endpoint",async()=>{
+ const request=vi.fn().mockResolvedValue({id:"task-1",status:"queued",attempt_count:0});
+ const api=new WorkflowClient({request} as unknown as AuthClient);
+ await api.retryTask("12","task/1");
+ expect(request).toHaveBeenCalledWith("/api/workspaces/12/tasks/task%2F1/retry",{method:"POST"});
+});

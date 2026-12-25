@@ -31,3 +31,11 @@ A workflow run snapshots the graph definition and revision when it is submitted.
 - Conditions currently compare only the latest active predecessor's content or status against a JSON scalar.
 - There is no parallel fan-out execution; active branches are processed sequentially by the worker.
 - Per-node retry is inherited from the parent durable task's retry policy. Dead-letter queues, replay UI, metrics and parallel worker scheduling remain future milestones.
+
+## Failure recovery
+
+- Run history exposes a retry action only when the linked durable task is in the terminal `failed` state.
+- The action calls the existing workspace-scoped task retry endpoint. The server permits only the task creator or a workspace owner/admin and rejects every non-failed task.
+- Retry requeues the same AgentTask and retains its immutable workflow graph snapshot and completed node checkpoints. The graph is not re-read from the current workflow definition, and the UI does not create a second workflow run.
+- Existing task retry semantics reset the attempt counter and append a `task.retried` event. Completed graph-node checkpoints and nested model/tool checkpoints remain available for recovery.
+- This is an explicit operator retry, not an automatic retry policy or dead-letter queue. Cancelled and approval-rejected tasks are not eligible.

@@ -82,13 +82,14 @@ This roadmap describes intended direction, not a claim that every item is implem
 
 - [x] Reusable workspace agent-workflow templates with owner/admin controls, manual invocation, idempotent durable run history and task-event inspection (PR #82 merged; CI passed).
 - [x] Versioned visual workflow graph definitions and typed-node editor (PR #85 merged; post-merge CI passed).
-- [ ] Durable graph execution with per-node checkpoints, labelled condition branches, approval gates and shared spend caps (in progress on `feat/durable-workflow-graph-execution`).
+- [x] Durable graph execution with per-node checkpoints, labelled condition branches, approval gates and shared spend caps (PR #86 merged; post-merge CI passed).
 - [x] Bounded recurring schedules with durable idempotent task enqueue (PR #83 merged; post-merge CI passed).
 - [x] Authenticated webhook subscriptions, HMAC signatures, replay-window checks, per-subscription event deduplication and durable task triggers (PR #84 merged; post-merge CI passed).
 - [ ] Visual graph execution and typed event nodes.
 - [ ] Durable queues, worker pools, retries, dead-letter handling.
 - [x] Approval gates and scoped credentials (task-level approval checkpoints plus project/skill-scoped tool grants).
-- [ ] Execution history, replay, metrics, and audit.
+- [x] Execution history with durable task events and explicit failed-run retry through the existing checkpoint-preserving task lifecycle.
+- [ ] Run replay as a new execution, dead-letter handling, workflow metrics and operational audit views.
 
 ## Phase 5 — Platform and ecosystem
 
