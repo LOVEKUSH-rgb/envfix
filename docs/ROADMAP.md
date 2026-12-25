@@ -88,6 +88,7 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [ ] Visual graph execution and typed event nodes.
 - [ ] Durable queues, worker pools, retries, dead-letter handling.
 - [x] Approval gates and scoped credentials (task-level approval checkpoints plus project/skill-scoped tool grants).
+- [ ] Direct workflow-run approval inspection and approve/reject controls (implementation in review on `feat/workflow-run-approval-controls`; backend task authorization remains authoritative).
 - [x] Execution history with durable task events and explicit failed-run retry through the existing checkpoint-preserving task lifecycle.
 - [ ] Run replay as a new execution, dead-letter handling, workflow metrics and operational audit views.
 

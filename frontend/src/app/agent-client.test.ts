@@ -59,3 +59,13 @@ describe("AgentClient", () => {
     ]);
   });
 });
+
+it("loads approval requests and submits explicit decisions using the task-scoped endpoints",async()=>{
+ const {api,request}=clientWithRequest();
+ await api.approvals("42","task/1");
+ await api.decideApproval("42","task/1","approval 2","reject");
+ expect(request.mock.calls).toEqual([
+  ["/api/workspaces/42/tasks/task%2F1/approvals"],
+  ["/api/workspaces/42/tasks/task%2F1/approvals/approval%202/decision",{method:"POST",body:JSON.stringify({decision:"reject"})}],
+ ]);
+});
