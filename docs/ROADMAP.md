@@ -80,9 +80,11 @@ This roadmap describes intended direction, not a claim that every item is implem
 
 ## Phase 4 — Workflow automation
 
-- [ ] Reusable workspace agent-workflow templates with owner/admin controls, manual invocation, idempotent durable run history and task-event inspection (PR #82 pending CI; manual-only v1).
+- [x] Reusable workspace agent-workflow templates with owner/admin controls, manual invocation, idempotent durable run history and task-event inspection (PR #82 merged; CI passed).
 - [ ] Visual workflow graph and typed nodes.
-- [ ] Schedules, triggers, webhooks, event subscriptions.
+- [x] Bounded recurring schedules with durable idempotent task enqueue (PR #83 merged; post-merge CI passed).
+- [x] Authenticated webhook subscriptions, replay-window checks, per-subscription event deduplication and durable task triggers (API/UI v1; CI pending).
+- [ ] Visual graph execution and typed event nodes.
 - [ ] Durable queues, worker pools, retries, dead-letter handling.
 - [x] Approval gates and scoped credentials (task-level approval checkpoints plus project/skill-scoped tool grants).
 - [ ] Execution history, replay, metrics, and audit.
@@ -111,5 +113,5 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Save reusable workspace-scoped agent workflow configurations and durable manual run history.
 - [x] Add bounded recurring schedules (15 minutes to 30 days), owner/admin schedule controls, pause/resume, and next/last-run visibility.
 - [x] Claim due schedule occurrences with a conditional database update and idempotent run keys; recover pending submissions and enqueue through the existing durable AgentTask path.
-- [ ] Add authenticated webhook/event triggers with replay protection and delivery audit.
+- [x] Add authenticated webhook/event triggers with replay protection and delivery audit (API/UI v1; CI pending).
 - [ ] Add visual multi-step workflow graphs, bounded node types, retries, and run replay.

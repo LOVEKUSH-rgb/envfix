@@ -14,15 +14,16 @@ Default branch: `main`
 
 ## Current verified state
 
-- Main is at `4e07eaa9ed62af9fc9de0ca1f2360ef3ee493cc4` after PR #82 merged.
+- Main is at `57ddea040403ed51c90a47c31fd55876425c3d9b` after PR #83 merged.
 - React includes authenticated workspace bootstrap, persistent cloud/local AI Chat, durable Agents, Skills/Marketplace, Projects, provider/Models hub, Tools & Access, model Evaluations and Workspace Settings.
 - Existing backend APIs remain authoritative for workspace ownership, provider secret encryption, skill lifecycle, project proposal approvals, tool grants and durable task controls.
 - On 2026-12-25, one live OpenRouter `openrouter/free` generation and one durable agent task (`090bc395-15a3-4fb2-9eda-a50d8d6dca25`) succeeded. This verifies one real free-router task, not every no-paid-fallback failure case.
 - **The first usable release is not yet declared ready.** Still required on the owner's Windows machine: run a skill-backed project task, inspect its timeline and approved project change, and verify no-paid-fallback behavior under unavailable/invalid free-model conditions.
 - Local Windows/Docker end-to-end testing remains deferred until the consolidated product test pass. CI success is not a substitute for that live journey.
 - PR #82 merged: reusable agent workflow templates with durable manual run history.
-- Active milestone: bounded recurring agent workflow schedules on feat/scheduled-agent-workflows. The implementation adds persisted schedules, owner/admin controls, atomic due-occurrence claiming, idempotent durable task submission and React schedule controls. GitHub CI passed on 2026-12-25: 447 tests on each of Python 3.10, 3.11 and 3.12; frontend type-check, tests and production build; SQLite/PostgreSQL migrations; Docker configuration/image build; and EnvFix action. PR #83 remains open and unmerged until the owner merges.
-- Webhooks/event subscriptions and visual graph execution remain separate future milestones.
+- PR #83 merged at `57ddea040403ed51c90a47c31fd55876425c3d9b`: recurring workflow schedules. Post-merge Tests run `51756156873` passed.
+- Current milestone: authenticated workflow webhook triggers on `feat/webhook-event-workflows`. Implementation adds one-time bearer secrets stored as SHA-256 digests, timestamp replay-window checks, event-type allowlists, 24 KiB payload bounds, per-subscription event deduplication, delivery audit records, React controls and durable AgentTask enqueue. CI is pending; do not treat this milestone as complete until all matrix, frontend, migration and action checks pass.
+- Visual workflow graph execution, provider-specific signature adapters, distributed ingress rate limiting and dead-letter/replay controls remain future milestones.
 - No open pull requests were present at the start of PR #82.
 
 ## Historical milestone notes
@@ -331,3 +332,15 @@ These are a continuity index, not a substitute for checking the current implemen
 - Withdrawal blocks new discovery/installs without changing already-installed copies.
 - Personal-only private visibility, public moderation, publisher verification, ratings, abuse reporting, and licensing enforcement remain future work.
 - Local Windows/Docker validation is intentionally deferred until the owner schedules the broader feature test pass; use GitHub CI and code review during feature development.
+
+
+## Webhook trigger implementation milestone (PR preparation)
+
+- Added workspace-owner/admin webhook subscription management with event-type allowlists, enable/disable, deletion and secret rotation.
+- Raw bearer secrets are returned only at creation/rotation; only SHA-256 digests are persisted.
+- Ingress validates a five-minute timestamp window, unique event IDs (up to 80 characters), configured event types, JSON object bodies and a 24 KiB maximum.
+- Duplicate event IDs return the original delivery and do not create another durable run/task.
+- Accepted events are linked to AgentWorkflowRun and submitted through the existing AgentTask path; delivery history exposes status, payload digest and run link.
+- The webhook payload is untrusted workflow context and does not grant capabilities.
+- API/UI tests cover enqueue/deduplication, invalid credentials, stale timestamps, disallowed events, rotation, workspace isolation and metadata redaction.
+- Delivery secrets use bearer authentication plus an HMAC-SHA256 signature over the timestamp and raw body; the server stores only the secret digest. Provider-specific HMAC adapters, distributed ingress rate limiting, automatic delivery retries/dead-letter handling remain future work.
