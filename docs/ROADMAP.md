@@ -6,7 +6,9 @@ This roadmap describes intended direction, not a claim that every item is implem
 
 - [x] Add a responsive authenticated workspace shell with clear navigation across overview, chat, models, skills, agents, projects, tools, evaluations, and workspace settings.
 - [x] Add onboarding guidance and page-level usage instructions while preserving existing feature forms and backend integrations.
-- [ ] Complete visual redesign and interaction polish for each feature page; add browser-level navigation and critical-flow coverage.
+- [x] Add page-specific primary actions that focus the existing setup/create forms, and make workspace routes deep-linkable with browser back/forward support.
+- [x] Apply a consistent responsive panel layout to feature pages while retaining their existing controls and API integrations.
+- [ ] Complete remaining per-feature visual refinement and add browser-level navigation and critical-flow coverage.
 
 ## Phase 0 — First usable local release
 
