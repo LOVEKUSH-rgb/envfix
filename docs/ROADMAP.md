@@ -32,7 +32,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Agent tool-loop integration for selected, approved WebAssembly skills; exact JSON input, selected-version pinning, workspace grant checks, cancellation checks around execution, metadata-only audit, and durable model/tool-result checkpoints for retry recovery. Dedicated worker/process isolation remains planned.
 - [x] Skill evaluations and compatibility checks (deterministic text-only checks; no code execution).
 - [x] Agent access to bounded, read-only packaged skill reference documents (scripts remain inert).
-- [ ] Private/team/public sharing and marketplace policies.
+- [x] Workspace-only and public skill sharing with immutable publication records, scoped discovery, bounded previews, safe copy-install, withdrawal, and provenance audit (marketplace v1).
+- [ ] Personal-only private skill ownership, publisher verification, moderation/abuse reporting, ratings, and licensing policies.
 - [x] Install, disable, rollback, and audit UX: exactly one active immutable version per workspace skill, explicit rollback by reactivating a reviewed version, lifecycle audit receipts, and regression coverage.
 
 ## Phase 3 — Agents and durable workspaces
