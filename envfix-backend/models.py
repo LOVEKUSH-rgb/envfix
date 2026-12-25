@@ -627,3 +627,22 @@ class AgentWorkflowRun(Base):
     error_summary = Column(String(500), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
     completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class AgentWorkflowSchedule(Base):
+    """Single bounded recurring schedule for a reusable agent workflow."""
+    __tablename__ = "agent_workflow_schedules"
+    __table_args__ = (
+        UniqueConstraint("workflow_id", name="uq_agent_workflow_schedule_workflow"),
+        CheckConstraint("interval_minutes >= 15 AND interval_minutes <= 43200", name="ck_agent_workflow_schedule_interval"),
+    )
+    id = Column(String(36), primary_key=True)
+    workflow_id = Column(String(36), ForeignKey("agent_workflows.id", ondelete="CASCADE"), nullable=False, index=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    interval_minutes = Column(Integer, nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True, index=True)
+    next_run_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    last_run_at = Column(DateTime(timezone=True), nullable=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

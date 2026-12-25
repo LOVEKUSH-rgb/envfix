@@ -104,3 +104,12 @@ This roadmap describes intended direction, not a claim that every item is implem
 - External calls bounded and failures handled.
 - Migrations validated and tests green across supported Python versions.
 - User-facing behavior documented and observable.
+
+
+## Agent workflow automation
+
+- [x] Save reusable workspace-scoped agent workflow configurations and durable manual run history.
+- [x] Add bounded recurring schedules (15 minutes to 30 days), owner/admin schedule controls, pause/resume, and next/last-run visibility.
+- [x] Claim due schedule occurrences with a conditional database update and idempotent run keys; recover pending submissions and enqueue through the existing durable AgentTask path.
+- [ ] Add authenticated webhook/event triggers with replay protection and delivery audit.
+- [ ] Add visual multi-step workflow graphs, bounded node types, retries, and run replay.

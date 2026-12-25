@@ -1,7 +1,7 @@
 """Workspace-scoped reusable agent workflows with durable run history."""
 import hashlib
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -46,6 +46,15 @@ class WorkflowCreate(BaseModel):
 
 class WorkflowUpdate(BaseModel):
     enabled: bool
+
+
+class WorkflowScheduleInput(BaseModel):
+    interval_minutes: int = Field(ge=15, le=43200)
+    enabled: bool = True
+
+
+def _schedule_response(item: models.AgentWorkflowSchedule):
+    return {"id": item.id, "workflow_id": item.workflow_id, "workspace_id": item.workspace_id, "interval_minutes": item.interval_minutes, "enabled": item.enabled, "next_run_at": item.next_run_at, "last_run_at": item.last_run_at, "created_at": item.created_at, "updated_at": item.updated_at}
 
 
 def _membership(db: Session, workspace_id: int, user: models.User):
@@ -167,6 +176,13 @@ def update_workflow(workspace_id: int, workflow_id: str, payload: WorkflowUpdate
     if item is None:
         raise HTTPException(status_code=404, detail="Workflow not found")
     item.enabled = payload.enabled
+    if not payload.enabled:
+        schedule = db.query(models.AgentWorkflowSchedule).filter(
+            models.AgentWorkflowSchedule.workflow_id == workflow_id,
+            models.AgentWorkflowSchedule.workspace_id == workspace_id,
+        ).first()
+        if schedule:
+            schedule.enabled = False
     item.updated_by_user_id = user.id
     item.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -260,6 +276,54 @@ def run_workflow(
             db.commit()
         raise
 
+
+
+@router.get("/{workflow_id}/schedule")
+def get_workflow_schedule(workspace_id: int, workflow_id: str, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    _membership(db, workspace_id, user)
+    workflow = db.query(models.AgentWorkflow.id).filter(models.AgentWorkflow.id == workflow_id, models.AgentWorkflow.workspace_id == workspace_id).first()
+    if workflow is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    item = db.query(models.AgentWorkflowSchedule).filter(models.AgentWorkflowSchedule.workflow_id == workflow_id, models.AgentWorkflowSchedule.workspace_id == workspace_id).first()
+    return _schedule_response(item) if item else None
+
+
+@router.put("/{workflow_id}/schedule")
+def save_workflow_schedule(workspace_id: int, workflow_id: str, payload: WorkflowScheduleInput, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    membership = _membership(db, workspace_id, user)
+    _admin(membership)
+    workflow = db.query(models.AgentWorkflow).filter(models.AgentWorkflow.id == workflow_id, models.AgentWorkflow.workspace_id == workspace_id).with_for_update().first()
+    if workflow is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    if payload.enabled and not workflow.enabled:
+        raise HTTPException(status_code=409, detail="Enable the workflow before enabling its schedule")
+    now = datetime.now(timezone.utc)
+    item = db.query(models.AgentWorkflowSchedule).filter(models.AgentWorkflowSchedule.workflow_id == workflow_id, models.AgentWorkflowSchedule.workspace_id == workspace_id).with_for_update().first()
+    if item is None:
+        item = models.AgentWorkflowSchedule(id=str(uuid.uuid4()), workflow_id=workflow_id, workspace_id=workspace_id, interval_minutes=payload.interval_minutes, enabled=payload.enabled, next_run_at=now + timedelta(minutes=payload.interval_minutes), created_by_user_id=user.id)
+        db.add(item)
+    else:
+        item.interval_minutes = payload.interval_minutes
+        item.enabled = payload.enabled
+        item.next_run_at = now + timedelta(minutes=payload.interval_minutes)
+        item.updated_at = now
+    db.commit()
+    db.refresh(item)
+    return _schedule_response(item)
+
+
+@router.delete("/{workflow_id}/schedule", status_code=204)
+def delete_workflow_schedule(workspace_id: int, workflow_id: str, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    membership = _membership(db, workspace_id, user)
+    _admin(membership)
+    workflow = db.query(models.AgentWorkflow.id).filter(models.AgentWorkflow.id == workflow_id, models.AgentWorkflow.workspace_id == workspace_id).first()
+    if workflow is None:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    item = db.query(models.AgentWorkflowSchedule).filter(models.AgentWorkflowSchedule.workflow_id == workflow_id, models.AgentWorkflowSchedule.workspace_id == workspace_id).first()
+    if item:
+        db.delete(item)
+        db.commit()
+    return None
 
 @router.get("/{workflow_id}/runs")
 def list_workflow_runs(workspace_id: int, workflow_id: str, limit: int = 50, db: Session = Depends(get_db), user: models.User = Depends(current_user)):

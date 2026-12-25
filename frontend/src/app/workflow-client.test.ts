@@ -18,3 +18,18 @@ describe("WorkflowClient",()=>{
   expect(request.mock.calls[1][0]).toBe("/api/workspaces/2/workflows/a%2Fb");
  });
 });
+
+ it("reads, saves and removes workspace-scoped workflow schedules",async()=>{
+  const request=vi.fn().mockResolvedValue({id:"schedule-1",interval_minutes:60});
+  const api=new WorkflowClient({request} as unknown as AuthClient);
+  await api.schedule("7","wf/2");
+  await api.saveSchedule("7","wf/2",{interval_minutes:60,enabled:true});
+  await api.deleteSchedule("7","wf/2");
+  expect(request.mock.calls.map(call=>call[0])).toEqual([
+   "/api/workspaces/7/workflows/wf%2F2/schedule",
+   "/api/workspaces/7/workflows/wf%2F2/schedule",
+   "/api/workspaces/7/workflows/wf%2F2/schedule",
+  ]);
+  expect(request.mock.calls[1][1]).toEqual({method:"PUT",body:JSON.stringify({interval_minutes:60,enabled:true})});
+  expect(request.mock.calls[2][1]).toEqual({method:"DELETE"});
+ });

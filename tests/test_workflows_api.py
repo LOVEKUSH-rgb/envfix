@@ -132,3 +132,76 @@ def test_disabled_workflow_cannot_be_run(workflow_client):
     assert disabled.status_code == 200 and disabled.json()["enabled"] is False
     run = client.post(f"/api/workspaces/{workspace_id}/workflows/{workflow_id}/runs",headers=headers)
     assert run.status_code == 409
+
+
+
+def test_workflow_schedule_crud_bounds_and_disable(workflow_client):
+    client, _ = workflow_client
+    account, headers = register(client, "workflow-schedule-api@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = provider(client, workspace_id, headers)
+    created = client.post(
+        f"/api/workspaces/{workspace_id}/workflows",
+        headers=headers, json=payload(connection["id"]),
+    )
+    workflow_id = created.json()["id"]
+    root = f"/api/workspaces/{workspace_id}/workflows/{workflow_id}/schedule"
+    assert client.get(root, headers=headers).status_code == 200
+    assert client.get(root, headers=headers).json() is None
+    invalid = client.put(root, headers=headers, json={"interval_minutes": 14, "enabled": True})
+    assert invalid.status_code == 422
+    saved = client.put(root, headers=headers, json={"interval_minutes": 60, "enabled": True})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["interval_minutes"] == 60
+    assert saved.json()["enabled"] is True
+    assert saved.json()["next_run_at"]
+    updated = client.put(root, headers=headers, json={"interval_minutes": 120, "enabled": False})
+    assert updated.status_code == 200
+    assert updated.json()["interval_minutes"] == 120
+    assert updated.json()["enabled"] is False
+    client.put(root, headers=headers, json={"interval_minutes": 30, "enabled": True})
+    disabled = client.patch(
+        f"/api/workspaces/{workspace_id}/workflows/{workflow_id}",
+        headers=headers, json={"enabled": False},
+    )
+    assert disabled.status_code == 200
+    assert client.get(root, headers=headers).json()["enabled"] is False
+    assert client.put(root, headers=headers, json={"interval_minutes": 30, "enabled": True}).status_code == 409
+    assert client.delete(root, headers=headers).status_code == 204
+    assert client.get(root, headers=headers).json() is None
+
+
+def test_due_schedule_creates_one_durable_agent_task(workflow_client):
+    client, factory = workflow_client
+    account, headers = register(client, "workflow-schedule-worker@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = provider(client, workspace_id, headers)
+    created = client.post(
+        f"/api/workspaces/{workspace_id}/workflows",
+        headers=headers, json=payload(connection["id"]),
+    )
+    workflow_id = created.json()["id"]
+    client.put(
+        f"/api/workspaces/{workspace_id}/workflows/{workflow_id}/schedule",
+        headers=headers, json={"interval_minutes": 15, "enabled": True},
+    )
+    with factory() as db:
+        import models
+        from datetime import datetime, timedelta, timezone
+        from workflow_scheduler import schedule_workflows_once
+        schedule = db.query(models.AgentWorkflowSchedule).filter_by(workflow_id=workflow_id).one()
+        schedule.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.commit()
+        queued = schedule_workflows_once(db)
+        assert queued == 1
+        runs = db.query(models.AgentWorkflowRun).filter_by(workflow_id=workflow_id).all()
+        tasks = db.query(models.AgentTask).filter_by(workspace_id=workspace_id).all()
+        assert len(runs) == 1
+        assert runs[0].status == "queued"
+        assert runs[0].task_id == tasks[0].id
+        assert tasks[0].context_json["trigger"] == "schedule"
+        assert tasks[0].context_json["workflow_run_id"] == runs[0].id
+        assert schedule.next_run_at.replace(tzinfo=timezone.utc) > datetime.now(timezone.utc)
+        assert schedule.last_run_at is not None
+        assert schedule_workflows_once(db) == 0
+        assert db.query(models.AgentTask).filter_by(workspace_id=workspace_id).count() == 1
