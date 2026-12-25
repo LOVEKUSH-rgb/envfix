@@ -415,8 +415,6 @@ def unpublish_workspace_skill(
             raise HTTPException(status_code=403, detail="Only the skill creator or a workspace admin can withdraw this private listing")
     else:
         _require_workspace_admin(db, workspace_id, user)
-    if not publication:
-        raise HTTPException(status_code=404, detail="Published skill listing not found")
     publication.status = "withdrawn"
     _record_skill_event(
         db, workspace_id, skill.id, user.id, "unpublished",
