@@ -15,3 +15,10 @@ def test_legacy_dashboard_does_not_persist_api_keys_or_render_api_data_as_html()
     assert "localStorage" not in dashboard
     assert "sessionStorage" in dashboard
     assert "innerHTML" not in dashboard
+
+
+def test_provider_usage_breakdown_labels_partial_cost_estimates():
+    html = (Path(__file__).resolve().parents[1] / "envfix-web" / "index.html").read_text(encoding="utf-8")
+    assert "item.unpriced_requests>0" in html
+    assert "Partial estimate $" in html
+    assert "unpriced requests" in html
