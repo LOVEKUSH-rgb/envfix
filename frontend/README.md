@@ -10,11 +10,12 @@ Requires Node.js 22 or newer.
 npm ci
 npm run dev
 npm test
+npm run test:e2e
 npm run typecheck
 npm run build
 ```
 
-Use `npm ci` for clean, reproducible installs from the committed `package-lock.json`. When intentionally changing dependencies, update `package.json` and `package-lock.json` together with `npm install`, then verify from a clean checkout with `npm ci`. CI uses Node.js 22 and `npm ci --ignore-scripts --no-audit --no-fund`.
+Use `npm ci` for clean, reproducible installs from the committed `package-lock.json`. When intentionally changing dependencies, update `package.json` and `package-lock.json` together with `npm install`, then verify from a clean checkout with `npm ci`. CI uses Node.js 22 and `npm ci --ignore-scripts --no-audit --no-fund`. The Chromium smoke suite runs with `npm run test:e2e`; it mocks the API and never calls paid model providers.
 
 The build output is written to `frontend/dist/`.
 
