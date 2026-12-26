@@ -574,3 +574,33 @@ These are a continuity index, not a substitute for checking the current implemen
 - Vision is enabled only for exact provider/model pairs in a deliberately narrow allowlist. The allowlist is mirrored in backend and frontend; backend validation is authoritative. Unsupported/unknown models and local Ollama reject image context. OpenAI-compatible, Anthropic and Gemini use their respective native image structures.
 - Current image support should be expanded only after verifying exact provider/model support and adding corresponding tests. Do not infer vision capability from a provider name.
 - No merge or deployment until the owner approves after implementation, CI, and release verification.
+
+
+---
+
+## Product vision checkpoint — Independent AI Operating System (2026-12-26)
+
+The owner has selected **Independent AI Operating System** as EnvFix's long-term direction: combine AI freedom (provider/model independence, open-weight options, user control and portability) with a universal AI work environment (chat, coding, research, agents, automation, skills and managed compute). Product promise: **Your AI. Your Infrastructure. Your Control.**
+
+This is strategic direction, not a claim that the capabilities below are implemented.
+
+### Durable product requirements
+
+- Preserve the original developer diagnostics/CLI and all existing completed functionality.
+- Build on the existing in-product, repository-style skills ecosystem inspired by https://github.com/IdentityCop/car-negotiation-skill. The owner explicitly wants broad, self-contained skills available inside EnvFix—not merely external skill links. Preserve import/review/versioning/capability approval/evaluation/activation/rollback/marketplace and safe execution boundaries.
+- Add a foundational, model-independent Continuity Engine: episodic, semantic, procedural, project and decision memory; isolated personal/work/project/team scopes; provenance, timestamps, confidence and versioning; conflict/supersession detection; hybrid retrieval; project checkpoints; task receipts; model-to-model handoffs; inspect/correct/export/delete controls. Never invent missing context.
+- Evolve the Intelligence Engine with model discovery, task-based routing, capability awareness, cost/token optimization, quality evaluation, user override and safe provider alternatives.
+- Add a provider-neutral Managed Compute Engine: optional local inference plus managed cloud inference through multiple GPU providers; automatic deployment/lifecycle management; budget caps, cost attribution and idle shutdown. Users should not need their own GPU. Do not rely on free notebook sessions for production workloads.
+- Strengthen the Agent Operating System with Planner–Executor–Verifier, acceptance criteria, durable checkpoints, cancellation/recovery, multi-agent coordination, approval gates, task receipts and handoff.
+- Expand the Knowledge/Research Engine with authorized connectors, project-aware retrieval, grounded citations and evidence verification.
+- Strengthen Trust/Governance with scoped permissions, isolated memory, secret protection, sandboxing, approvals, audit, backup/restore and deletion.
+- Add Portability through documented export/import for memory, conversations, projects, skills, prompts and workflows.
+- Preserve further opportunities: AI task receipts, session handoff, quality laboratory measuring correctness and cost per successful task, transparent AI economics, isolated memory spaces, and opt-in privacy-preserving feedback.
+
+### User pain points to design against
+
+Model choice confusion; agents that fail to finish or verify; forgotten context; opaque/unpredictable costs; local model setup and hardware barriers; fragmented information; hallucinations and unreliable citations; unsafe agent actions; multi-agent handoff difficulties; and vendor lock-in.
+
+### Current execution boundary
+
+The active engineering milestone remains Chat milestone B on feat/chat-file-attachments-multimodal, PR #98. It remains unmerged pending owner approval. Do not let this new strategic vision silently replace or interrupt the active milestone. After it is resolved, conduct a consolidated architecture gap analysis and sequence the next milestone. Keep deployment deferred. Check the live branch, PR, CI and actual files before treating any historical status as current.
