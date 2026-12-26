@@ -81,3 +81,40 @@ describe("workspace ChatClient API contract",()=>{
   expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toMatchObject({local_agent_id:"agent-1",model:"qwen",max_output_tokens:256});
  });
 });
+
+
+describe("streaming chat transport", () => {
+ it("preserves conversation roles and incrementally delivers deltas", async () => {
+  const storage={value:"session-token",getItem(){return this.value},setItem(_k:string,v:string){this.value=v},removeItem(){this.value=""}};
+  const encoder=new TextEncoder();
+  const body=new ReadableStream<Uint8Array>({start(controller){
+   controller.enqueue(encoder.encode('data: {"type":"delta","content":"Hello"}\n\n'));
+   controller.enqueue(encoder.encode('data: {"type":"done","provider":"openai","model":"gpt-test","usage":{"total_tokens":8}}\n\n'));
+   controller.close();
+  }});
+  const fetcher=vi.fn<FetchLike>().mockResolvedValue(new Response(body,{status:200,headers:{"Content-Type":"text/event-stream"}}));
+  const api=new ChatClient(new AuthClient("https://api.example.com",storage,fetcher));
+  const deltas:string[]=[];
+  const result=await api.streamCloud("42",{source:"cloud",connection_id:"conn-1",provider:"openai",model:"gpt-test",free_only:false},[
+   {role:"user",content:"Hi"},{role:"assistant",content:"Hello"},{role:"user",content:"Again"}
+  ],512,undefined,new AbortController().signal,value=>deltas.push(value));
+  expect(deltas).toEqual(["Hello"]);
+  expect(result).toMatchObject({provider:"openai",model:"gpt-test",usage:{total_tokens:8}});
+  expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toMatchObject({messages:[
+   {role:"user",content:"Hi"},{role:"assistant",content:"Hello"},{role:"user",content:"Again"}
+  ]});
+  expect(String(fetcher.mock.calls[0][0])).toContain("/models/generate-stream");
+ });
+ it("surfaces provider errors without silently switching models", async () => {
+  const storage={value:"session-token",getItem(){return this.value},setItem(_k:string,v:string){this.value=v},removeItem(){this.value=""}};
+  const encoder=new TextEncoder();
+  const body=new ReadableStream<Uint8Array>({start(controller){
+   controller.enqueue(encoder.encode('data: {"type":"error","message":"Rate limit reached"}\n\n'));controller.close();
+  }});
+  const fetcher=vi.fn<FetchLike>().mockResolvedValue(new Response(body,{status:200}));
+  const api=new ChatClient(new AuthClient("https://api.example.com",storage,fetcher));
+  await expect(api.streamCloud("42",{source:"cloud",connection_id:"conn-1",provider:"openai",model:"gpt-test",free_only:false},[
+   {role:"user",content:"Hi"}
+  ],512,undefined,new AbortController().signal,()=>undefined)).rejects.toThrow("Rate limit reached");
+ });
+});

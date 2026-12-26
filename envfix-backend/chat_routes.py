@@ -205,3 +205,28 @@ def delete_conversation(workspace_id: int, conversation_id: str,
     db.delete(row)
     db.commit()
     return None
+
+
+class ConversationRename(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def rename_title_must_not_be_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Conversation title cannot be blank")
+        return value
+
+
+@router.patch("/conversations/{conversation_id}")
+def rename_conversation(workspace_id: int, conversation_id: str, payload: ConversationRename,
+                        db: Session = Depends(get_db),
+                        user: models.User = Depends(current_user)):
+    _membership(db, workspace_id, user)
+    row = _conversation(db, workspace_id, conversation_id, user)
+    row.title = payload.title
+    row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(row)
+    return _conversation_response(row)

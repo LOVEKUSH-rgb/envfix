@@ -66,3 +66,19 @@ describe("AuthClient", () => {
     expect(new Headers(fetcher.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
   });
 });
+
+
+describe("authenticated streaming requests", () => {
+  it("sends the session bearer token and preserves an AbortSignal", async () => {
+    const saved = storage(); saved.setItem("envfix_token", "stream-session");
+    const fetcher = vi.fn<FetchLike>().mockResolvedValue(new Response("data: ok\n\n", {
+      status: 200, headers: { "Content-Type": "text/event-stream" },
+    }));
+    const client = new AuthClient("https://api.example.com", saved, fetcher);
+    const controller = new AbortController();
+    const response = await client.streamRequest("/stream", { method: "POST", signal: controller.signal, body: "{}" });
+    expect(response.ok).toBe(true);
+    expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("Authorization")).toBe("Bearer stream-session");
+    expect(fetcher.mock.calls[0][1]?.signal).toBe(controller.signal);
+  });
+});

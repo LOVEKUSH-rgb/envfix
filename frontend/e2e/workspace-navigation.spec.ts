@@ -73,7 +73,7 @@ async function mockAuthenticatedApi(page: Page, loginStatus = 200, meStatus = 20
       }) });
       return;
     }
-    if (freeOnlyModel && url.pathname === "/api/workspaces/41/models/generate") {
+    if (freeOnlyModel && url.pathname === "/api/workspaces/41/models/generate-stream") {
       await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Free model temporarily unavailable." }) });
       return;
     }
@@ -286,7 +286,7 @@ test("switching workspaces reloads feature data under the selected workspace", a
 test("free-only chat sends the free router request and never retries with a paid model", async ({ page }) => {
   await mockAuthenticatedApi(page, 200, 200, false, true);
   const generationPayloads: Array<Record<string, unknown>> = [];
-  await page.route("http://127.0.0.1:8000/api/workspaces/41/models/generate", async (route) => {
+  await page.route("http://127.0.0.1:8000/api/workspaces/41/models/generate-stream", async (route) => {
     generationPayloads.push(route.request().postDataJSON());
     await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Free model temporarily unavailable." }) });
   });

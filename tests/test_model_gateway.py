@@ -396,3 +396,61 @@ def test_usage_summary_validates_period_and_preserves_workspace_isolation(client
         headers=outsider_headers,
     )
     assert denied.status_code == 404
+
+def test_streaming_generation_preserves_roles_and_records_usage(client, monkeypatch):
+    account, headers = register(client, "model-stream@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = create_connection(client, workspace_id, headers)
+
+    async def fake_stream(provider, api_key, model, messages, max_output_tokens, temperature):
+        assert provider == "openai"
+        assert messages[-3:] == [
+            {"role": "user", "content": "First question"},
+            {"role": "assistant", "content": "First answer"},
+            {"role": "user", "content": "Follow up"},
+        ]
+        yield {"type": "delta", "content": "A streamed "}
+        yield {"type": "delta", "content": "answer"}
+        yield {"type": "usage", "prompt_tokens": 14, "completion_tokens": 6}
+
+    monkeypatch.setattr(model_gateway, "_stream_provider", fake_stream)
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/models/generate-stream",
+        headers=headers,
+        json={
+            "connection_id": connection["id"],
+            "messages": [
+                {"role": "user", "content": "First question"},
+                {"role": "assistant", "content": "First answer"},
+                {"role": "user", "content": "Follow up"},
+            ],
+            "max_output_tokens": 64,
+        },
+    )
+    assert response.status_code == 200, response.text
+    events = [line[6:] for line in response.text.splitlines() if line.startswith("data: ")]
+    payloads = [__import__("json").loads(line) for line in events]
+    assert [item["content"] for item in payloads if item["type"] == "delta"] == ["A streamed ", "answer"]
+    done = next(item for item in payloads if item["type"] == "done")
+    assert done["usage"]["total_tokens"] == 20
+    usage = client.get(f"/api/workspaces/{workspace_id}/models/usage", headers=headers)
+    assert usage.json()["total_tokens"] == 20
+
+
+def test_streaming_free_only_rejects_non_openrouter_without_provider_fallback(client, monkeypatch):
+    account, headers = register(client, "model-stream-free@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = create_connection(client, workspace_id, headers)
+
+    async def unexpected_stream(*args, **kwargs):
+        raise AssertionError("Invalid free-only request must be rejected before provider access")
+        yield {}
+
+    monkeypatch.setattr(model_gateway, "_stream_provider", unexpected_stream)
+    response = client.post(
+        f"/api/workspaces/{workspace_id}/models/generate-stream",
+        headers=headers,
+        json={"connection_id": connection["id"], "messages": [{"role": "user", "content": "Hello"}], "free_only": True},
+    )
+    assert response.status_code == 400
+    assert "no paid fallback" in response.json()["detail"]
