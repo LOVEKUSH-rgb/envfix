@@ -925,3 +925,28 @@ button:active:not(:disabled) { transform: translateY(1px); }
  .models-panel-title,.agent-panel-heading,.skill-panel-heading,.project-panel-title,.gov-panel-title,.wf-panel-title{align-items:flex-start}
  .agent-orchestration-heading,.project-revision,.wf-run summary{align-items:flex-start;flex-direction:column}
 }
+
+
+/* Final governance contrast pass: override legacy dark button and legend rules. */
+.gov-panel button:not(.gov-run-toggle) {
+  border-color: #dce4da;
+  color: #46564a;
+  background: #fffefa;
+}
+.gov-panel .gov-form button {
+  border-color: #cad9c7;
+  color: var(--ef-green-strong);
+  background: #edf4eb;
+}
+.gov-panel button:not(.gov-run-toggle):hover:not(:disabled) {
+  border-color: #bfd1bd;
+  color: var(--ef-green-strong);
+  background: #f4f7f1;
+}
+.gov-panel .gov-form button:hover:not(:disabled) {
+  border-color: #afc7ac;
+  background: #e3eee0;
+}
+.gov-panel .gov-connections legend {
+  color: var(--ef-ink-soft);
+}
