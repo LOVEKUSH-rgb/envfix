@@ -387,3 +387,6 @@ Update this file when a durable decision changes.
 - The isolated React frontend uses a shared, warm-neutral, editorial visual system in `frontend/src/design-system.css`, imported after the legacy feature stylesheet. Keep the existing feature styles as a compatibility layer while the new shared layer normalizes shell, typography, surfaces, controls, status feedback, and responsive behavior.
 - The visual system must not alter backend authorization, workspace scoping, provider-secret handling, or model execution policy. UI status and pricing copy must remain grounded in server-returned data.
 - Prefer CSS and existing browser primitives over adding animation/3D dependencies without a clear interaction benefit. Honor keyboard focus, reduced motion, and narrow-screen usability.
+
+
+- Page-specific follow-up in the React visual system covers provider/model usage summaries, skill catalog/detail/event states, agent orchestration and verification reports, project file/revision/review surfaces, governance risk and check states, and workflow schedule/webhook/run/graph controls. Keep these as CSS-only presentation changes unless a separate approved functional task is opened.

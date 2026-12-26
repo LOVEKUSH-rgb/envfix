@@ -1,3 +1,12 @@
+## Latest progress — page-specific frontend refinement
+
+- Added a second cohesive visual pass in `frontend/src/design-system.css` for the actual component families used across Models, Skills, Agents, Projects, Tools & Access, Evaluations, Workspace Settings and Workflows. This fills gaps left by the shared foundation: model usage/catalog and pricing summaries, built-in skill cards and event history, agent orchestration/verifier reports and task history, project search/file/revision/review surfaces, governance risk/check states, workflow run/schedule/webhook cards and graph editor controls.
+- Added consistent panel-heading/count treatments, status pills, inline checkbox rows, responsive two-column grids and mobile stacking. Existing application logic and API clients were not changed.
+- CSS structural sanity check: opening and closing brace counts match (308/308). This is not a substitute for Vite build, browser rendering, accessibility review or Playwright.
+- Owner has explicitly asked for one complete frontend pass before checking the result. Do not request interim screenshots or stop for page-by-page approvals.
+- Still outstanding: inspect all routes as a cohesive whole, identify and fix any remaining visual/interaction issues, run build/typecheck/unit/Playwright, check actual Docker API journeys and mobile/desktop rendering, then provide one comprehensive review. Previous green baseline (build, 74 unit tests, 27 Playwright tests) predates this design-system work and must be rerun.
+- No PR, merge, deployment, or production cutover yet. Keep the legacy production frontend untouched.
+
 # CURRENT HANDOFF — READ THIS FIRST
 
 Last updated: 2026-12-26 (UTC).
