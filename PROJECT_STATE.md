@@ -2,6 +2,25 @@
 
 Last verified: 2026-12-26 (UTC).
 
+## Active milestone — EnvFix frontend design and usability overhaul
+
+- Feature branch: `feat/envfix-frontend-redesign`, based on main at `d1c4240fbb61804e909ba7359c79f511d1dd7dc0`.
+- Owner approved a full visual and UX redesign after reviewing the current React frontend and reporting that it feels generic, AI-generated, visually mediocre, and difficult to understand.
+- Preserve all existing React routes, backend API contracts, workspace authorization, provider-secret handling, and current feature behavior. Do not change the legacy `envfix-web` production entry point.
+- Design direction: warm, natural, restrained, editorial developer-product aesthetic; clearer typography and information hierarchy; purposeful page-specific layouts; plain-language explanations; guided first actions; accessible controls; responsive behavior; subtle motion; selective interactive 3D only where it improves understanding.
+- Initial implementation on this branch: new light, warm-neutral design tokens and visual layer in `frontend/src/styles.css`; redesigned authenticated overview with three clear starting actions (connect a model, start a conversation, delegate a task); more legible workspace summary labels; icon-led navigation.
+- Current work is partial and NOT yet automated-tested, CI-passed, merged, deployed, or visually accepted by the owner. Do not claim the redesign milestone is complete.
+- Three.js / React Three Fiber and any additional animation/chart dependencies are not yet added. Add them only with a clear user-facing purpose, compatible lockfile updates, performance fallback, reduced-motion/accessibility handling, and tests. The initial CSS orbital mark is decorative, not a claim of Three.js integration.
+- Remaining milestone work: review and redesign all ten route experiences individually; improve first-run/auth onboarding and contextual explanations; audit feature-specific layouts, forms, empty/loading/error states, navigation and responsive behavior; add meaningful motion and a purposeful 3D experience; add/adjust visual and browser tests; run typecheck, unit tests, production build and Playwright; fix all failures; update design documentation and this handoff; open one substantial draft PR only after implementation and verification.
+- Keep local Windows/Docker review in the owner's current workflow: use the isolated feature branch and port 5174 for React review, keep the existing backend and data intact, and never switch production to React until full product/release acceptance and explicit owner approval.
+- Continue one milestone at a time, with a small number of substantial commits. Never write to main or merge without explicit owner approval.
+
+---
+
+# CURRENT HANDOFF — READ THIS FIRST
+
+Last verified: 2026-12-26 (UTC).
+
 ## Owner workflow
 - Work one substantial milestone at a time on a feature branch; never write directly to main.
 - Prefer one cohesive PR and one meaningful commit. Implement, test, fix, verify, then update the handoff and open a draft PR.
