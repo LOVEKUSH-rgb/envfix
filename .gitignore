@@ -54,3 +54,6 @@ envfix-backend/.envfix-web.pid
 # ── React frontend ────────────────────────────────────────────────────────────
 /frontend/node_modules/
 /frontend/dist/
+
+/frontend/.env.local
+/frontend/test-results/

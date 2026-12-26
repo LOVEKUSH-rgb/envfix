@@ -102,7 +102,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(fixtureUser.email);
   await page.getByLabel("Password").fill("test-only-password");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Welcome, Test Developer." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Good to have you back, Test." })).toBeVisible();
 }
 
 test("authenticated users can navigate all ten workspace destinations", async ({ page }) => {
@@ -126,7 +126,7 @@ test("authenticated users can navigate all ten workspace destinations", async ({
     await page.getByRole("link", { name: destination.label, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`#\\/workspace\\/${destination.id}$`));
     if (destination.id === "overview") {
-      await expect(page.getByRole("heading", { name: "Welcome, Test Developer." })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Good to have you back, Test." })).toBeVisible();
     } else {
       await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
     }
@@ -148,7 +148,7 @@ test("temporary overview failure does not discard a valid authenticated session"
   await expect(page.getByLabel("Active workspace")).toHaveValue("41");
   await expect(page.getByRole("status")).toContainText("session is active");
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Welcome, Test Developer." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Good to have you back, Test." })).toBeVisible();
   await expect(page.getByLabel("Active workspace")).toHaveValue("41");
 });
 
@@ -256,7 +256,7 @@ test("session restores after reload and expired sessions return to sign-in", asy
   await mockAuthenticatedApi(page);
   await signIn(page);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Welcome, Test Developer." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Good to have you back, Test." })).toBeVisible();
 
   await page.route("http://127.0.0.1:8000/auth/me", async (route) => {
     await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ detail: "Session expired." }) });
@@ -506,7 +506,7 @@ test("all ten workspace routes fit mobile and tablet viewports without horizonta
       await page.getByRole("link", { name: destination.label, exact: true }).click();
       await expect(page).toHaveURL(new RegExp("#\\/workspace\\/" + destination.id + "$"));
       if (destination.id === "overview") {
-        await expect(page.getByRole("heading", { name: "Welcome, Test Developer." })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Good to have you back, Test." })).toBeVisible();
       } else {
         await expect(page.getByRole("heading", { name: destination.label, level: 1 })).toBeVisible();
       }

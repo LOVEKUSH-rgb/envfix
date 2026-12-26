@@ -1,3 +1,49 @@
+## Latest progress — page-specific frontend refinement
+
+- Added a second cohesive visual pass in `frontend/src/design-system.css` for the actual component families used across Models, Skills, Agents, Projects, Tools & Access, Evaluations, Workspace Settings and Workflows. This fills gaps left by the shared foundation: model usage/catalog and pricing summaries, built-in skill cards and event history, agent orchestration/verifier reports and task history, project search/file/revision/review surfaces, governance risk/check states, workflow run/schedule/webhook cards and graph editor controls.
+- Added consistent panel-heading/count treatments, status pills, inline checkbox rows, responsive two-column grids and mobile stacking. Existing application logic and API clients were not changed.
+- CSS structural sanity check: opening and closing brace counts match (308/308). This is not a substitute for Vite build, browser rendering, accessibility review or Playwright.
+- Owner has explicitly asked for one complete frontend pass before checking the result. Do not request interim screenshots or stop for page-by-page approvals.
+- Still outstanding: inspect all routes as a cohesive whole, identify and fix any remaining visual/interaction issues, run build/typecheck/unit/Playwright, check actual Docker API journeys and mobile/desktop rendering, then provide one comprehensive review. Previous green baseline (build, 74 unit tests, 27 Playwright tests) predates this design-system work and must be rerun.
+- No PR, merge, deployment, or production cutover yet. Keep the legacy production frontend untouched.
+
+# CURRENT HANDOFF — READ THIS FIRST
+
+Last updated: 2026-12-26 (UTC).
+
+## Active milestone — complete React frontend redesign
+
+- Owner explicitly approved completing the entire frontend before any further page-by-page visual review. Do not interrupt implementation with incremental screenshot requests; request one comprehensive review only after all ten routes and shared experiences have received the complete design pass.
+- Active feature branch: `feat/envfix-frontend-redesign`; base branch remains `main`. Latest known remote head before this design-system pass: `3189d55a932a282ddce9e4943ba27597be365ad7`.
+- Preserve all ten routes, existing backend API contracts, workspace/role authorization, authentication/session behavior, provider-secret handling, and the legacy `envfix-web` production entry point.
+- Design direction remains warm, natural, restrained and editorial: clear page hierarchy, page-specific task layouts, readable surfaces, consistent controls, helpful empty/loading/error/success states, responsive behavior, keyboard accessibility and reduced-motion support.
+- Implemented in this pass: introduced `frontend/src/design-system.css` as a cohesive shared visual layer covering the workspace shell, overview/onboarding, authentication, Chat, Models, Skills, Agents, Projects, Tools & Access, Evaluations, Workspace Settings, Workflows, graph editor, forms, tables, notices, status states and mobile breakpoints. Imported it after the existing styles in `frontend/src/main.tsx`; the legacy stylesheet and feature behavior remain intact.
+- The design-system addition is not yet locally typechecked/built/tested, browser-tested, visually reviewed, or CI-verified. Previous local baseline before this addition was: production build passed, 74/74 unit tests passed, and 27/27 Playwright tests passed. Those results do not validate the new stylesheet.
+- Remaining work in this milestone: inspect the complete component markup against the new design layer; close any missing selectors/layout issues; improve shared shell/onboarding and page-specific information hierarchy where needed; review all ten routes as one cohesive product; add regression coverage where meaningful; run typecheck, unit tests, production build and Playwright; fix failures; update this handoff and design decisions; then open one substantial draft PR.
+- Do not ask the owner to inspect individual pages during implementation. Once all work is complete and automated checks pass, ask for one comprehensive review of the whole frontend.
+- Keep local Windows/Docker and production release testing separate from this visual milestone. Do not deploy, merge, or switch production entry points without the owner's explicit approval.
+
+---
+
+# CURRENT HANDOFF — READ THIS FIRST
+
+Last verified: 2026-12-26 (UTC).
+
+## Active milestone — EnvFix frontend design and usability overhaul
+
+- Feature branch: `feat/envfix-frontend-redesign`, based on main at `d1c4240fbb61804e909ba7359c79f511d1dd7dc0`.
+- Owner approved a full visual and UX redesign after reviewing the current React frontend and reporting that it feels generic, AI-generated, visually mediocre, and difficult to understand.
+- Preserve all existing React routes, backend API contracts, workspace authorization, provider-secret handling, and current feature behavior. Do not change the legacy `envfix-web` production entry point.
+- Design direction: warm, natural, restrained, editorial developer-product aesthetic; clearer typography and information hierarchy; purposeful page-specific layouts; plain-language explanations; guided first actions; accessible controls; responsive behavior; subtle motion; selective interactive 3D only where it improves understanding.
+- Initial implementation on this branch: new light, warm-neutral design tokens and visual layer in `frontend/src/styles.css`; redesigned authenticated overview with three clear starting actions (connect a model, start a conversation, delegate a task); more legible workspace summary labels; icon-led navigation.
+- Current work is partial and NOT yet automated-tested, CI-passed, merged, deployed, or visually accepted by the owner. Do not claim the redesign milestone is complete.
+- Three.js / React Three Fiber and any additional animation/chart dependencies are not yet added. Add them only with a clear user-facing purpose, compatible lockfile updates, performance fallback, reduced-motion/accessibility handling, and tests. The initial CSS orbital mark is decorative, not a claim of Three.js integration.
+- Remaining milestone work: review and redesign all ten route experiences individually; improve first-run/auth onboarding and contextual explanations; audit feature-specific layouts, forms, empty/loading/error states, navigation and responsive behavior; add meaningful motion and a purposeful 3D experience; add/adjust visual and browser tests; run typecheck, unit tests, production build and Playwright; fix all failures; update design documentation and this handoff; open one substantial draft PR only after implementation and verification.
+- Keep local Windows/Docker review in the owner's current workflow: use the isolated feature branch and port 5174 for React review, keep the existing backend and data intact, and never switch production to React until full product/release acceptance and explicit owner approval.
+- Continue one milestone at a time, with a small number of substantial commits. Never write to main or merge without explicit owner approval.
+
+---
+
 # CURRENT HANDOFF — READ THIS FIRST
 
 Last verified: 2026-12-26 (UTC).

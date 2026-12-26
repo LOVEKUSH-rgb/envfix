@@ -21,6 +21,11 @@ function createClient(): AuthClient {
 }
 function query(name: string): string | null { return new URLSearchParams(window.location.search).get(name); }
 
+const routeGlyphs: Record<WorkspaceRouteId, string> = {
+  overview: "⌂", chat: "◌", models: "◇", skills: "✳", agents: "↗",
+  projects: "▤", tools: "⌘", evaluations: "◎", settings: "⚙", workflows: "⌁",
+};
+
 export default function App() {
   const client = useMemo(createClient, []);
   const mountedRef = useRef(true);
@@ -190,7 +195,7 @@ export default function App() {
       <a className="brand" href={hashForRoute("overview")}><span className="brand-mark">E</span><span>envfix</span></a>
       <div className="workspace-label">WORKSPACE</div>
       <nav className="navigation" aria-label="Workspace navigation">
-        {workspaceRoutes.map((route) => <a key={route.id} href={hashForRoute(route.id)} className={activeRoute === route.id ? "nav-link active" : "nav-link"} aria-current={activeRoute === route.id ? "page" : undefined}><span className="nav-indicator" />{route.label}</a>)}
+        {workspaceRoutes.map((route) => <a key={route.id} href={hashForRoute(route.id)} className={activeRoute === route.id ? "nav-link active" : "nav-link"} aria-current={activeRoute === route.id ? "page" : undefined}><span className="nav-icon" aria-hidden="true">{routeGlyphs[route.id]}</span><span>{route.label}</span></a>)}
       </nav>
       <div className="sidebar-footer"><span className="status-dot" />Connected to EnvFix</div>
     </aside>
@@ -204,17 +209,25 @@ export default function App() {
         </div>
       </header>
       <section className="page" aria-live="polite">
-        <div className="eyebrow">ENVFIX WORKSPACE</div>
-        <h1>{activeRoute === "overview" ? "Welcome, " + (user?.full_name || "developer") + "." : currentRoute.label}</h1>
-        <p className="lead">{currentRoute.description}</p>
+        <div className="eyebrow">{activeRoute === "overview" ? "YOUR WORKSPACE" : "WORKSPACE / " + currentRoute.label.toUpperCase()}</div>
+        <h1>{activeRoute === "overview" ? "Good to have you back, " + (user?.full_name?.split(" ")[0] || "there") + "." : currentRoute.label}</h1>
+        <p className="lead">{activeRoute === "overview" ? "Bring your AI tools, projects and repeatable work together in one clear place." : currentRoute.description}</p>
         {notice && <p className="auth-notice" role="status">{notice}</p>}
-        <div className="notice"><span className="notice-mark">i</span><p>All ten workspace areas are available in this React preview. The legacy production entry stays active until feature parity, browser security coverage, and rollback checks pass.</p></div>
         {activeRoute === "overview" ? <div className="section">
-          <div className="section-heading"><div><h2>Your workspace</h2><p>Live account and workspace summary from the EnvFix API.</p></div></div>
+          <div className="welcome-panel">
+            <div className="welcome-copy"><span className="welcome-kicker">A GOOD PLACE TO START</span><h2>What would you like to work on?</h2><p>Connect an AI model, ask a question, or give an agent a task. EnvFix keeps the work and its context together.</p></div>
+            <div className="welcome-orbit" aria-hidden="true"><span className="orbit-core">E</span><i /><b /><em /></div>
+          </div>
+          <div className="quick-start-grid">
+            <a className="quick-start-card" href={hashForRoute("models")}><span className="quick-start-icon">◇</span><span className="quick-start-step">01 · CONNECT</span><strong>Connect an AI model</strong><small>Bring a provider or local model into your workspace.</small><span className="quick-start-link">Set up models →</span></a>
+            <a className="quick-start-card" href={hashForRoute("chat")}><span className="quick-start-icon">◌</span><span className="quick-start-step">02 · EXPLORE</span><strong>Start a conversation</strong><small>Choose a connected model and work through an idea.</small><span className="quick-start-link">Open AI chat →</span></a>
+            <a className="quick-start-card" href={hashForRoute("agents")}><span className="quick-start-icon">↗</span><span className="quick-start-step">03 · BUILD</span><strong>Delegate a task</strong><small>Let an agent plan, work and show you its progress.</small><span className="quick-start-link">Explore agents →</span></a>
+          </div>
+          <div className="section-heading overview-summary-heading"><div><h2>Workspace at a glance</h2><p>A live summary of activity recorded by EnvFix.</p></div></div>
           <div className="stats-grid">
-            <article className="stat-card"><span>Teams</span><strong>{overview?.totals?.teams ?? "—"}</strong></article>
-            <article className="stat-card"><span>Events recorded</span><strong>{overview?.totals?.events ?? "—"}</strong></article>
-            <article className="stat-card"><span>Successful fixes</span><strong>{overview?.totals?.fixes_successful ?? "—"}</strong></article>
+            <article className="stat-card"><span>Teams</span><strong>{overview?.totals?.teams ?? "—"}</strong><small>Teams in your workspace</small></article>
+            <article className="stat-card"><span>Activity events</span><strong>{overview?.totals?.events ?? "—"}</strong><small>Actions recorded in this workspace</small></article>
+            <article className="stat-card"><span>Successful fixes</span><strong>{overview?.totals?.fixes_successful ?? "—"}</strong><small>Fixes marked successful</small></article>
           </div>
           <div className="workspace-list">{workspaces.map((workspace) => <article className="feature-card" key={workspace.id}><h3>{workspace.name}</h3><p>Role: {workspace.role} · {workspace.teams?.length ?? 0} team(s)</p></article>)}</div>
           {!workspaces.length && <p className="muted">No workspaces are currently associated with this account.</p>}
