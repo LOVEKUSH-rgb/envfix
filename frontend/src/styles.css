@@ -567,3 +567,202 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .welcome-orbit { display: none; }
   .quick-start-grid { gap: 9px; margin-bottom: 28px; }
 }
+
+
+/* Page-specific layouts: keep the shared visual language, give each task its own rhythm. */
+.chat-workspace, .models-workspace, .agent-workspace, .skill-workspace,
+.project-workspace, .gov-workspace, .wf-workspace { margin-top: 30px; }
+.chat-heading, .models-heading, .agent-heading, .skill-heading,
+.project-heading, .gov-heading, .wf-heading {
+  align-items: flex-end;
+  margin-bottom: 20px;
+}
+.chat-heading h2, .models-heading h2, .agent-heading h2, .skill-heading h2,
+.project-heading h2, .gov-heading h2, .wf-heading h2 {
+  color: #29382e;
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: 25px;
+  font-weight: 500;
+  letter-spacing: -.6px;
+}
+.chat-heading p, .models-heading p, .agent-heading p, .skill-heading p,
+.project-heading p, .gov-heading p, .wf-heading p {
+  max-width: 680px;
+  color: #718073;
+  font-size: 12px;
+  line-height: 1.75;
+}
+.chat-layout { grid-template-columns: minmax(220px, .29fr) minmax(0, 1fr); gap: 16px; }
+.chat-history { position: sticky; top: 18px; }
+.chat-history h3, .models-panel h3, .agent-panel h3, .skill-panel h3,
+.project-panel h3, .gov-panel h3, .wf-panel h3 {
+  color: #304035;
+  font-size: 13px;
+  font-weight: 700;
+}
+.chat-history-item { transition: background .15s ease, border-color .15s ease; }
+.chat-history-item:hover { border-color: #cad9c9 !important; background: #f1f5ef !important; }
+.chat-messages { min-height: 260px; max-height: min(58vh, 680px); gap: 14px; padding: 22px; }
+.chat-message { max-width: min(82%, 760px); padding: 15px 17px; line-height: 1.75; }
+.chat-message p { font-size: 12px; line-height: 1.8; }
+.chat-compose { padding: 15px; }
+.chat-compose textarea { min-height: 94px; line-height: 1.65; }
+.chat-empty, .chat-empty-thread, .agent-empty, .project-empty {
+  padding: 28px;
+  border: 1px dashed #d5ded2;
+  border-radius: 11px;
+  color: #718073;
+  background: #f8f9f5;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.models-tabs, .skill-tabs, .project-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 18px 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e4e8e0;
+}
+.models-tabs button, .skill-tabs button, .project-tabs button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  color: #748075;
+  background: transparent;
+  font-size: 10px;
+  font-weight: 650;
+}
+.models-columns { grid-template-columns: minmax(0, 1.1fr) minmax(300px, .9fr); gap: 16px; align-items: start; }
+.models-panel, .agent-panel, .skill-panel, .project-panel, .gov-panel, .wf-panel {
+  min-width: 0;
+  padding: 19px;
+}
+.models-panel-title, .agent-panel-heading, .skill-panel-heading, .project-panel-title, .gov-panel-title, .wf-panel-title {
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.models-panel-title p, .models-muted, .agent-panel p, .skill-muted,
+.project-muted, .gov-muted, .wf-muted {
+  color: #748075;
+  font-size: 10px;
+  line-height: 1.75;
+}
+.provider-card { margin-top: 10px; padding: 15px; }
+.provider-card-head strong { color: #2e3d32; font-size: 12px; }
+.provider-card-head small, .provider-key { color: #778277; font-size: 10px; line-height: 1.65; }
+.provider-actions { flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+.models-form, .agent-form, .skill-form, .project-form, .gov-form, .wf-form {
+  gap: 12px;
+}
+.models-form label, .agent-form label, .skill-form label, .project-form label,
+.gov-form label, .wf-form label {
+  color: #4e5d51;
+  font-size: 10px;
+  font-weight: 650;
+}
+.models-form input, .models-form select, .models-form textarea,
+.agent-form input, .agent-form select, .agent-form textarea,
+.skill-form input, .skill-form select, .skill-form textarea,
+.project-form input, .project-form select, .project-form textarea,
+.gov-form input, .gov-form select, .gov-form textarea,
+.wf-form input, .wf-form select, .wf-form textarea {
+  min-height: 39px;
+  padding: 9px 11px;
+  border: 1px solid #dce3d9;
+  border-radius: 8px;
+  color: #27342b;
+  background: #fff;
+  font-size: 11px;
+}
+.models-form button, .agent-form button, .skill-form button,
+.project-form button, .gov-form button, .wf-form button {
+  min-height: 38px;
+  border-radius: 8px;
+  font-size: 10px;
+}
+.models-stats, .models-usage-grid, .agent-metrics, .gov-tool-grid {
+  gap: 10px;
+}
+.models-stats > *, .models-usage-grid > *, .agent-metrics > *, .gov-tool-card {
+  border: 1px solid #e2e7df !important;
+  border-radius: 10px !important;
+  background: #f8f9f5 !important;
+}
+.models-table-wrap, .gov-table-wrap { overflow-x: auto; border: 1px solid #e2e7df; border-radius: 10px; }
+.models-table, .gov-table { width: 100%; border-collapse: collapse; color: #445247; font-size: 10px; }
+.models-table th, .gov-table th { color: #69766b; background: #f2f4ee; font-size: 9px; font-weight: 750; letter-spacing: .3px; }
+.models-table th, .models-table td, .gov-table th, .gov-table td { padding: 11px 12px; border-bottom: 1px solid #e8ece5; text-align: left; white-space: nowrap; }
+.agent-grid { grid-template-columns: minmax(270px, .75fr) minmax(0, 1.25fr); gap: 16px; align-items: start; }
+.agent-task-list { gap: 8px; }
+.agent-task-card { padding: 12px; border-radius: 9px; }
+.agent-task-card strong { color: #344238; font-size: 11px; }
+.agent-task-goal { color: #778277; font-size: 10px; line-height: 1.6; }
+.agent-actions { flex-wrap: wrap; gap: 8px; }
+.agent-timeline { padding-left: 18px; }
+.agent-timeline li { padding: 5px 0; color: #5d6b60; font-size: 10px; line-height: 1.7; }
+.agent-orchestration, .agent-verification-summary, .agent-plan,
+.agent-verification-findings, .agent-stage-reports {
+  border: 1px solid #e0e7dc !important;
+  border-radius: 10px !important;
+  background: #f8f9f5 !important;
+}
+.skill-grid { grid-template-columns: minmax(230px, .8fr) minmax(0, 1.2fr); gap: 16px; align-items: start; }
+.skill-search { width: 100%; min-height: 39px; padding: 0 11px; }
+.skill-list { gap: 8px; }
+.skill-card { padding: 13px; border-radius: 9px; }
+.skill-card strong { color: #344238; font-size: 11px; }
+.skill-card p { color: #778277; font-size: 10px; line-height: 1.65; }
+.skill-preview, .skill-preview-wrap { overflow: auto; border-radius: 9px; }
+.skill-detail pre, .skill-preview { font-size: 10px; line-height: 1.7; }
+.skill-builtin-grid { gap: 10px; }
+.project-layout { grid-template-columns: minmax(220px, .34fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.project-content-grid { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 14px; }
+.project-file-list { gap: 5px; }
+.project-file-list button { min-height: 34px; border-radius: 7px; font-size: 10px; }
+.project-code, .project-code pre, .project-diff { border-radius: 9px; font-size: 10px; line-height: 1.7; }
+.project-proposal, .project-revisions, .project-change-card { border: 1px solid #e2e7df !important; border-radius: 10px !important; background: #f8f9f5 !important; }
+.gov-tool-card { padding: 15px; }
+.gov-tool-card h3 { color: #35443a; font-size: 11px; }
+.gov-tool-card p { color: #778277; font-size: 10px; line-height: 1.65; }
+.gov-audit-list { gap: 8px; }
+.gov-audit-list > * { padding: 11px; border: 1px solid #e5e9e2; border-radius: 8px; background: #fafbf8; }
+.gov-member { padding: 11px 0; border-bottom: 1px solid #e8ece5; }
+.gov-member strong { color: #35443a; font-size: 11px; }
+.gov-member small { color: #778277; font-size: 9px; }
+.wf-layout { grid-template-columns: minmax(230px, .36fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.wf-card { padding: 15px; }
+.wf-card strong { color: #35443a; font-size: 11px; }
+.wf-run { border: 1px solid #e4e9e1 !important; border-radius: 9px !important; background: #fafbf8 !important; }
+.wf-run-body { color: #657267; font-size: 10px; line-height: 1.7; }
+.wf-graph-canvas { min-height: 320px; border: 1px solid #dfe6dc !important; border-radius: 11px !important; background-color: #f6f8f3 !important; background-image: radial-gradient(#cbd6c8 1px, transparent 1px) !important; background-size: 18px 18px !important; }
+.wf-graph-node { border: 1px solid #d6e1d4 !important; border-radius: 9px !important; background: #fffefa !important; box-shadow: 0 5px 15px rgb(32 42 35 / 7%) !important; }
+.wf-graph-node-head { color: #344238 !important; background: #edf3eb !important; }
+.wf-graph-callout { border: 1px solid #e0e7dc !important; border-radius: 9px !important; background: #f8f9f5 !important; }
+.models-error, .agent-error, .skill-error, .project-error, .gov-error, .wf-error {
+  border: 1px solid #e9ceca;
+  border-radius: 9px;
+  color: #963e37;
+  background: #fbefed;
+}
+.models-notice, .agent-notice, .skill-success, .project-notice, .gov-notice, .wf-notice, .wf-success {
+  border: 1px solid #d5e4d4;
+  border-radius: 9px;
+  color: #41664a;
+  background: #edf5ed;
+}
+@media(max-width: 1000px) {
+  .models-columns, .agent-grid, .skill-grid, .project-layout, .wf-layout { grid-template-columns: 1fr; }
+  .project-content-grid { grid-template-columns: 1fr; }
+}
+@media(max-width: 760px) {
+  .chat-layout { grid-template-columns: 1fr; }
+  .chat-history { position: static; }
+  .chat-messages { max-height: 55vh; padding: 13px; }
+  .chat-message { max-width: 96%; }
+  .models-tabs, .skill-tabs, .project-tabs { overflow-x: auto; flex-wrap: nowrap; }
+  .models-tabs button, .skill-tabs button, .project-tabs button { flex: 0 0 auto; }
+  .agent-grid, .skill-grid, .project-layout, .wf-layout { gap: 11px; }
+  .models-panel, .agent-panel, .skill-panel, .project-panel, .gov-panel, .wf-panel { padding: 14px; }
+}
