@@ -1,5 +1,20 @@
 # CURRENT HANDOFF — READ THIS FIRST
 
+Last updated: 2026-12-26 (UTC).
+
+## Latest progress — cross-workspace contrast and component polish
+
+- Owner confirmed the React preview opens, authenticates against the live Docker API, and reaches the workspace dashboard.
+- Owner shared a screen recording for visual review. The overview and primary navigation were judged directionally strong; the main reported visual defect was low-contrast text in large panels on Tools/Access, Settings and Workflows, plus inconsistent controls/forms.
+- Added a targeted shared-surface polish pass to `frontend/src/styles.css`: neutral light surfaces and readable foreground colors for governance, workflow, project review, agent orchestration and skill/code panels; consistent secondary/danger controls; improved form/table colors; and mobile layout safeguards.
+- This is an implementation change only. It has NOT yet been run through local visual review, typecheck, unit tests, Playwright, or GitHub CI. Do not claim the contrast issue is fully resolved until those checks and a fresh owner screenshot confirm it.
+- Next: run the full frontend verification suite and inspect the exact changed selectors against the rendered pages; fix any CSS collisions/regressions; then ask the owner to refresh the local React preview and review Tools, Settings and Workflows. Do not start another feature milestone before this polish pass is verified.
+- Keep the React app isolated from the legacy production entry point. No merge, deployment, or production cutover is authorized by this progress note.
+
+---
+
+# CURRENT HANDOFF — READ THIS FIRST
+
 Last verified: 2026-12-26 (UTC).
 
 ## Active milestone — EnvFix frontend design and usability overhaul
