@@ -494,3 +494,76 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+
+/* Overview: a calm introduction that explains the first useful actions. */
+.welcome-panel {
+  position: relative;
+  display: flex;
+  min-height: 220px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  overflow: hidden;
+  margin: 25px 0 18px;
+  padding: 30px 34px;
+  border: 1px solid #d8e2d5;
+  border-radius: 14px;
+  background: linear-gradient(112deg, #eaf1e8 0%, #f3f4ed 56%, #f5ece3 100%);
+}
+.welcome-copy { position: relative; z-index: 1; max-width: 610px; }
+.welcome-kicker { color: #657b68; font-size: 9px; font-weight: 800; letter-spacing: 1.5px; }
+.welcome-copy h2 {
+  max-width: 520px;
+  margin: 12px 0 9px;
+  color: #263b2e;
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: clamp(25px, 3vw, 34px);
+  font-weight: 500;
+  letter-spacing: -.9px;
+  line-height: 1.15;
+}
+.welcome-copy p { max-width: 520px; margin: 0; color: #627064; font-size: 12px; line-height: 1.8; }
+.welcome-orbit { position: relative; display: grid; width: 160px; height: 160px; flex: 0 0 160px; place-items: center; border: 1px solid #b8cbb8; border-radius: 50%; }
+.welcome-orbit::before, .welcome-orbit::after { position: absolute; border: 1px solid #c4d3c1; border-radius: 50%; content: ""; }
+.welcome-orbit::before { inset: 15px; }
+.welcome-orbit::after { inset: 31px; border-color: #d3c5b5; }
+.orbit-core { z-index: 1; display: grid; width: 47px; height: 47px; place-items: center; border: 1px solid #294f39; border-radius: 15px; color: #fffefa; background: #315d46; box-shadow: 0 7px 18px #315d462e; font-size: 22px; font-weight: 800; }
+.welcome-orbit i, .welcome-orbit b, .welcome-orbit em { position: absolute; z-index: 2; display: block; width: 9px; height: 9px; border: 2px solid #f4f5ee; border-radius: 50%; background: #64856a; box-shadow: 0 0 0 1px #a9bea9; }
+.welcome-orbit i { top: 18px; left: 42px; }
+.welcome-orbit b { right: 13px; bottom: 49px; background: #b77a58; box-shadow: 0 0 0 1px #d8b6a1; }
+.welcome-orbit em { bottom: 22px; left: 49px; width: 7px; height: 7px; }
+.quick-start-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 36px; }
+.quick-start-card {
+  display: grid;
+  min-height: 190px;
+  align-content: start;
+  justify-items: start;
+  padding: 18px;
+  border: 1px solid #e1e6dd;
+  border-radius: 12px;
+  background: #fffefa;
+  box-shadow: var(--shadow-soft);
+  transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+.quick-start-card:hover { border-color: #c2d3c1; box-shadow: var(--shadow-card); transform: translateY(-2px); }
+.quick-start-icon { display: grid; width: 34px; height: 34px; place-items: center; margin-bottom: 15px; border: 1px solid #d6e2d4; border-radius: 10px; color: #315d46; background: #edf3eb; font-size: 18px; }
+.quick-start-step { color: #899489; font-size: 8px; font-weight: 800; letter-spacing: 1.2px; }
+.quick-start-card strong { margin-top: 7px; color: #2a392f; font-size: 13px; font-weight: 680; }
+.quick-start-card small { margin-top: 6px; color: #748075; font-size: 10px; line-height: 1.65; }
+.quick-start-link { margin-top: auto; padding-top: 13px; color: #315d46; font-size: 10px; font-weight: 750; }
+.overview-summary-heading { margin-top: 6px; }
+.nav-icon { display: grid; width: 18px; flex: 0 0 18px; place-items: center; color: #879287; font-size: 15px; line-height: 1; }
+.nav-link.active .nav-icon { color: #315d46; }
+.nav-link:hover .nav-icon { color: #315d46; }
+@media(max-width: 980px) {
+  .welcome-panel { min-height: 190px; padding: 25px; }
+  .welcome-orbit { width: 130px; height: 130px; flex-basis: 130px; }
+  .quick-start-grid { grid-template-columns: 1fr; }
+  .quick-start-card { min-height: 0; }
+}
+@media(max-width: 620px) {
+  .welcome-panel { min-height: 0; padding: 23px 20px; }
+  .welcome-orbit { display: none; }
+  .quick-start-grid { gap: 9px; margin-bottom: 28px; }
+}
