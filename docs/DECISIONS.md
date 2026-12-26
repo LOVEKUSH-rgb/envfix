@@ -364,3 +364,19 @@ Update this file when a durable decision changes.
 - The public API origin may be supplied as the Vite build-time variable `VITE_ENVFIX_API_BASE`. It is configuration, not a credential. Provider keys, session tokens, signing secrets and database credentials must never be placed in frontend build variables.
 - A frontend-only preview is not a functional production release. Authenticated workspace journeys require a deployed HTTPS API with explicit CORS allowlisting for the preview origin.
 - Do not share a preview URL until the deployment exists and its returned URL and basic page load have been verified.
+
+
+## 2026-12-26 — EnvFix frontend visual identity and usability direction
+
+**Decision:** Redesign the React workspace as a coherent, approachable developer product instead of polishing the existing generic dark dashboard.
+
+**Design principles**
+- Explain product concepts in plain language. Each route must make its purpose and next useful action apparent.
+- Use page-specific information architecture; do not force Chat, Models, Skills, Agents, Projects, Tools, Evaluations, Settings and Workflows into one repeated card template.
+- Prefer warm, restrained surfaces, readable typography, clear hierarchy, deliberate whitespace and accessible contrast.
+- Use motion sparingly and respect reduced-motion preferences. Keep the interface responsive and usable without animation.
+- Introduce Three.js / React Three Fiber only for a purposeful interactive experience that adds understanding, with a lightweight fallback and no performance penalty to core workflows.
+- Preserve existing APIs, authorization checks, credential handling, and feature behavior during visual refactoring.
+- Keep the React app isolated from the legacy production entry until the complete product is tested and the owner explicitly approves cutover.
+
+**Acceptance:** All ten routes reviewed at desktop and mobile widths; onboarding and primary actions understandable to a first-time user; no regression in typecheck, unit tests, build, browser tests, or backend-connected flows; owner visually accepts the result. A successful build or mocked browser suite alone does not count as visual acceptance.
