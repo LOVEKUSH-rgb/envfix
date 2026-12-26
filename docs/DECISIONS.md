@@ -380,3 +380,10 @@ Update this file when a durable decision changes.
 - Keep the React app isolated from the legacy production entry until the complete product is tested and the owner explicitly approves cutover.
 
 **Acceptance:** All ten routes reviewed at desktop and mobile widths; onboarding and primary actions understandable to a first-time user; no regression in typecheck, unit tests, build, browser tests, or backend-connected flows; owner visually accepts the result. A successful build or mocked browser suite alone does not count as visual acceptance.
+
+
+## React frontend visual system (2026-12-26)
+
+- The isolated React frontend uses a shared, warm-neutral, editorial visual system in `frontend/src/design-system.css`, imported after the legacy feature stylesheet. Keep the existing feature styles as a compatibility layer while the new shared layer normalizes shell, typography, surfaces, controls, status feedback, and responsive behavior.
+- The visual system must not alter backend authorization, workspace scoping, provider-secret handling, or model execution policy. UI status and pricing copy must remain grounded in server-returned data.
+- Prefer CSS and existing browser primitives over adding animation/3D dependencies without a clear interaction benefit. Honor keyboard focus, reduced motion, and narrow-screen usability.

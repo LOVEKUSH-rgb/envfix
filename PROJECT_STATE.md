@@ -2,14 +2,17 @@
 
 Last updated: 2026-12-26 (UTC).
 
-## Latest progress — cross-workspace contrast and component polish
+## Active milestone — complete React frontend redesign
 
-- Owner confirmed the React preview opens, authenticates against the live Docker API, and reaches the workspace dashboard.
-- Owner shared a screen recording for visual review. The overview and primary navigation were judged directionally strong; the main reported visual defect was low-contrast text in large panels on Tools/Access, Settings and Workflows, plus inconsistent controls/forms.
-- Added a targeted shared-surface polish pass to `frontend/src/styles.css`: neutral light surfaces and readable foreground colors for governance, workflow, project review, agent orchestration and skill/code panels; consistent secondary/danger controls; improved form/table colors; and mobile layout safeguards.
-- This is an implementation change only. It has NOT yet been run through local visual review, typecheck, unit tests, Playwright, or GitHub CI. Do not claim the contrast issue is fully resolved until those checks and a fresh owner screenshot confirm it.
-- Next: run the full frontend verification suite and inspect the exact changed selectors against the rendered pages; fix any CSS collisions/regressions; then ask the owner to refresh the local React preview and review Tools, Settings and Workflows. Do not start another feature milestone before this polish pass is verified.
-- Keep the React app isolated from the legacy production entry point. No merge, deployment, or production cutover is authorized by this progress note.
+- Owner explicitly approved completing the entire frontend before any further page-by-page visual review. Do not interrupt implementation with incremental screenshot requests; request one comprehensive review only after all ten routes and shared experiences have received the complete design pass.
+- Active feature branch: `feat/envfix-frontend-redesign`; base branch remains `main`. Latest known remote head before this design-system pass: `3189d55a932a282ddce9e4943ba27597be365ad7`.
+- Preserve all ten routes, existing backend API contracts, workspace/role authorization, authentication/session behavior, provider-secret handling, and the legacy `envfix-web` production entry point.
+- Design direction remains warm, natural, restrained and editorial: clear page hierarchy, page-specific task layouts, readable surfaces, consistent controls, helpful empty/loading/error/success states, responsive behavior, keyboard accessibility and reduced-motion support.
+- Implemented in this pass: introduced `frontend/src/design-system.css` as a cohesive shared visual layer covering the workspace shell, overview/onboarding, authentication, Chat, Models, Skills, Agents, Projects, Tools & Access, Evaluations, Workspace Settings, Workflows, graph editor, forms, tables, notices, status states and mobile breakpoints. Imported it after the existing styles in `frontend/src/main.tsx`; the legacy stylesheet and feature behavior remain intact.
+- The design-system addition is not yet locally typechecked/built/tested, browser-tested, visually reviewed, or CI-verified. Previous local baseline before this addition was: production build passed, 74/74 unit tests passed, and 27/27 Playwright tests passed. Those results do not validate the new stylesheet.
+- Remaining work in this milestone: inspect the complete component markup against the new design layer; close any missing selectors/layout issues; improve shared shell/onboarding and page-specific information hierarchy where needed; review all ten routes as one cohesive product; add regression coverage where meaningful; run typecheck, unit tests, production build and Playwright; fix failures; update this handoff and design decisions; then open one substantial draft PR.
+- Do not ask the owner to inspect individual pages during implementation. Once all work is complete and automated checks pass, ask for one comprehensive review of the whole frontend.
+- Keep local Windows/Docker and production release testing separate from this visual milestone. Do not deploy, merge, or switch production entry points without the owner's explicit approval.
 
 ---
 

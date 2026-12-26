@@ -12,6 +12,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 
 ## Frontend modernization
 
+- [ ] Complete the full React workspace visual redesign across all ten routes, including shared shell/auth/onboarding, page-specific layouts, consistent forms/tables/status states, responsive behavior, accessibility and a single comprehensive owner review. Keep the legacy production entry point unchanged.
+
 - [ ] Publish an isolated React preview without changing the legacy production entry point; configure the frontend API origin only through a public HTTPS build-time value, and verify the hosted preview before sharing its URL.
 
 - [x] Establish an isolated React + TypeScript + Vite workspace with a typed ten-route catalog, responsive shell preview, unit tests, and Node 22 CI build.
