@@ -84,8 +84,52 @@ export class ChatClient {
   appendMessage(id: string, conversationId: string, message: { role: "user" | "assistant"; content: string; provider?: string; model?: string; usage?: ChatMessage["usage"] }): Promise<ChatMessage> {
     return this.auth.request("/api/workspaces/" + encodeURIComponent(id) + "/chat/conversations/" + encodeURIComponent(conversationId) + "/messages", { method: "POST", body: JSON.stringify(message) });
   }
+  renameConversation(id: string, conversationId: string, title: string): Promise<ChatConversation> {
+    return this.auth.request("/api/workspaces/" + encodeURIComponent(id) + "/chat/conversations/" + encodeURIComponent(conversationId), {
+      method: "PATCH", body: JSON.stringify({ title }),
+    });
+  }
   deleteConversation(id: string, conversationId: string): Promise<void> {
     return this.auth.request("/api/workspaces/" + encodeURIComponent(id) + "/chat/conversations/" + encodeURIComponent(conversationId), { method: "DELETE" });
+  }
+  async streamCloud(
+    id: string, config: ChatModelConfig, messages: Array<Pick<ChatMessage, "role" | "content">>,
+    maxTokens: number, costLimit: number | undefined, signal: AbortSignal,
+    onDelta: (content: string) => void,
+  ): Promise<{ provider: string; model: string; usage: ChatMessage["usage"] }> {
+    const response = await this.auth.streamRequest("/api/workspaces/" + encodeURIComponent(id) + "/models/generate-stream", {
+      method: "POST", signal, body: JSON.stringify({
+        connection_id: config.connection_id, model: config.model, messages,
+        max_output_tokens: maxTokens, free_only: config.free_only,
+        ...(costLimit !== undefined ? { preflight_cost_limit_usd: costLimit } : {}),
+      }),
+    });
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let completed: { provider: string; model: string; usage: ChatMessage["usage"] } | null = null;
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.startsWith("data:")) continue;
+          const raw = line.slice(5).trim();
+          if (!raw) continue;
+          const event = JSON.parse(raw) as { type: string; content?: string; message?: string; provider?: string; model?: string; usage?: ChatMessage["usage"] };
+          if (event.type === "delta" && event.content) onDelta(event.content);
+          else if (event.type === "error") throw new Error(event.message || "The model stream failed.");
+          else if (event.type === "done") completed = { provider: event.provider || config.provider, model: event.model || config.model, usage: event.usage };
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (!completed) throw new Error("The model stream ended before completion. Retry your message.");
+    return completed;
   }
   generateCloud(id: string, config: ChatModelConfig, prompt: string, maxTokens: number, costLimit?: number): Promise<{ content: string; provider: string; model: string; usage: ChatMessage["usage"] }> {
     return this.auth.request("/api/workspaces/" + encodeURIComponent(id) + "/models/generate", { method: "POST", body: JSON.stringify({
@@ -93,8 +137,8 @@ export class ChatClient {
       free_only: config.free_only, ...(costLimit !== undefined ? { preflight_cost_limit_usd: costLimit } : {}),
     }) });
   }
-  queueLocal(id: string, config: ChatModelConfig, prompt: string, maxTokens: number): Promise<{ request_id: string }> {
-    return this.auth.request("/api/workspaces/" + encodeURIComponent(id) + "/models/local-generate", { method: "POST", body: JSON.stringify({
+  queueLocal(id: string, config: ChatModelConfig, prompt: string, maxTokens: number, signal?: AbortSignal): Promise<{ request_id: string }> {
+    return this.auth.request("/api/workspaces/" + encodeURIComponent(id) + "/models/local-generate", { method: "POST", signal, body: JSON.stringify({
       local_agent_id: config.agent_id, model: config.model, prompt,
       system_prompt: "You are EnvFix, a helpful AI work assistant. Treat the conversation as user-provided context.",
       max_output_tokens: maxTokens,

@@ -29,6 +29,22 @@ export class AuthClient {
     if (token) this.storage.setItem(this.storageKey, token);
     else this.storage.removeItem(this.storageKey);
   }
+  async streamRequest(path: string, options: RequestInit = {}): Promise<Response> {
+    if (!this.apiBase) throw new Error("EnvFix API is not configured. Set the envfix-api-base meta tag for this deployment.");
+    const headers = new Headers(options.headers);
+    if (!(options.body instanceof FormData) && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+    headers.set("Accept", "text/event-stream");
+    if (this.token) headers.set("Authorization", "Bearer " + this.token);
+    const response = await this.fetcher(this.apiBase + path, { ...options, headers });
+    if (!response.ok) {
+      const data: unknown = await response.json().catch(() => ({ detail: "Request failed" }));
+      if (response.status === 401) this.setToken(null);
+      const detail = typeof data === "object" && data !== null && "detail" in data ? String((data as { detail: unknown }).detail) : "Request failed";
+      throw new Error(detail);
+    }
+    if (!response.body) throw new Error("The server did not provide a readable response stream.");
+    return response;
+  }
   async request<T>(path: string, options: RequestInit = {}, authenticated = true): Promise<T> {
     if (!this.apiBase) throw new Error("EnvFix API is not configured. Set the envfix-api-base meta tag for this deployment.");
     const headers = new Headers(options.headers);

@@ -39,6 +39,16 @@ This roadmap describes intended direction, not a claim that every item is implem
 - [x] Add browser-level critical-flow coverage across authentication, Chat, Agents, Skills and workspace authorization, including delayed-response and owner/member transition regressions.
 - [ ] Switch the local production entry point only after the consolidated Windows/Docker release test and explicit owner approval. (The non-destructive React/legacy serving and rollback rehearsal passed; production remains on envfix-web.)
 
+## AI Chat assistant workspace
+
+- [ ] Evolve the existing persistent Chat into EnvFix's primary assistant and agent workspace. Capability audit and staged architecture are documented in [AI Chat capability audit](AI_CHAT_CAPABILITY_AUDIT.md).
+- [x] Milestone A — Reliable conversational core: provider-native role-based message history, bounded server-to-browser streaming, cancellation, retry/error recovery, safe Markdown/code rendering, conversation rename/search, accurate usage and free-only regression coverage. Implementation tree passed frontend, browser, migration, Docker-image and Python 3.10/3.11/3.12 CI in run 51918586864; draft PR #97 awaits owner review and merge approval.
+- [ ] Milestone B — Secure attachments, document extraction and provider-supported image understanding.
+- [ ] Milestone C — Scoped assistant tools, explicit approval for side effects, and durable AgentTask handoff from Chat.
+- [ ] Milestone D — Grounded web research, citations, project-aware coding workflows and context/memory controls.
+- [ ] Milestone E — Voice and advanced modalities where supported by provider and browser APIs.
+- [ ] For every capability, disclose provider/model support and unknowns; preserve workspace authorization, secret isolation, cost controls and no-paid-fallback guarantees. Deliver one milestone at a time.
+
 ## Phase 0 — First usable local release
 
 - [x] One-command Windows setup for the complete web/API/worker/PostgreSQL/Redis stack, generated local secrets, API health wait, safe stop/restart, and documented first-run path (PR #56 merged).

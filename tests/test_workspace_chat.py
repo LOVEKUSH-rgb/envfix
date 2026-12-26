@@ -121,3 +121,15 @@ def test_chat_message_rejects_blank_content(client):
         headers=headers, json={"role": "user", "content": "   "},
     )
     assert response.status_code == 422
+
+
+def test_conversation_can_be_renamed_and_other_users_cannot_rename_it(client):
+    workspace_id, owner_headers = register(client, "chat-rename-owner@example.com", "Rename Space")
+    _, outsider_headers = register(client, "chat-rename-outsider@example.com", "Other Space")
+    conversation = create_conversation(client, workspace_id, owner_headers)
+    url = f"/api/workspaces/{workspace_id}/chat/conversations/{conversation['id']}"
+    renamed = client.patch(url, headers=owner_headers, json={"title": "  API design notes  "})
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["title"] == "API design notes"
+    assert client.patch(url, headers=owner_headers, json={"title": "  "}).status_code == 422
+    assert client.patch(url, headers=outsider_headers, json={"title": "Private title"}).status_code == 404

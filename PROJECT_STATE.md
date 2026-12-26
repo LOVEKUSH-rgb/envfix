@@ -1,3 +1,24 @@
+# CURRENT HANDOFF — EnvFix AI Chat assistant workspace
+
+Last verified: 2026-12-26 (UTC).
+
+## Active milestone — Chat milestone A: Reliable conversational core
+
+- Repository: https://github.com/LOVEKUSH-rgb/envfix
+- Base: main at 394bbc289e7d3f60cd4009d551713c74c49c7cd9; PR #96 is merged and its post-merge CI passed.
+- Working branch: feat/ai-chat-agent-workspace.
+- Draft PR: https://github.com/LOVEKUSH-rgb/envfix/pull/97. Do not merge without explicit owner approval.
+- Product objective: make EnvFix Chat the primary assistant and agent workspace, with premium-assistant-class capabilities where supported, while preserving multi-provider/local model access, free-only safety, usage visibility, skills, projects, scoped tools, durable agents and approvals.
+- Capability audit and architecture guardrails: docs/AI_CHAT_CAPABILITY_AUDIT.md.
+- Milestone A implementation includes provider-native role-based history, authenticated SSE streaming for OpenAI/Groq/OpenRouter/Anthropic/Gemini, Stop/cancel, partial-answer persistence, one-click retry without duplicating user turns, safe Markdown/code rendering, code copy, conversation search/rename, usage accounting and no-paid-fallback enforcement.
+- Local Ollama retains its existing paired-device queue/poll contract. Stop cancels browser polling; work already accepted by the local device may continue.
+- CI verification on the implementation tree: frontend typecheck/build, browser smoke tests, database migrations, Docker backend image build, and 475 backend tests on each of Python 3.10, 3.11 and 3.12 all passed in run 51918586864. The branch history is being consolidated without changing the implementation tree; rerun CI on the consolidated PR head before requesting merge.
+- Deferred to separate milestones: secure file attachments/document extraction and vision; scoped assistant tools/approval and durable-agent handoff; grounded web research/citations and project-aware coding; voice and additional modalities.
+- Keep deployment and production cutover deferred. The backend is not deployed. Do not treat a frontend preview as full-stack production.
+- Distinguish implementation, automated tests, CI-passed, merged, deployed and manually end-to-end-tested. The owner has deferred consolidated local Docker/manual testing until later release validation.
+
+---
+
 ## Latest progress — page-specific frontend refinement
 
 - Added a second cohesive visual pass in `frontend/src/design-system.css` for the actual component families used across Models, Skills, Agents, Projects, Tools & Access, Evaluations, Workspace Settings and Workflows. This fills gaps left by the shared foundation: model usage/catalog and pricing summaries, built-in skill cards and event history, agent orchestration/verifier reports and task history, project search/file/revision/review surfaces, governance risk/check states, workflow run/schedule/webhook cards and graph editor controls.
