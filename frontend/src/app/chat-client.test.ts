@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { AuthClient, type FetchLike } from "./auth-client";
-import { ChatClient, buildConversationPrompt, chatModelOptions, formatChatUsage, modelValue, pollLocalInference, type ChatMessage, type ModelCatalogItem } from "./chat-client";
+import { ChatClient, buildConversationPrompt, chatModelOptions, formatChatUsage, modelValue, pollLocalInference, supportsVisionModel, type ChatMessage, type ModelCatalogItem } from "./chat-client";
 const catalog: ModelCatalogItem[] = [
  {provider:"openrouter",connection_id:"or",connection_label:"OpenRouter",model_id:"gemma:free",name:"Gemma",availability:"connected",pricing_status:"verified_zero_price",free_tier_status:"verified_zero_price_free_variant"},
  {provider:"openrouter",connection_id:"or",connection_label:"OpenRouter",model_id:"openrouter/free",name:"Free router",availability:"connected",pricing_status:"verified_zero_price",free_tier_status:"provider_managed_free_router"},
@@ -116,5 +116,30 @@ describe("streaming chat transport", () => {
   await expect(api.streamCloud("42",{source:"cloud",connection_id:"conn-1",provider:"openai",model:"gpt-test",free_only:false},[
    {role:"user",content:"Hi"}
   ],512,undefined,new AbortController().signal,()=>undefined)).rejects.toThrow("Rate limit reached");
+ });
+
+ it("sends only explicitly selected conversation attachments with the cloud stream", async () => {
+  const storage={value:"session-token",getItem(){return this.value},setItem(_k:string,v:string){this.value=v},removeItem(){this.value=""}};
+  const encoder=new TextEncoder();
+  const body=new ReadableStream<Uint8Array>({start(controller){
+   controller.enqueue(encoder.encode('data: {"type":"delta","content":"Read"}\n\n'));
+   controller.enqueue(encoder.encode('data: {"type":"done","provider":"openai","model":"gpt-test","usage":{"total_tokens":8}}\n\n'));
+   controller.close();
+  }});
+  const fetcher=vi.fn<FetchLike>().mockResolvedValue(new Response(body,{status:200,headers:{"Content-Type":"text/event-stream"}}));
+  const api=new ChatClient(new AuthClient("https://api.example.com",storage,fetcher));
+  await api.streamCloud("42",{source:"cloud",connection_id:"conn-1",provider:"openai",model:"gpt-test",free_only:false},[
+   {role:"user",content:"Summarize this"}
+  ],512,undefined,new AbortController().signal,()=>undefined,"conversation-1",["attachment-1"]);
+  expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toMatchObject({
+   conversation_id:"conversation-1", attachment_ids:["attachment-1"]
+  });
+ });
+
+ it("confirms vision only for exact allowlisted provider/model pairs", () => {
+  expect(supportsVisionModel({source:"cloud",provider:"openai",model:"gpt-4o",connection_id:"c",free_only:false})).toBe(true);
+  expect(supportsVisionModel({source:"cloud",provider:"openai",model:"gpt-3.5-turbo",connection_id:"c",free_only:false})).toBe(false);
+  expect(supportsVisionModel({source:"local",provider:"ollama",model:"llava",agent_id:"a",free_only:false})).toBe(false);
+  expect(supportsVisionModel(null)).toBe(false);
  });
 });

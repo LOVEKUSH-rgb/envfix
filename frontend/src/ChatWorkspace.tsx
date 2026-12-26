@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { AuthClient } from "./app/auth-client";
-import { ChatClient, buildConversationPrompt, chatModelOptions, configForConversation, formatChatUsage, modelValue, pollLocalInference, type ChatConversation, type ChatMessage, type ChatModelOption, type ModelCatalogItem } from "./app/chat-client";
+import { ChatClient, buildConversationPrompt, chatModelOptions, configForConversation, formatChatUsage, modelValue, pollLocalInference, supportsVisionModel, type ChatAttachment, type ChatConversation, type ChatMessage, type ChatModelOption, type ModelCatalogItem } from "./app/chat-client";
 interface Props { auth: AuthClient; workspaceId: string }
 
 function inlineContent(value: string, prefix: string): ReactNode[] {
@@ -81,11 +81,16 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
   const [searchQuery, setSearchQuery] = useState("");
   const [streamingContent, setStreamingContent] = useState("");
   const [failedMessage, setFailedMessage] = useState<ChatMessage | null>(null);
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [selectedAttachmentIds, setSelectedAttachmentIds] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
   const alive = useRef(true);
   const controller = useRef<AbortController | null>(null);
   const workspaceEpoch = useRef(0);
   const workspaceRef = useRef(workspaceId);
+  const activeConversationRef = useRef<string | null>(null);
   workspaceRef.current = workspaceId;
+  activeConversationRef.current = activeConversation?.id || null;
   const isCurrent = (scope: string, epoch: number) => alive.current && workspaceRef.current === scope && workspaceEpoch.current === epoch;
   const selectedConfig = options.find((option) => option.value === selectedModel)?.config || null;
 
@@ -93,7 +98,7 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
     const scope = workspaceId, epoch = ++workspaceEpoch.current;
     const abort = new AbortController(); alive.current = true;
     setModels([]); setOptions([]); setSelectedModel(""); setFreeOnly(false);
-    setConversations([]); setActiveConversation(null); setMessages([]); setDraft(""); setFailedMessage(null); setStreamingContent("");
+    setConversations([]); setActiveConversation(null); setMessages([]); setDraft(""); setFailedMessage(null); setStreamingContent(""); setAttachments([]); setSelectedAttachmentIds([]);
     setWarnings([]); setBusy(false); setStatus("Loading your models and conversations…");
     void (async () => {
       try {
@@ -144,7 +149,10 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
     try {
       const row = await api.getConversation(scope, id);
       if (!isCurrent(scope, epoch)) return;
-      setActiveConversation(row); setMessages(row.messages || []); setFailedMessage(null);
+      setActiveConversation(row); setMessages(row.messages || []); setFailedMessage(null); setAttachments([]); setSelectedAttachmentIds([]);
+      const attached = await api.listAttachments(scope, row.id);
+      if (!isCurrent(scope, epoch)) return;
+      setAttachments(attached.items || []); setSelectedAttachmentIds([]);
       const config = configForConversation(row), next = chatModelOptions(models, config.free_only);
       const match = next.find((o) => o.value === modelValue(config));
       if (match) {
@@ -164,7 +172,7 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
     try {
       const row = await api.createConversation(scope, selectedConfig);
       if (!isCurrent(scope, epoch)) return;
-      setActiveConversation(row); setMessages(row.messages || []); setFailedMessage(null);
+      setActiveConversation(row); setMessages(row.messages || []); setFailedMessage(null); setAttachments([]); setSelectedAttachmentIds([]);
       setConversations((current) => [row, ...current.filter((item) => item.id !== row.id)]);
       setStatus("New conversation created. Your messages will be saved automatically.");
     } catch (error) { if (isCurrent(scope, epoch)) setStatus(error instanceof Error ? error.message : "Could not create conversation."); }
@@ -192,10 +200,45 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
       await api.deleteConversation(scope, row.id);
       if (!isCurrent(scope, epoch)) return;
       setConversations((current) => current.filter((item) => item.id !== row.id));
-      if (activeConversation?.id === row.id) { setActiveConversation(null); setMessages([]); setFailedMessage(null); }
+      if (activeConversation?.id === row.id) { setActiveConversation(null); setMessages([]); setFailedMessage(null); setAttachments([]); setSelectedAttachmentIds([]); }
       setStatus("Conversation deleted.");
     } catch (error) { if (isCurrent(scope, epoch)) setStatus(error instanceof Error ? error.message : "Could not delete conversation."); }
     finally { if (isCurrent(scope, epoch)) setBusy(false); }
+  }
+
+  async function handleAttachmentFiles(files: FileList | null) {
+    if (!files?.length || !activeConversation || !selectedConfig || selectedConfig.source !== "cloud" || busy || uploading) return;
+    const targetWorkspace = workspaceId;
+    const targetConversation = activeConversation.id;
+    setUploading(true);
+    try {
+      const uploaded: ChatAttachment[] = [];
+      for (const file of Array.from(files)) {
+        const item = await api.uploadAttachment(targetWorkspace, targetConversation, file);
+        uploaded.push(item);
+        if (workspaceRef.current === targetWorkspace && activeConversationRef.current === targetConversation) {
+          setAttachments((current) => [...current, item]);
+        }
+      }
+      if (workspaceRef.current === targetWorkspace && activeConversationRef.current === targetConversation) {
+        setStatus(uploaded.length + " attachment(s) uploaded. Select which documents to include with your next message.");
+      }
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "Attachment upload failed.";
+      if (workspaceRef.current === targetWorkspace && activeConversationRef.current === targetConversation) {
+        setStatus(detail);
+      }
+    } finally { setUploading(false); }
+  }
+
+  async function removeAttachment(item: ChatAttachment) {
+    if (!activeConversation || busy) return;
+    try {
+      await api.deleteAttachment(workspaceId, activeConversation.id, item.id);
+      setAttachments((current) => current.filter((file) => file.id !== item.id));
+      setSelectedAttachmentIds((current) => current.filter((id) => id !== item.id));
+      setStatus("Attachment deleted.");
+    } catch (error) { setStatus(error instanceof Error ? error.message : "Could not delete attachment."); }
   }
 
   async function sendMessage(event?: FormEvent<HTMLFormElement>, retryMessage?: ChatMessage) {
@@ -247,9 +290,14 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
       setStatus(selectedConfig.source === "cloud" ? "Connecting to model…" : "Waiting for your local Ollama device…");
       let result: { content: string; provider: string; model: string; usage: ChatMessage["usage"] };
       if (selectedConfig.source === "cloud") {
+        const included = selectedAttachmentIds.filter((id) => {
+          const item = attachments.find((candidate) => candidate.id === id);
+          return Boolean(item && (item.extraction_status === "ready"
+            || (item.mime_type.startsWith("image/") && supportsVisionModel(selectedConfig))));
+        });
         const streamed = await api.streamCloud(scope, selectedConfig, cloudHistory, Math.min(Math.max(1, maxTokens), 8192), limit, signal, (delta) => {
           partialContent += delta; setStreamingContent(partialContent); setStatus("Generating response…");
-        });
+        }, row.id, included);
         result = { content: partialContent, provider: streamed.provider, model: streamed.model, usage: streamed.usage };
       } else {
         const queued = await api.queueLocal(scope, selectedConfig, localPrompt, Math.min(Math.max(1, maxTokens), 4096), signal);
@@ -261,6 +309,7 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
       if (!isCurrent(scope, epoch)) return;
       setMessages((current) => [...current, assistant]);
       setFailedMessage(null);
+      setSelectedAttachmentIds([]);
       setConversations((current) => current.map((item) => item.id === row.id
         ? { ...item, last_message: result.content.slice(0, 180), message_count: item.message_count + 1 }
         : item));
@@ -299,7 +348,7 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
       <label className="chat-toggle"><input type="checkbox" checked={freeOnly} onChange={(e) => updateModelOptions(e.target.checked)} disabled={busy || Boolean(activeConversation)} /> Free-only mode — OpenRouter only, no paid fallback</label>
       <button type="button" className="chat-secondary" onClick={() => void newConversation()} disabled={busy || !selectedConfig}>New conversation</button>
     </div>
-    {activeConversation && <div className="chat-pinned"><span>Conversation model: {activeConversation.model}</span><button type="button" onClick={() => { setActiveConversation(null); setMessages([]); setFailedMessage(null); setStatus("Choose a model and start another conversation."); }} disabled={busy}>Start another</button></div>}
+    {activeConversation && <div className="chat-pinned"><span>Conversation model: {activeConversation.model}</span><button type="button" onClick={() => { setActiveConversation(null); setMessages([]); setFailedMessage(null); setAttachments([]); setSelectedAttachmentIds([]); setStatus("Choose a model and start another conversation."); }} disabled={busy}>Start another</button></div>}
     {warnings.length > 0 && <div className="chat-warning"><strong>Some provider catalogs could not be refreshed.</strong>{warnings.map((w) => <p key={w}>{w}</p>)}</div>}
     <p className="chat-status" role="status" aria-live="polite">{status}</p>
     <div className="chat-layout">
@@ -317,6 +366,23 @@ export default function ChatWorkspace({ auth, workspaceId }: Props) {
           {m.role === "assistant" && m.usage && <small>{formatChatUsage(m.usage, m.provider || undefined)}</small>}
         </article>)}{busy && selectedConfig?.source === "cloud" && <article className="chat-message assistant streaming"><div className="chat-message-heading">EnvFix · {selectedConfig.provider}</div>{streamingContent ? <RichMessage content={streamingContent} /> : <p className="chat-thinking">Thinking…</p>}</article>}</div>
         <form className="chat-compose" onSubmit={sendMessage}>
+          {activeConversation && <div className="chat-attachments" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void handleAttachmentFiles(e.dataTransfer.files); }}>
+            <label>Attach files or drop them here (PDF, DOCX, TXT, MD, CSV, JPEG, PNG, WebP)
+              <input type="file" multiple accept=".pdf,.docx,.txt,.md,.csv,.jpg,.jpeg,.png,.webp" onChange={(e) => { void handleAttachmentFiles(e.target.files); e.currentTarget.value = ""; }} disabled={busy || uploading || selectedConfig?.source !== "cloud"} />
+            </label>
+            {uploading && <p className="chat-muted">Uploading and extracting files…</p>}
+            {attachments.map((item) => <article className="chat-attachment" key={item.id}>
+              <label><input type="checkbox" checked={selectedAttachmentIds.includes(item.id)} disabled={busy || (item.extraction_status !== "ready" && !(item.mime_type.startsWith("image/") && supportsVisionModel(selectedConfig)))} onChange={(e) => setSelectedAttachmentIds((current) => {
+                if (!e.target.checked) return current.filter((id) => id !== item.id);
+                if (current.length >= 5) { setStatus("A message can include at most five attachments."); return current; }
+                return [...current, item.id];
+              })} /> <strong>{item.name}</strong> · {Math.ceil(item.size / 1024)} KB</label>
+              <span>{item.mime_type} · {item.extraction_status === "ready" ? "Document ready" : item.mime_type.startsWith("image/") ? (supportsVisionModel(selectedConfig) ? "Image ready for this vision model" : "Image saved · this model's vision support is not confirmed") : item.extraction_status}</span>
+              {item.preview && <details><summary>Preview extracted text</summary><pre>{item.preview}</pre></details>}
+              <button type="button" className="chat-rename" onClick={() => void removeAttachment(item)} disabled={busy}>Remove</button>
+            </article>)}
+            {selectedConfig?.source === "local" && <p className="chat-muted">Attachments are currently available for cloud chat only. Local Ollama remains text-only.</p>}
+          </div>}
           <label htmlFor="chat-draft">Message</label><textarea id="chat-draft" rows={4} maxLength={16000} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Ask a question, work through an idea, or continue a project…" disabled={busy || !selectedConfig} />
           <div className="chat-compose-options">
             {failedMessage && !busy && <button type="button" className="chat-secondary" onClick={() => void sendMessage(undefined, failedMessage)}>Retry last message</button>}

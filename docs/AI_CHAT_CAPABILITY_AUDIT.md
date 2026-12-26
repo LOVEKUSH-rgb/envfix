@@ -113,3 +113,30 @@ Final core refinements:
 
 
 The milestone is intentionally limited to the reliable conversational core. File uploads, multimodal inputs, web research, tools/approval, durable-agent handoff and voice remain separate future milestones.
+
+## Milestone A completion — 2026-12-26
+
+PR #97 was merged to main as `35d872c2b28ec83d1861d88c90fbffca8c6a6972`. Post-merge Tests workflow run 51919638265 passed. The reliable conversational core is complete and milestone B is now active.
+
+## Milestone B — Files and multimodal inputs (active)
+
+Implementation branch: `feat/chat-file-attachments-multimodal`, based on the merged milestone-A main commit.
+
+Acceptance boundaries:
+- Authenticated, workspace- and conversation-owned attachment upload/list/read/delete.
+- Strict allowlist, actual content-signature validation, byte/count/page/pixel/extraction limits, opaque storage keys, no public upload paths, and deletion with the owning conversation.
+- Bounded extraction for PDF, DOCX, TXT, Markdown and CSV, with clear rejection for unsupported, encrypted, malformed or oversized content.
+- Explicit per-message attachment selection; extracted text is inserted as clearly marked untrusted context, never as system instructions.
+- JPEG/PNG/WebP vision input only where a specific provider/model capability is confirmed. Provider capability unknown must not be represented as supported.
+- Native provider payload adaptation for OpenAI-compatible, Anthropic and Gemini APIs; no image forwarding through local Ollama until its paired-device contract supports it.
+- Preserve the existing chat limits, usage accounting, free-only no-paid-fallback policy, workspace isolation, and provider-secret boundary.
+- Regression coverage for security, extraction, lifecycle cleanup, provider payloads, UI flows, migrations and existing chat behavior.
+
+The implementation has passed the consolidated automated CI matrix and is awaiting owner review. Live-provider smoke tests and the consolidated local release test remain outstanding. CSV/DOCX parser regressions, external-relationship rejection and aggregate image-payload limits are now covered. Do not merge or deploy until the owner explicitly approves.
+
+
+## Milestone B implementation checkpoint — active, not complete
+
+Branch `feat/chat-file-attachments-multimodal` now contains private database-backed conversation attachments, authenticated owner/workspace-scoped upload/list/delete routes, bounded extraction for PDF/DOCX/TXT/Markdown/CSV, and explicit document selection for cloud chat. Extracted text is labelled as untrusted source content and included in cost preflight estimation. Uploads are bounded by file size, extraction limits, per-conversation count and an account storage ceiling.
+
+JPEG/PNG/WebP are accepted only into private storage after image verification and dimension checks. Image context is enabled only for exact provider/model pairs in an explicit allowlist, with native OpenAI-compatible, Anthropic and Gemini payloads. Unknown models and local Ollama are blocked. The browser attachment journey (upload, preview, explicit selection and removal) is covered, and the final consolidated CI head passed frontend, browser, Python 3.10/3.11/3.12, migration and Docker image checks. Additional parser-specific and live-provider smoke coverage remains a follow-up. This is verified implementation, pending owner review and later consolidated local release testing.

@@ -133,3 +133,87 @@ def test_conversation_can_be_renamed_and_other_users_cannot_rename_it(client):
     assert renamed.json()["title"] == "API design notes"
     assert client.patch(url, headers=owner_headers, json={"title": "  "}).status_code == 422
     assert client.patch(url, headers=outsider_headers, json={"title": "Private title"}).status_code == 404
+
+
+def test_chat_attachment_upload_preview_delete_and_creator_isolation(client):
+    workspace_id, owner_headers = register(client, "chat-attachment-owner@example.com", "Attachment Space")
+    _, outsider_headers = register(client, "chat-attachment-outsider@example.com", "Other Space")
+    conversation = create_conversation(client, workspace_id, owner_headers)
+    base = f"/api/workspaces/{workspace_id}/chat/conversations/{conversation['id']}/attachments"
+    uploaded = client.post(base, headers=owner_headers, files={
+        "file": ("design-notes.txt", b"First line\nSecond line", "text/plain")
+    })
+    assert uploaded.status_code == 201, uploaded.text
+    item = uploaded.json()
+    assert item["mime_type"] == "text/plain"
+    assert item["extraction_status"] == "ready"
+    assert item["preview"] == "First line\nSecond line"
+    assert len(item["sha256"]) == 64
+    assert client.get(base, headers=outsider_headers).status_code == 404
+    assert client.delete(base + "/" + item["id"], headers=outsider_headers).status_code == 404
+    assert client.delete(base + "/" + item["id"], headers=owner_headers).status_code == 204
+    assert client.get(base, headers=owner_headers).json()["items"] == []
+
+
+def test_chat_attachment_rejects_mismatched_pdf_signature(client):
+    workspace_id, headers = register(client, "chat-attachment-pdf@example.com", "PDF Space")
+    conversation = create_conversation(client, workspace_id, headers)
+    url = f"/api/workspaces/{workspace_id}/chat/conversations/{conversation['id']}/attachments"
+    response = client.post(url, headers=headers, files={
+        "file": ("fake.pdf", b"this is not a PDF", "application/pdf")
+    })
+    assert response.status_code == 415
+
+
+def test_chat_attachment_rejects_html_and_executable_disguised_as_text(client):
+    workspace_id, headers = register(client, "chat-attachment-sniff@example.com", "Sniff Space")
+    conversation = create_conversation(client, workspace_id, headers)
+    url = f"/api/workspaces/{workspace_id}/chat/conversations/{conversation['id']}/attachments"
+    html = client.post(url, headers=headers, files={
+        "file": ("page.txt", b"<!doctype html><html><body>no</body></html>", "text/plain")
+    })
+    executable = client.post(url, headers=headers, files={
+        "file": ("program.txt", b"MZ\\x90\\x00binary", "text/plain")
+    })
+    elf = client.post(url, headers=headers, files={
+        "file": ("program-elf.txt", bytes((0x7f,)) + b"ELF payload", "text/plain")
+    })
+    assert html.status_code == 415
+    assert executable.status_code == 415
+    assert elf.status_code == 415
+
+
+def test_chat_attachment_extracts_csv_with_row_and_column_boundaries():
+    import chat_routes
+
+    mime, extracted, status = chat_routes._extract_attachment("table.csv", b"name,value\nalpha,1\nbeta,2")
+    assert mime == "text/csv"
+    assert status == "ready"
+    assert extracted == "name | value\nalpha | 1\nbeta | 2"
+
+
+def test_chat_attachment_extracts_docx_and_rejects_external_relationships():
+    import io
+    import zipfile
+    import chat_routes
+
+    document = b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Project brief</w:t></w:r></w:p></w:body></w:document>'
+    content_types = b'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"></Types>'
+    valid = io.BytesIO()
+    with zipfile.ZipFile(valid, "w") as archive:
+        archive.writestr("[Content_Types].xml", content_types)
+        archive.writestr("word/document.xml", document)
+    mime, extracted, status = chat_routes._extract_attachment("brief.docx", valid.getvalue())
+    assert mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    assert extracted == "Project brief"
+    assert status == "ready"
+
+    unsafe = io.BytesIO()
+    relationships = b'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Target="https://example.com/evil" TargetMode="External"/></Relationships>'
+    with zipfile.ZipFile(unsafe, "w") as archive:
+        archive.writestr("[Content_Types].xml", content_types)
+        archive.writestr("word/document.xml", document)
+        archive.writestr("word/_rels/document.xml.rels", relationships)
+    with pytest.raises(Exception) as error:
+        chat_routes._extract_attachment("unsafe.docx", unsafe.getvalue())
+    assert getattr(error.value, "status_code", None) == 415

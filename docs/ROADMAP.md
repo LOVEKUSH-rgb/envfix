@@ -42,8 +42,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 ## AI Chat assistant workspace
 
 - [ ] Evolve the existing persistent Chat into EnvFix's primary assistant and agent workspace. Capability audit and staged architecture are documented in [AI Chat capability audit](AI_CHAT_CAPABILITY_AUDIT.md).
-- [x] Milestone A — Reliable conversational core: provider-native role-based message history, bounded server-to-browser streaming, cancellation, retry/error recovery, safe Markdown/code rendering, conversation rename/search, accurate usage and free-only regression coverage. Implementation tree passed frontend, browser, migration, Docker-image and Python 3.10/3.11/3.12 CI in run 51918586864; draft PR #97 awaits owner review and merge approval.
-- [ ] Milestone B — Secure attachments, document extraction and provider-supported image understanding.
+- [x] Milestone A — Reliable conversational core: provider-native role-based message history, bounded server-to-browser streaming, cancellation, retry/error recovery, safe Markdown/code rendering, conversation rename/search, accurate usage and free-only regression coverage. PR #97 merged as `35d872c2b28ec83d1861d88c90fbffca8c6a6972`; post-merge Tests run 51919638265 passed.
+- [ ] Milestone B — Secure attachments, document extraction and provider-supported image understanding (active on `feat/chat-file-attachments-multimodal`; acceptance criteria and security boundaries recorded in `PROJECT_STATE.md`).
 - [ ] Milestone C — Scoped assistant tools, explicit approval for side effects, and durable AgentTask handoff from Chat.
 - [ ] Milestone D — Grounded web research, citations, project-aware coding workflows and context/memory controls.
 - [ ] Milestone E — Voice and advanced modalities where supported by provider and browser APIs.
@@ -165,3 +165,48 @@ This roadmap describes intended direction, not a claim that every item is implem
 
 - [x] Models lifecycle browser coverage: no-generation provider credential health checks, one-time local-device pairing, and member read-only authorization; stale initial refreshes cannot update unmounted or superseded workspace views (PR #93; CI passed).
 - [x] Workflows lifecycle browser coverage: owner creation, versioned graph save, durable run enqueue, recurring schedule, one-time webhook secret, and member restrictions (PR #93; CI passed).
+
+
+### Chat milestone B — File attachments and multimodal inputs (active)
+
+- [x] Private conversation-scoped attachment persistence and authenticated upload/list/delete endpoints.
+- [x] Bounded PDF, DOCX, TXT, Markdown and CSV extraction; strict text decoding; bounded archive and page/row processing.
+- [x] Explicit document context selection and labelled untrusted-content injection into cloud chat; include extracted context in preflight estimate.
+- [x] Initial upload ownership/signature regression tests.
+- [x] Exact provider/model vision allowlist and provider-native OpenAI-compatible, Anthropic and Gemini image payload construction; unknown models and local Ollama remain blocked.
+- [x] Browser attachment lifecycle journeys: upload, preview, explicit document selection, image selection passed to the provider request, and removal; stale upload completion is scoped to its original workspace/conversation.
+- [x] Backend ownership/signature/content rejection, CSV/DOCX extraction and external-relationship rejection, aggregate image-payload limit, model capability and provider payload tests; SQLite/PostgreSQL migration checks and Python 3.10/3.11/3.12 CI; frontend build/unit tests, browser tests and Docker backend image build pass on the latest implementation head.
+- [ ] Run live-provider smoke tests using the user's own configured connections.
+- [ ] Local Windows/Docker release test remains deferred until the consolidated release gate.
+
+
+## Independent AI Operating System — long-term product roadmap
+
+This is the chosen long-term direction, not a claim that all capabilities are implemented. Preserve existing work and deliver one substantial milestone at a time.
+
+### Product foundations and existing commitments
+
+- [ ] Finish the active Chat milestone B attachment work: complete remaining local/live-provider checks as appropriate, owner review, and explicit merge approval. Keep deployment deferred.
+- [ ] Complete the existing frontend review/release gates and preserve the current legacy production entry point until consolidated acceptance and explicit approval.
+- [ ] Conduct a repository-wide architecture/capability audit against the Independent AI Operating System vision before starting new large feature work.
+- [ ] Maintain AGENTS.md, PROJECT_STATE.md, docs/DECISIONS.md, and this roadmap as the durable source of project continuity.
+
+### System roadmap
+
+1. **Skills ecosystem (first-class product capability):** continue the internal repository-style skills system inspired by https://github.com/IdentityCop/car-negotiation-skill. Expand domain coverage and curated/community catalog; preserve package metadata, instructions, examples, reference files, Git/archive import, provenance, immutable versions, review-before-enable, capability manifests, scoped grants, evaluation, invocation, rollback, publication and safe installation. Never reduce this to external links or auto-execute imported code.
+2. **Continuity Engine:** durable episodic, semantic, procedural, project and decision memory; isolated personal/work/project/team scopes; provenance and versioning; hybrid exact/keyword/semantic retrieval; conflict/supersession handling; automatic project checkpoints; context reconstruction; task receipts; cross-model session handoff; user inspect/correct/export/delete controls; retrieval-quality tests and backups.
+3. **Intelligence Engine:** provider-neutral model gateway and capability registry; task-based routing with user override; model discovery; quality/cost/latency evaluation; token/context optimization; provider failure detection and safe alternatives; transparent explanations. Preserve strict no-paid-fallback behavior for free-only tasks.
+4. **Managed Compute Engine:** provider-neutral adapters for multiple production GPU/inference providers; model deployment and lifecycle; optional local runtime/device agent; hardware detection; scale-to-zero/idle shutdown where available; quotas, spend caps, attribution, cold-start/availability disclosure, and transparent subscription/pay-as-you-go economics. Do not rely on free notebook sessions as production infrastructure.
+5. **Agent Operating System:** durable Planner–Executor–Verifier; acceptance criteria and task plans; safe tool/skill execution; multi-agent coordination; checkpoints, cancellation, retry and recovery; approval gates; task receipts; handoff between agents/models; audit and rollback.
+6. **Knowledge and Research Engine:** bounded secure document handling; project-aware knowledge; authorized external connectors; hybrid search; source-grounded research and citations; verification of source existence/relevance; explicit evidence vs inference.
+7. **Trust and Governance Engine:** personal/work/project/team memory boundaries; role and resource scopes; permission tiers; secret isolation; sandboxing; explicit approval for destructive/external side effects; immutable audit receipts; backup/restore; data retention and deletion controls.
+8. **Portability and Ecosystem:** documented provider-neutral memory/project/skill/workflow formats; import/export; stable API, CLI and SDK; MCP and external app connectors; team collaboration; reusable templates; skill publisher verification, moderation and licensing.
+9. **Quality and Economics:** AI quality laboratory; cost per successful task; provider/GPU cost visibility; forecasts and hard budgets; reliability metrics; opt-in privacy-preserving failure feedback; service health and graceful degradation.
+
+### User problems this vision targets
+
+Model choice confusion; unreliable agents; lost context; unpredictable cost and token waste; local model setup/hardware barriers; fragmented knowledge; hallucinations and weak citations; unsafe agent actions; multi-agent coordination; and provider lock-in.
+
+### Delivery rule
+
+Do not implement every idea at once. Complete the active milestone, audit existing foundations, identify the highest-value missing capability, then implement/test/fix/verify it as one cohesive milestone with few meaningful commits. Never merge without explicit owner approval. Keep production deployment deferred until the complete product and consolidated release testing are ready.

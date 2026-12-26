@@ -1,9 +1,15 @@
 """Persistent, user-owned workspace conversations for the EnvFix AI workspace."""
 import uuid
+import csv
+import hashlib
+import io
+import zipfile
+import xml.etree.ElementTree as ET
+from pathlib import PurePath
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, File, UploadFile
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
@@ -230,3 +236,185 @@ def rename_conversation(workspace_id: int, conversation_id: str, payload: Conver
     db.commit()
     db.refresh(row)
     return _conversation_response(row)
+
+
+MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_EXTRACTED_CHARS = 120_000
+MAX_CONVERSATION_ATTACHMENTS = 20
+MAX_DOCX_EXPANDED_BYTES = 20 * 1024 * 1024
+ALLOWED_IMAGES = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def _extract_attachment(filename: str, data: bytes):
+    suffix = PurePath(filename).suffix.lower()
+    if suffix in {".txt", ".md", ".csv"}:
+        if data.startswith((b"MZ", bytes((0x7f,)) + b"ELF", b"#!")) or b"\x00" in data:
+            raise HTTPException(status_code=415, detail="Binary or executable content is not accepted as text")
+        try:
+            content = data.decode("utf-8-sig", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=415, detail="Text files must use UTF-8 encoding") from exc
+        probe = content.lstrip().lower()
+        if probe.startswith(("<!doctype html", "<html", "<svg")) or (probe.startswith("<?xml") and "<svg" in probe[:2048]):
+            raise HTTPException(status_code=415, detail="HTML and SVG content are not supported")
+        if any(ord(char) < 32 and char not in "\t\n\r" for char in content):
+            raise HTTPException(status_code=415, detail="Text file contains unsupported control characters")
+        if suffix == ".csv":
+            try:
+                lines = []
+                for index, row in enumerate(csv.reader(io.StringIO(content), strict=True)):
+                    if index >= 2000:
+                        raise HTTPException(status_code=413, detail="CSV exceeds the 2,000-row extraction limit")
+                    lines.append(" | ".join(cell[:2000] for cell in row[:50]))
+                content = "\n".join(lines)
+            except csv.Error as exc:
+                raise HTTPException(status_code=415, detail="Malformed CSV file") from exc
+        mime = "text/csv" if suffix == ".csv" else "text/markdown" if suffix == ".md" else "text/plain"
+        return mime, content[:MAX_EXTRACTED_CHARS], "ready"
+    if suffix == ".pdf":
+        if not data.startswith(b"%PDF-"):
+            raise HTTPException(status_code=415, detail="File content does not match a PDF")
+        try:
+            from pypdf import PdfReader
+            reader = PdfReader(io.BytesIO(data), strict=True)
+            if reader.is_encrypted:
+                raise HTTPException(status_code=415, detail="Encrypted PDFs are not supported")
+            if len(reader.pages) > 100:
+                raise HTTPException(status_code=413, detail="PDF exceeds the 100-page extraction limit")
+            chunks, remaining = [], MAX_EXTRACTED_CHARS
+            for page in reader.pages:
+                if remaining <= 0:
+                    break
+                chunk = (page.extract_text() or "")[:remaining]
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            return "application/pdf", "\n".join(chunks), "ready"
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=415, detail="PDF is malformed or could not be safely extracted") from exc
+    if suffix == ".docx":
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                entries = archive.infolist()
+                if len(entries) > 200 or sum(item.file_size for item in entries) > MAX_DOCX_EXPANDED_BYTES:
+                    raise HTTPException(status_code=413, detail="DOCX archive exceeds safe extraction limits")
+                if any(item.filename.startswith("/") or "\\" in item.filename or ".." in PurePath(item.filename).parts for item in entries):
+                    raise HTTPException(status_code=415, detail="DOCX contains unsafe archive paths")
+                if any("vbaproject" in item.filename.lower() or item.filename.lower().endswith(".bin") for item in entries):
+                    raise HTTPException(status_code=415, detail="DOCX macro or embedded binary content is not supported")
+                if "[Content_Types].xml" not in archive.namelist() or "word/document.xml" not in archive.namelist():
+                    raise HTTPException(status_code=415, detail="File content does not match a DOCX document")
+                for relationship in (item for item in entries if item.filename.lower().endswith(".rels")):
+                    rel_root = ET.fromstring(archive.read(relationship.filename))
+                    if any(key.rsplit("}", 1)[-1].lower() == "targetmode" and value.lower() == "external"
+                           for node in rel_root.iter() for key, value in node.attrib.items()):
+                        raise HTTPException(status_code=415, detail="DOCX external relationships are not supported")
+                xml = archive.read("word/document.xml")
+            root = ET.fromstring(xml)
+            values = [node.text or "" for node in root.iter() if node.tag.endswith("}t")]
+            return "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "\n".join(values)[:MAX_EXTRACTED_CHARS], "ready"
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=415, detail="DOCX is malformed or could not be safely extracted") from exc
+    if suffix in ALLOWED_IMAGES:
+        try:
+            from PIL import Image
+            image = Image.open(io.BytesIO(data))
+            image.verify()
+            image = Image.open(io.BytesIO(data))
+            if image.format not in {"JPEG", "PNG", "WEBP"} or image.width > 8192 or image.height > 8192 or image.width * image.height > 25_000_000:
+                raise HTTPException(status_code=413, detail="Image dimensions or format exceed supported limits")
+            mime = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}[image.format]
+            return mime, "", "vision_unavailable"
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=415, detail="Image is malformed or unsupported") from exc
+    raise HTTPException(status_code=415, detail="Supported formats: PDF, DOCX, TXT, Markdown, CSV, JPEG, PNG and WebP")
+
+
+def _attachment_response(row):
+    return {
+        "id": row.id, "name": row.display_name, "mime_type": row.verified_mime,
+        "size": row.byte_size, "sha256": row.sha256,
+        "extraction_status": row.extraction_status,
+        "preview": row.extracted_text[:4000],
+        "vision_status": "unknown" if row.verified_mime.startswith("image/") else "not_applicable",
+        "created_at": row.created_at,
+    }
+
+
+@router.get("/conversations/{conversation_id}/attachments")
+def list_attachments(workspace_id: int, conversation_id: str,
+                     db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    _membership(db, workspace_id, user)
+    conversation = _conversation(db, workspace_id, conversation_id, user)
+    rows = db.query(models.WorkspaceChatAttachment).filter(
+        models.WorkspaceChatAttachment.conversation_id == conversation.id,
+        models.WorkspaceChatAttachment.workspace_id == workspace_id,
+        models.WorkspaceChatAttachment.owner_user_id == user.id,
+    ).order_by(models.WorkspaceChatAttachment.created_at.asc()).all()
+    return {"items": [_attachment_response(row) for row in rows]}
+
+
+@router.post("/conversations/{conversation_id}/attachments", status_code=201)
+async def upload_attachment(workspace_id: int, conversation_id: str,
+                            file: UploadFile = File(...),
+                            db: Session = Depends(get_db),
+                            user: models.User = Depends(current_user)):
+    _membership(db, workspace_id, user)
+    conversation = _conversation(db, workspace_id, conversation_id, user)
+    count = db.query(models.WorkspaceChatAttachment).filter(
+        models.WorkspaceChatAttachment.conversation_id == conversation.id
+    ).count()
+    if count >= MAX_CONVERSATION_ATTACHMENTS:
+        raise HTTPException(status_code=409, detail="Conversation reached the 20-attachment limit")
+
+    owner_bytes = db.query(models.WorkspaceChatAttachment.byte_size).filter(
+        models.WorkspaceChatAttachment.owner_user_id == user.id
+    ).all()
+    if sum(item[0] for item in owner_bytes) >= 50 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Your account reached the 50 MiB attachment-storage limit")
+    name = (file.filename or "attachment").replace("\\", "/").split("/")[-1].strip()
+    if not name or len(name) > 255:
+        raise HTTPException(status_code=400, detail="Invalid attachment filename")
+    suffix = PurePath(name).suffix.lower()
+    limit = MAX_IMAGE_BYTES if suffix in ALLOWED_IMAGES else MAX_DOCUMENT_BYTES
+    data = await file.read(limit + 1)
+    await file.close()
+    if not data or len(data) > limit:
+        raise HTTPException(status_code=413, detail="Attachment is empty or exceeds its file-size limit")
+    if sum(item[0] for item in owner_bytes) + len(data) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Your account would exceed the 50 MiB attachment-storage limit")
+    mime, extracted, status = _extract_attachment(name, data)
+    row = models.WorkspaceChatAttachment(
+        id=str(uuid.uuid4()), conversation_id=conversation.id, workspace_id=workspace_id,
+        owner_user_id=user.id, display_name=name, verified_mime=mime, byte_size=len(data),
+        sha256=hashlib.sha256(data).hexdigest(), extraction_status=status,
+        extracted_text=extracted, content_bytes=data,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _attachment_response(row)
+
+
+@router.delete("/conversations/{conversation_id}/attachments/{attachment_id}", status_code=204)
+def delete_attachment(workspace_id: int, conversation_id: str, attachment_id: str,
+                      db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    _membership(db, workspace_id, user)
+    conversation = _conversation(db, workspace_id, conversation_id, user)
+    row = db.query(models.WorkspaceChatAttachment).filter(
+        models.WorkspaceChatAttachment.id == attachment_id,
+        models.WorkspaceChatAttachment.conversation_id == conversation.id,
+        models.WorkspaceChatAttachment.workspace_id == workspace_id,
+        models.WorkspaceChatAttachment.owner_user_id == user.id,
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    db.delete(row)
+    db.commit()
+    return None
