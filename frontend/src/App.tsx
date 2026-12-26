@@ -21,6 +21,11 @@ function createClient(): AuthClient {
 }
 function query(name: string): string | null { return new URLSearchParams(window.location.search).get(name); }
 
+const routeGlyphs: Record<WorkspaceRouteId, string> = {
+  overview: "⌂", chat: "◌", models: "◇", skills: "✳", agents: "↗",
+  projects: "▤", tools: "⌘", evaluations: "◎", settings: "⚙", workflows: "⌁",
+};
+
 export default function App() {
   const client = useMemo(createClient, []);
   const mountedRef = useRef(true);
@@ -190,7 +195,7 @@ export default function App() {
       <a className="brand" href={hashForRoute("overview")}><span className="brand-mark">E</span><span>envfix</span></a>
       <div className="workspace-label">WORKSPACE</div>
       <nav className="navigation" aria-label="Workspace navigation">
-        {workspaceRoutes.map((route) => <a key={route.id} href={hashForRoute(route.id)} className={activeRoute === route.id ? "nav-link active" : "nav-link"} aria-current={activeRoute === route.id ? "page" : undefined}><span className="nav-indicator" />{route.label}</a>)}
+        {workspaceRoutes.map((route) => <a key={route.id} href={hashForRoute(route.id)} className={activeRoute === route.id ? "nav-link active" : "nav-link"} aria-current={activeRoute === route.id ? "page" : undefined}><span className="nav-icon" aria-hidden="true">{routeGlyphs[route.id]}</span><span>{route.label}</span></a>)}
       </nav>
       <div className="sidebar-footer"><span className="status-dot" />Connected to EnvFix</div>
     </aside>
@@ -212,9 +217,9 @@ export default function App() {
         {activeRoute === "overview" ? <div className="section">
           <div className="section-heading"><div><h2>Your workspace</h2><p>Live account and workspace summary from the EnvFix API.</p></div></div>
           <div className="stats-grid">
-            <article className="stat-card"><span>Teams</span><strong>{overview?.totals?.teams ?? "—"}</strong></article>
-            <article className="stat-card"><span>Events recorded</span><strong>{overview?.totals?.events ?? "—"}</strong></article>
-            <article className="stat-card"><span>Successful fixes</span><strong>{overview?.totals?.fixes_successful ?? "—"}</strong></article>
+            <article className="stat-card"><span>Teams</span><strong>{overview?.totals?.teams ?? "—"}</strong><small>Teams in your workspace</small></article>
+            <article className="stat-card"><span>Activity events</span><strong>{overview?.totals?.events ?? "—"}</strong><small>Actions recorded in this workspace</small></article>
+            <article className="stat-card"><span>Successful fixes</span><strong>{overview?.totals?.fixes_successful ?? "—"}</strong><small>Fixes marked successful</small></article>
           </div>
           <div className="workspace-list">{workspaces.map((workspace) => <article className="feature-card" key={workspace.id}><h3>{workspace.name}</h3><p>Role: {workspace.role} · {workspace.teams?.length ?? 0} team(s)</p></article>)}</div>
           {!workspaces.length && <p className="muted">No workspaces are currently associated with this account.</p>}
