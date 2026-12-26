@@ -390,3 +390,22 @@ Update this file when a durable decision changes.
 
 
 - Page-specific follow-up in the React visual system covers provider/model usage summaries, skill catalog/detail/event states, agent orchestration and verification reports, project file/revision/review surfaces, governance risk and check states, and workflow schedule/webhook/run/graph controls. Keep these as CSS-only presentation changes unless a separate approved functional task is opened.
+
+
+## Independent AI Operating System product direction (2026-12-26)
+
+- The long-term product direction is an **Independent AI Operating System**, combining an AI Freedom Platform with a universal AI work environment. Product promise: "Your AI. Your Infrastructure. Your Control."
+- Preserve the local-first developer diagnostics CLI while evolving EnvFix beyond a generic chatbot or API-key aggregator.
+- Provider independence is a core architectural constraint: conversations, memory, projects, skills, and workflows belong to EnvFix and must not be coupled to one model vendor. Provider-specific capability differences must be disclosed; do not promise identical behavior across models.
+- Compute independence is a core architectural constraint: support optional local inference and managed cloud inference, abstracting multiple GPU/inference providers behind a provider-neutral compute interface. Users should not need to own a GPU. EnvFix must not silently incur unbounded compute spend.
+- Managed cloud inference must have explicit budgets, per-user/workspace attribution, usage transparency, idle shutdown/scale-to-zero where supported, provider limits, and user-visible pricing. Cloud notebooks such as free Colab sessions are not treated as reliable production inference infrastructure.
+- The **Continuity Engine** is foundational and model-independent. It combines structured memory, exact/keyword search, semantic retrieval, provenance, timestamps, confidence, versioning, conflict/supersession handling, and authorized context assembly. Memory spaces must be isolated (personal, work, project, team) and respect workspace/user permissions.
+- Memory categories: episodic, semantic, procedural, project, and decision. Add task receipts and compact session-handoff records. Users can inspect, correct, export, scope, and delete memory. Missing context must be disclosed rather than fabricated.
+- Skills are first-class, portable, self-contained packages inspired by https://github.com/IdentityCop/car-negotiation-skill. EnvFix must implement an internal skills ecosystem—import, inspect, version, review, enable, evaluate, invoke, share, discover, and rollback—not merely link to external skills. Imported instructions/scripts remain untrusted and inert unless a separately reviewed, bounded runtime permits execution. Existing immutable version pinning, capability review, scoped grants, WASM boundary, and marketplace foundations remain in force.
+- Agent work must be durable and verifiable: Planner–Executor–Verifier, acceptance criteria, checkpoints, cancellation/recovery, explicit approvals, task receipts, audit history, and safe handoff between models/agents.
+- Knowledge and research must be grounded: secure connectors, document/project knowledge, hybrid retrieval, citations, source verification, and clear distinction between evidence and model inference.
+- Trust is a product feature: least-privilege permissions, isolated memory, sandboxing, approval gates, secret protection, auditability, backups, rollback, and transparent data handling.
+- Portability must cover conversations, memory, projects, skills, prompts, and workflows through documented export/import formats and stable APIs/CLI/SDK.
+- Additional product opportunities to validate: model quality laboratory (correctness, task success, cost per successful task, latency, reliability); AI task receipts; session handoff; budget forecasting; agent collaboration; safe connector integrations; optional privacy-preserving failure feedback.
+- Responsible freedom means reducing unnecessary lock-in and enabling legitimate choice, including open-weight models, while respecting law, licenses, provider terms, and safeguards against genuine harm. Do not promise unrestricted AI or zero limitations.
+- These are long-term product decisions and requirements, not claims of completed implementation. Track actual delivery status separately in PROJECT_STATE.md and docs/ROADMAP.md.
