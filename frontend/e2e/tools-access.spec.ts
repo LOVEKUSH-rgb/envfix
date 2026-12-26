@@ -8,7 +8,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(user.email);
   await page.getByLabel("Password").fill("test-only-password");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Welcome, Test Developer." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Good to have you back, Test." })).toBeVisible();
 }
 
 test("workspace admins can grant scoped tools, disable grants and review approval requests", async ({ page }) => {

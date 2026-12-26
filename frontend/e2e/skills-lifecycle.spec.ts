@@ -104,7 +104,7 @@ test("skill import stays inert until reviewed, approved, enabled and explicitly 
   await page.getByLabel("Email").fill(user.email);
   await page.getByLabel("Password").fill("test-only-password");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Welcome, Test Developer." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Good to have you back, Test." })).toBeVisible();
   await page.getByRole("link", { name: "Skills", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Skills library" })).toBeVisible();
 

@@ -11,7 +11,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(user.email);
   await page.getByLabel("Password").fill("test-only-password");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Welcome, Test Developer." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Good to have you back, Test." })).toBeVisible();
 }
 
 test("late chat catalog and history responses cannot overwrite a newly selected workspace", async ({ page }) => {
