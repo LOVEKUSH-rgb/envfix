@@ -766,3 +766,113 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .agent-grid, .skill-grid, .project-layout, .wf-layout { gap: 11px; }
   .models-panel, .agent-panel, .skill-panel, .project-panel, .gov-panel, .wf-panel { padding: 14px; }
 }
+
+
+/* Workspace polish pass: close contrast gaps left by the legacy dark component rules. */
+:root {
+  --surface: #fffefa;
+  --line: #e1e6dd;
+  --muted: #69766b;
+  --ink: #29382e;
+  --accent: #315d46;
+  --shadow-soft: 0 3px 14px rgb(38 54 42 / 5%);
+  --shadow-card: 0 9px 24px rgb(38 54 42 / 8%);
+}
+.gov-panel, .wf-panel, .gov-run-detail, .gov-approval,
+.wf-approval-panel, .wf-schedule-controls, .wf-graph-callout,
+.agent-orchestration, .agent-verification-summary, .agent-plan,
+.agent-verification-findings, .agent-stage-reports,
+.project-proposal, .project-revisions, .project-change-card,
+.project-review-detail, .project-revision {
+  border-color: #e1e6dd !important;
+  border-radius: 10px !important;
+  color: #3e4c41 !important;
+  background: #f8f9f5 !important;
+}
+.gov-tool-card, .gov-audit-list > *, .gov-member,
+.wf-card, .wf-run, .wf-approval-panel,
+.project-list-panel, .project-main-panel, .project-file-column,
+.project-editor-column, .project-search-results {
+  color: #3e4c41 !important;
+  background: #fffefa !important;
+}
+.gov-panel h3, .gov-panel h4, .wf-panel h3, .wf-panel h4,
+.gov-tool-card h3, .wf-card strong, .gov-member strong,
+.project-panel h3, .project-panel h4 {
+  color: #304035 !important;
+}
+.gov-panel p, .gov-panel small, .gov-muted,
+.wf-panel p, .wf-panel small, .wf-muted,
+.project-muted, .project-file-meta, .project-review-detail small {
+  color: #68766b !important;
+}
+.gov-secondary, .wf-secondary, .project-secondary,
+.gov-run-toggle, .gov-actions button, .wf-card-actions button,
+.project-change-actions button, .project-file-list button {
+  border: 1px solid #dce3d9 !important;
+  border-radius: 8px !important;
+  color: #405044 !important;
+  background: #fffefa !important;
+}
+.gov-danger, .wf-danger, .project-danger, .models-danger,
+.skill-danger, .agent-danger {
+  border-color: #e9ceca !important;
+  color: #963e37 !important;
+  background: #fbefed !important;
+}
+.gov-role, .gov-tool-status, .models-warning, .pairing-result,
+.connection-result, .wf-success, .skill-success {
+  border-radius: 7px;
+}
+.gov-fields input, .gov-fields select, .gov-fields textarea,
+.wf-fields input, .wf-fields select, .wf-fields textarea,
+.wf-select, .project-search, .project-form input,
+.project-form select, .project-form textarea {
+  border: 1px solid #dce3d9 !important;
+  border-radius: 8px !important;
+  color: #27342b !important;
+  background: #fff !important;
+}
+.gov-fields label, .wf-fields label, .gov-check, .wf-check,
+.project-form label, .project-search-results {
+  color: #526055 !important;
+}
+.gov-table th, .wf-table th {
+  color: #526055 !important;
+  background: #f1f4ed !important;
+}
+.gov-table td, .wf-table td {
+  color: #3e4c41 !important;
+  background: #fffefa !important;
+}
+.project-code, .project-code pre, .project-diff,
+.agent-output, .skill-preview, .skill-detail pre {
+  border-color: #e1e6dd !important;
+  color: #344238 !important;
+  background: #f4f6f1 !important;
+}
+.project-diff ins { color: #286342; background: #e8f3e8; }
+.project-diff del { color: #963e37; background: #faecea; }
+.wf-graph-node, .wf-graph-node-head { color: #344238 !important; }
+.wf-graph-node p, .wf-graph-node small { color: #68766b !important; }
+.wf-graph-node button { color: #405044 !important; }
+.gov-notice, .wf-notice, .project-notice, .models-notice,
+.agent-notice, .skill-notice {
+  color: #41664a !important;
+  background: #edf5ed !important;
+}
+.gov-error, .wf-error, .project-error, .models-error,
+.agent-error, .skill-error {
+  color: #963e37 !important;
+  background: #fbefed !important;
+}
+.gov-panel button:disabled, .wf-panel button:disabled,
+.project-panel button:disabled, .models-panel button:disabled,
+.agent-panel button:disabled, .skill-panel button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+@media (max-width: 760px) {
+  .gov-fields, .wf-fields, .project-content-grid { grid-template-columns: minmax(0, 1fr); }
+  .gov-panel, .wf-panel { padding: 14px; }
+}
