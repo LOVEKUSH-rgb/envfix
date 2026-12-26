@@ -2,22 +2,22 @@
 
 Last verified: 2026-12-26 (UTC).
 
-## Active milestone — Chat milestone A: Reliable conversational core
+## Active milestone — Chat milestone B: secure attachments and multimodal inputs
 
 - Repository: https://github.com/LOVEKUSH-rgb/envfix
-- Base: main at 394bbc289e7d3f60cd4009d551713c74c49c7cd9; PR #96 is merged and its post-merge CI passed.
-- Working branch: feat/ai-chat-agent-workspace.
-- Draft PR: https://github.com/LOVEKUSH-rgb/envfix/pull/97. Do not merge without explicit owner approval.
+- Base: main at 35d872c2b28ec83d1861d88c90fbffca8c6a6972; milestone A (reliable conversational core) is merged and post-merge CI passed.
+- Feature branch: `feat/chat-file-attachments-multimodal`.
+- PR #98: https://github.com/LOVEKUSH-rgb/envfix/pull/98. Ready for owner review; do not merge without explicit owner approval.
 - Product objective: make EnvFix Chat the primary assistant and agent workspace, with premium-assistant-class capabilities where supported, while preserving multi-provider/local model access, free-only safety, usage visibility, skills, projects, scoped tools, durable agents and approvals.
-- Capability audit and architecture guardrails: docs/AI_CHAT_CAPABILITY_AUDIT.md.
-- Milestone A implementation includes provider-native role-based history, authenticated SSE streaming for OpenAI/Groq/OpenRouter/Anthropic/Gemini, Stop/cancel, partial-answer persistence, one-click retry without duplicating user turns, safe Markdown/code rendering, code copy, conversation search/rename, usage accounting and no-paid-fallback enforcement.
-- Local Ollama retains its existing paired-device queue/poll contract. Stop cancels browser polling; work already accepted by the local device may continue.
-- CI verification on the implementation tree: frontend typecheck/build, browser smoke tests, database migrations, Docker backend image build, and 475 backend tests on each of Python 3.10, 3.11 and 3.12 all passed in run 51918586864. The branch history is being consolidated without changing the implementation tree; rerun CI on the consolidated PR head before requesting merge.
-- Deferred to separate milestones: secure file attachments/document extraction and vision; scoped assistant tools/approval and durable-agent handoff; grounded web research/citations and project-aware coding; voice and additional modalities.
+- Capability audit and architecture guardrails: `docs/AI_CHAT_CAPABILITY_AUDIT.md`; milestone design: `docs/CHAT_ATTACHMENTS_DESIGN.md`.
+- Implemented in milestone B: private conversation-scoped database attachment storage; authenticated upload/list/delete; bounded PDF, DOCX, TXT, Markdown and CSV extraction; JPEG/PNG/WebP verification and private storage; explicit selection of up to five attachments per message; untrusted source labelling; preflight cost accounting; exact provider/model vision allowlist; native OpenAI-compatible, Anthropic and Gemini image payloads; local Ollama and unknown models blocked.
+- Current automated coverage includes upload ownership/signature rejection, CSV/DOCX extraction and external-relationship rejection, aggregate image payload bounds, provider vision capability/native payload tests, browser document and image-selection journeys, existing chat suites and migration checks.
+- Latest pre-consolidation head `10d5744b87d297155ba3d234bb16afeb7d394e56` passed frontend typecheck/build/unit tests, browser attachment/document/image lifecycle and workspace smoke tests, SQLite/PostgreSQL migration checks, backend Docker image build, and Python 3.10/3.11/3.12 suites in run `51925618711`. EnvFix action check `51925618755` passed. The branch is being consolidated to one milestone commit; CI will rerun on the consolidated head.
+- Code review findings addressed: selected vision images now reach the provider request, per-message image bytes are capped at 10 MiB, upload results cannot leak into another active conversation, and partial uploads remain visible. Remaining release checks: live-provider smoke tests using configured connections and consolidated local Windows/Docker end-to-end testing.
 - Keep deployment and production cutover deferred. The backend is not deployed. Do not treat a frontend preview as full-stack production.
-- Distinguish implementation, automated tests, CI-passed, merged, deployed and manually end-to-end-tested. The owner has deferred consolidated local Docker/manual testing until later release validation.
+- Distinguish implementation, automated tests, CI-passed, merged, deployed and manually end-to-end-tested.
 
----
+------
 
 ## Latest progress — page-specific frontend refinement
 
@@ -563,3 +563,14 @@ These are a continuity index, not a substitute for checking the current implemen
 - Member-role journey confirms members can inspect membership but receive no invite/remove/create controls and make no admin mutation requests.
 - Invitation and workspace creation callbacks remain guarded after component unmount; clipboard completion now checks component liveness before updating status.
 - Status: implementation and browser coverage committed in PR #93; CI verification pending for the updated head.
+
+
+## Active milestone B implementation details
+
+- Attachment bytes are private database blobs; responses expose opaque IDs, verified MIME, size, SHA-256, processing state and bounded preview, never a storage path or public URL.
+- Server limits: 10 MiB documents, 5 MiB images, 100 PDF pages, 2,000 CSV rows, 120,000 extracted characters/file, 20 attachments/conversation, five selected attachments/message, 10 MiB aggregate image bytes/message and 50 MiB stored attachments/user.
+- Every upload/list/delete and generation selection is authorized against the authenticated user, workspace membership, conversation ownership and attachment ownership.
+- Document text is appended to the final user turn as a clearly labelled untrusted source block. Aggregate document context is capped at 80,000 characters and included in preflight cost estimation.
+- Vision is enabled only for exact provider/model pairs in a deliberately narrow allowlist. The allowlist is mirrored in backend and frontend; backend validation is authoritative. Unsupported/unknown models and local Ollama reject image context. OpenAI-compatible, Anthropic and Gemini use their respective native image structures.
+- Current image support should be expanded only after verifying exact provider/model support and adding corresponding tests. Do not infer vision capability from a provider name.
+- No merge or deployment until the owner approves after implementation, CI, and release verification.

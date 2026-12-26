@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, JSON, UniqueConstraint, Float, Text, Index, CheckConstraint, text
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, JSON, UniqueConstraint, Float, Text, Index, CheckConstraint, LargeBinary, text
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from database import Base
@@ -579,6 +579,7 @@ class WorkspaceConversation(Base):
         cascade="all, delete-orphan",
         order_by="WorkspaceConversationMessage.sequence",
     )
+    attachments = relationship("WorkspaceChatAttachment", back_populates="conversation", cascade="all, delete-orphan")
 
 
 class WorkspaceConversationMessage(Base):
@@ -598,6 +599,23 @@ class WorkspaceConversationMessage(Base):
 
     conversation = relationship("WorkspaceConversation", back_populates="messages")
 
+
+class WorkspaceChatAttachment(Base):
+    """Private, conversation-scoped attachment with bounded extracted text."""
+    __tablename__ = "workspace_chat_attachments"
+    id = Column(String(36), primary_key=True)
+    conversation_id = Column(String(36), ForeignKey("workspace_conversations.id", ondelete="CASCADE"), nullable=False, index=True)
+    workspace_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    owner_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    display_name = Column(String(255), nullable=False)
+    verified_mime = Column(String(100), nullable=False)
+    byte_size = Column(Integer, nullable=False)
+    sha256 = Column(String(64), nullable=False)
+    extraction_status = Column(String(24), nullable=False)
+    extracted_text = Column(Text, nullable=False, default="")
+    content_bytes = Column(LargeBinary, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    conversation = relationship("WorkspaceConversation", back_populates="attachments")
 
 class AgentWorkflow(Base):
     """Reusable, workspace-scoped configuration for a durable agent task."""

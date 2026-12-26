@@ -454,3 +454,93 @@ def test_streaming_free_only_rejects_non_openrouter_without_provider_fallback(cl
     )
     assert response.status_code == 400
     assert "no paid fallback" in response.json()["detail"]
+
+
+
+def test_streaming_image_requires_allowlisted_model_and_uses_native_payload(client, monkeypatch):
+    import io
+    from PIL import Image
+
+    account, headers = register(client, "model-vision-stream@example.com")
+    workspace_id = account["workspace"]["id"]
+    connection = create_connection(client, workspace_id, headers)
+    conversation_response = client.post(
+        f"/api/workspaces/{workspace_id}/chat/conversations",
+        headers=headers,
+        json={"model_source": "cloud", "connection_id": connection["id"], "model": "gpt-4o"},
+    )
+    assert conversation_response.status_code == 201, conversation_response.text
+    conversation_id = conversation_response.json()["id"]
+
+    image_buffer = io.BytesIO()
+    Image.new("RGB", (2, 2), (20, 40, 60)).save(image_buffer, format="PNG")
+    upload_url = f"/api/workspaces/{workspace_id}/chat/conversations/{conversation_id}/attachments"
+    uploaded = client.post(upload_url, headers=headers, files={
+        "file": ("diagram.png", image_buffer.getvalue(), "image/png")
+    })
+    assert uploaded.status_code == 201, uploaded.text
+    attachment_id = uploaded.json()["id"]
+
+    request_url = f"/api/workspaces/{workspace_id}/models/generate-stream"
+    base_payload = {
+        "connection_id": connection["id"],
+        "conversation_id": conversation_id,
+        "attachment_ids": [attachment_id],
+        "messages": [{"role": "user", "content": "Describe this image"}],
+    }
+    rejected = client.post(request_url, headers=headers, json={**base_payload, "model": "test-model"})
+    assert rejected.status_code == 422
+    assert "Vision is not confirmed" in rejected.json()["detail"]
+
+    observed = {}
+    async def fake_stream(provider, api_key, model, messages, max_output_tokens, temperature):
+        observed["provider"] = provider
+        observed["model"] = model
+        observed["messages"] = messages
+        yield {"type": "delta", "content": "It is a small diagram."}
+        yield {"type": "usage", "prompt_tokens": 10, "completion_tokens": 5}
+
+    monkeypatch.setattr(model_gateway, "_stream_provider", fake_stream)
+    accepted = client.post(request_url, headers=headers, json={**base_payload, "model": "gpt-4o"})
+    assert accepted.status_code == 200, accepted.text
+    assert '"type": "done"' in accepted.text
+    assert observed["provider"] == "openai"
+    assert observed["model"] == "gpt-4o"
+    image_parts = observed["messages"][-1]["content"]
+    assert image_parts[0] == {"type": "text", "text": "Describe this image"}
+    assert image_parts[1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+def test_vision_capabilities_require_exact_provider_model_allowlist():
+    assert model_gateway._supports_vision("openai", "gpt-4o")
+    assert model_gateway._supports_vision("anthropic", "claude-3-7-sonnet-20250219")
+    assert model_gateway._supports_vision("gemini", "gemini-2.5-flash")
+    assert not model_gateway._supports_vision("openai", "gpt-3.5-turbo")
+    assert not model_gateway._supports_vision("openrouter", "openrouter/free")
+
+
+def test_provider_native_image_payload_shapes():
+    from types import SimpleNamespace
+
+    image = SimpleNamespace(verified_mime="image/png", content_bytes=b"image")
+    openai = model_gateway._provider_multimodal_content("openai", "Inspect", [image])
+    assert openai[0] == {"type": "text", "text": "Inspect"}
+    assert openai[1]["image_url"]["url"] == "data:image/png;base64,aW1hZ2U="
+
+    anthropic = model_gateway._provider_multimodal_content("anthropic", "Inspect", [image])
+    assert anthropic[1] == {
+        "type": "image",
+        "source": {"type": "base64", "media_type": "image/png", "data": "aW1hZ2U="},
+    }
+
+    gemini = model_gateway._provider_multimodal_content("gemini", "Inspect", [image])
+    assert gemini[1] == {"inline_data": {"mime_type": "image/png", "data": "aW1hZ2U="}}
+
+
+def test_image_payload_has_a_bounded_aggregate_size():
+    from types import SimpleNamespace
+
+    small = SimpleNamespace(content_bytes=b"x" * (5 * 1024 * 1024))
+    assert model_gateway._validated_image_payload_bytes([small, small]) == 10 * 1024 * 1024
+    with pytest.raises(Exception) as error:
+        model_gateway._validated_image_payload_bytes([small, small, SimpleNamespace(content_bytes=b"x")])
+    assert getattr(error.value, "status_code", None) == 413

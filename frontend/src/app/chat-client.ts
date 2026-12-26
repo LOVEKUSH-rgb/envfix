@@ -4,6 +4,7 @@ export interface ModelCatalogItem {
   model_id: string; name: string; availability: string; pricing_status: string;
   free_tier_status: string; capabilities?: { local_agent_id?: string; [key: string]: unknown };
 }
+export interface ChatAttachment { id: string; name: string; mime_type: string; size: number; sha256: string; extraction_status: string; preview: string; vision_status: string; }
 export interface ChatMessage {
   id: string; sequence: number; role: "user" | "assistant"; content: string;
   provider?: string | null; model?: string | null;
@@ -22,6 +23,17 @@ export interface ChatModelOption { value: string; label: string; config: ChatMod
 export interface LocalInferenceStatus {
   request_id: string; provider: string; model: string; status: string;
   content?: string | null; error?: string | null; usage?: ChatMessage["usage"];
+}
+export function supportsVisionModel(config: ChatModelConfig | null): boolean {
+  if (!config || config.source !== "cloud") return false;
+  const allowlist: Record<string, string[]> = {
+    openai: ["gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "o4-mini"],
+    groq: ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct", "llama-4-scout-17b-16e-instruct", "llama-4-maverick-17b-128e-instruct"],
+    anthropic: ["claude-3-5-sonnet-20241022", "claude-3-7-sonnet-20250219", "claude-sonnet-4-20250514", "claude-opus-4-20250514"],
+    gemini: ["gemini-1.5-pro", "gemini-1.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro"],
+    openrouter: ["openai/gpt-4o:free", "openai/gpt-4o-mini:free", "google/gemini-2.0-flash-exp:free"],
+  };
+  return (allowlist[config.provider] || []).includes(config.model.trim().toLowerCase());
 }
 export function modelValue(config: ChatModelConfig): string {
   return [config.source, config.connection_id || config.agent_id || "", config.model].join("|");
@@ -92,14 +104,26 @@ export class ChatClient {
   deleteConversation(id: string, conversationId: string): Promise<void> {
     return this.auth.request("/api/workspaces/" + encodeURIComponent(id) + "/chat/conversations/" + encodeURIComponent(conversationId), { method: "DELETE" });
   }
+  listAttachments(id: string, conversationId: string): Promise<{ items: ChatAttachment[] }> {
+    return this.auth.request("/api/workspaces/" + encodeURIComponent(id) + "/chat/conversations/" + encodeURIComponent(conversationId) + "/attachments");
+  }
+  uploadAttachment(id: string, conversationId: string, file: File): Promise<ChatAttachment> {
+    const form = new FormData(); form.append("file", file);
+    return this.auth.request("/api/workspaces/" + encodeURIComponent(id) + "/chat/conversations/" + encodeURIComponent(conversationId) + "/attachments", { method: "POST", body: form });
+  }
+  deleteAttachment(id: string, conversationId: string, attachmentId: string): Promise<void> {
+    return this.auth.request("/api/workspaces/" + encodeURIComponent(id) + "/chat/conversations/" + encodeURIComponent(conversationId) + "/attachments/" + encodeURIComponent(attachmentId), { method: "DELETE" });
+  }
   async streamCloud(
     id: string, config: ChatModelConfig, messages: Array<Pick<ChatMessage, "role" | "content">>,
     maxTokens: number, costLimit: number | undefined, signal: AbortSignal,
-    onDelta: (content: string) => void,
+    onDelta: (content: string) => void, conversationId?: string, attachmentIds: string[] = [],
   ): Promise<{ provider: string; model: string; usage: ChatMessage["usage"] }> {
     const response = await this.auth.streamRequest("/api/workspaces/" + encodeURIComponent(id) + "/models/generate-stream", {
       method: "POST", signal, body: JSON.stringify({
         connection_id: config.connection_id, model: config.model, messages,
+        ...(conversationId ? { conversation_id: conversationId } : {}),
+        ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
         max_output_tokens: maxTokens, free_only: config.free_only,
         ...(costLimit !== undefined ? { preflight_cost_limit_usd: costLimit } : {}),
       }),

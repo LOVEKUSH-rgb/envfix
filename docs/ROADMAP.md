@@ -42,8 +42,8 @@ This roadmap describes intended direction, not a claim that every item is implem
 ## AI Chat assistant workspace
 
 - [ ] Evolve the existing persistent Chat into EnvFix's primary assistant and agent workspace. Capability audit and staged architecture are documented in [AI Chat capability audit](AI_CHAT_CAPABILITY_AUDIT.md).
-- [x] Milestone A — Reliable conversational core: provider-native role-based message history, bounded server-to-browser streaming, cancellation, retry/error recovery, safe Markdown/code rendering, conversation rename/search, accurate usage and free-only regression coverage. Implementation tree passed frontend, browser, migration, Docker-image and Python 3.10/3.11/3.12 CI in run 51918586864; draft PR #97 awaits owner review and merge approval.
-- [ ] Milestone B — Secure attachments, document extraction and provider-supported image understanding.
+- [x] Milestone A — Reliable conversational core: provider-native role-based message history, bounded server-to-browser streaming, cancellation, retry/error recovery, safe Markdown/code rendering, conversation rename/search, accurate usage and free-only regression coverage. PR #97 merged as `35d872c2b28ec83d1861d88c90fbffca8c6a6972`; post-merge Tests run 51919638265 passed.
+- [ ] Milestone B — Secure attachments, document extraction and provider-supported image understanding (active on `feat/chat-file-attachments-multimodal`; acceptance criteria and security boundaries recorded in `PROJECT_STATE.md`).
 - [ ] Milestone C — Scoped assistant tools, explicit approval for side effects, and durable AgentTask handoff from Chat.
 - [ ] Milestone D — Grounded web research, citations, project-aware coding workflows and context/memory controls.
 - [ ] Milestone E — Voice and advanced modalities where supported by provider and browser APIs.
@@ -165,3 +165,16 @@ This roadmap describes intended direction, not a claim that every item is implem
 
 - [x] Models lifecycle browser coverage: no-generation provider credential health checks, one-time local-device pairing, and member read-only authorization; stale initial refreshes cannot update unmounted or superseded workspace views (PR #93; CI passed).
 - [x] Workflows lifecycle browser coverage: owner creation, versioned graph save, durable run enqueue, recurring schedule, one-time webhook secret, and member restrictions (PR #93; CI passed).
+
+
+### Chat milestone B — File attachments and multimodal inputs (active)
+
+- [x] Private conversation-scoped attachment persistence and authenticated upload/list/delete endpoints.
+- [x] Bounded PDF, DOCX, TXT, Markdown and CSV extraction; strict text decoding; bounded archive and page/row processing.
+- [x] Explicit document context selection and labelled untrusted-content injection into cloud chat; include extracted context in preflight estimate.
+- [x] Initial upload ownership/signature regression tests.
+- [x] Exact provider/model vision allowlist and provider-native OpenAI-compatible, Anthropic and Gemini image payload construction; unknown models and local Ollama remain blocked.
+- [x] Browser attachment lifecycle journeys: upload, preview, explicit document selection, image selection passed to the provider request, and removal; stale upload completion is scoped to its original workspace/conversation.
+- [x] Backend ownership/signature/content rejection, CSV/DOCX extraction and external-relationship rejection, aggregate image-payload limit, model capability and provider payload tests; SQLite/PostgreSQL migration checks and Python 3.10/3.11/3.12 CI; frontend build/unit tests, browser tests and Docker backend image build pass on the latest implementation head.
+- [ ] Run live-provider smoke tests using the user's own configured connections.
+- [ ] Local Windows/Docker release test remains deferred until the consolidated release gate.
