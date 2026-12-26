@@ -6,8 +6,8 @@ const date=(s:string)=>new Date(s).toLocaleString();
 export default function ProjectsWorkspace({auth,workspaceId}:{auth:AuthClient;workspaceId:string}){
  const api=useMemo(()=>new ProjectClient(auth),[auth]);
  const alive=useRef(true),listRequest=useRef(0),detailRequest=useRef(0),fileRequest=useRef(0),searchRequest=useRef(0),reviewRequest=useRef(0),actionRequest=useRef(0);
- const selectedRef=useRef(selected);selectedRef.current=selected;
  const[projects,setProjects]=useState<Project[]>([]),[selected,setSelected]=useState("");
+ const selectedRef=useRef(selected);selectedRef.current=selected;
  const[files,setFiles]=useState<ProjectFile[]>([]),[file,setFile]=useState<ProjectFileContent|null>(null),[revisions,setRevisions]=useState<ProjectRevision[]>([]);
  const[requests,setRequests]=useState<ChangeRequest[]>([]),[review,setReview]=useState<ChangeRequestDetail|null>(null);
  const[query,setQuery]=useState(""),[matches,setMatches]=useState<ProjectSearchMatch[]>([]);
